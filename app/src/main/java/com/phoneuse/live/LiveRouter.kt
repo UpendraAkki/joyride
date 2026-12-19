@@ -17,7 +17,8 @@ object LiveRouter {
     }
 
     private val STOP = setOf("stop", "stop it", "stop now", "stop that", "cancel", "cancel that", "cancel it", "pause", "wait stop")
-    private val OFF = setOf("stop listening", "live off", "turn off live", "turn live off", "goodbye", "that's all", "thats all")
+    // "shop listening" is how the recognizer has heard "stop listening" on a real phone.
+    private val OFF = setOf("stop listening", "shop listening", "stop listing", "stop the listening", "live off", "turn off live", "turn live off", "goodbye", "that's all", "thats all")
 
     fun route(spoken: String): Heard? {
         val text = spoken.trim()

@@ -147,6 +147,27 @@ Flash-Lite also finished a vague request ("learn to cook something quick tonight
 - Live voice and the natural voice are built but not yet heard on the phone.
 - Each step still sends ~18.5K prompt tokens; trimming tool descriptions would cut cost further.
 
+## Fourth round: long tasks, no text-to-speech, floating bar (Dec 19 2026)
+
+**Why long tasks stopped midway. Two causes found:**
+1. **Flash-Lite ends long tasks early.** Same kind of three-app task (weather in Chrome, places in Maps, video on YouTube):
+   - `gemini-flash-lite-latest`: stopped after Chrome (7 steps, ~57 s) and answered with places it never looked up, and no video.
+   - `gemini-flash-latest`: did all three apps (~160 s) with real ratings, review counts and the video title.
+   So **Flash is the default again**; Flash-Lite stays in the picker for short tasks.
+2. **Rate limits ended runs after ~15 s of retries.** The Gemini client ignored the wait the server asks for. It now reads it, and a 429 is waited out for about two minutes.
+
+**Changed:**
+- Text-to-speech removed (natural voice, sherpa-onnx, spoken Live replies). APK back to 37 MB; the GPL question is gone.
+- The working control is a floating bar at the bottom (mic with waveform, current step or what was heard, type, Stop). Nothing sits on the status bar, so notches and camera holes do not matter. The agent is told to ignore the bar in screenshots.
+- Speech recognition is given the installed apps' names as expected words (Android 13+).
+
+**Seen in the user's own Live sessions (chat history):** background talk and Hindi phrases were heard as tasks, and "stop listening" was heard as "shop listening".
+
+**Next:**
+- Live: ignore low-confidence and stray speech, and confirm before starting a task from idle.
+- Cost: use Flash-Lite for short tasks and switch to Flash when a task spans apps (or check Flash-Lite's "done" with one Flash call).
+- Old phones: the engine needs Android 11+. Supporting older versions means replacing APIs it relies on.
+
 ## Must-haves for the accessibility-tool review
 
 - **Product:**
