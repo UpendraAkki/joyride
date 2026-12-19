@@ -39,7 +39,7 @@ sealed interface ModelBackend {
     }
 
     class Chat(override val mode: AuthMode, private val endpoint: ChatCompletionsClient.Endpoint, private val apiKey: String) : ModelBackend {
-        override val lightModel: String? get() = null
+        override val lightModel: String? get() = ModelProviders.lightModel(mode)
 
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
             ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http)

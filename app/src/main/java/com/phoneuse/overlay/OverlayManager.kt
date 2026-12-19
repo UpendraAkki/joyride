@@ -137,8 +137,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         val borderView = composeView {
             val s by state.collectAsState()
             val marks by touches.collectAsState()
+            val pointer by cursor.collectAsState()
             BorderGlow(s.phase)
             TouchMarks(marks)
+            AgentCursor(pointer)
         }
         wm.addView(borderView, gp)
         border = borderView
@@ -208,6 +210,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     fun hide() = onMain {
         if (!shown) return@onMain
         shown = false
+        cursor.value = null
         displayManager.unregisterDisplayListener(displayListener)
         for (v in listOfNotNull(dock, border, blocker)) runCatching { wm.removeView(v) }
         dock = null
@@ -366,6 +369,18 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             touches.value = touches.value + mark
             main.postDelayed({ touches.value = touches.value - mark }, TOUCH_MARK_MS + if (long) 300 else 0)
         }
+    }
+
+    /** The agent's cursor (see [AgentCursor]); null until its first touch of a run. */
+    val cursor = MutableStateFlow<CursorState?>(null)
+
+    override suspend fun pointAt(x: Int, y: Int, label: String, wait: Boolean) {
+        if (!shown) return
+        val from = cursor.value
+        cursor.value = CursorState(x, y, label)
+        // Its first target it appears on; after that it is given time to glide there before the touch lands.
+        val moved = from != null && (kotlin.math.abs(from.x - x) > CURSOR_NEAR_PX || kotlin.math.abs(from.y - y) > CURSOR_NEAR_PX)
+        if (wait && moved) delay(CURSOR_GLIDE_MS.toLong())
     }
 
     override suspend fun releaseInputFocus() {
@@ -574,6 +589,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val APPLIED_TIMEOUT_MS = 400L
         /** How long a touch mark stays on screen. */
         const val TOUCH_MARK_MS = 700L
+        /** A target this close to the cursor needs no glide. */
+        const val CURSOR_NEAR_PX = 24
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         val NonCancellableMain = Dispatchers.Main + kotlinx.coroutines.NonCancellable
     }

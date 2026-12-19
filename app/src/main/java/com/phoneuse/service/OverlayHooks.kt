@@ -10,4 +10,10 @@ interface OverlayHooks {
 
     /** Shows where the agent touches: a ripple at ([x], [y]), a trail to ([x2], [y2]) for a swipe. Visual only. */
     fun showTouch(x: Int, y: Int, x2: Int? = null, y2: Int? = null, long: Boolean = false) = Unit
+
+    /**
+     * Moves the agent's on-screen cursor to ([x], [y]) with a short [label] of what it is about to do there, and
+     * (when [wait]) returns once it has arrived, so the user sees where a touch lands before it lands. Visual only.
+     */
+    suspend fun pointAt(x: Int, y: Int, label: String, wait: Boolean = true) = Unit
 }

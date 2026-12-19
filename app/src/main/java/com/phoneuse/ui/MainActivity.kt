@@ -113,6 +113,7 @@ import com.phoneuse.widget.WidgetLinks
 import com.phoneuse.widget.WidgetPrompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -178,7 +179,18 @@ class MainActivity : ComponentActivity() {
             PhoneUseTheme(dark, fontSize.scale) {
                 // Card state by card, above every layout: a card keeps its selection when it moves between
                 // the chat, the unfolded result pane and flex mode.
-                AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                // A new install starts in the two-step setup; null while the setting is still being read.
+                val setupScope = rememberCoroutineScope()
+                val setupDone by remember { AppGraph.settings.setupDone.map<Boolean, Boolean?> { it } }.collectAsState(initial = null)
+                when (setupDone) {
+                    null -> Unit
+                    false -> com.phoneuse.ui.setup.SetupScreen(
+                        AppGraph.settings,
+                        onDone = { setupScope.launch { AppGraph.settings.setSetupDone() } },
+                        onOtherAi = { setupScope.launch { AppGraph.settings.setSetupDone() } },
+                    )
+                    else -> AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                }
             }
         }
     }

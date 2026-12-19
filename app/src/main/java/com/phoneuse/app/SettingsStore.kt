@@ -82,7 +82,9 @@ class SettingsStore internal constructor(
     /** Fast mode (priority tier); on until the user turns it off. */
     val fastMode: Flow<Boolean> = store.data.map { it[FAST_MODE] ?: DEFAULT_FAST_MODE }
     val reasoningEffort: Flow<ReasoningEffort> = store.data.map { prefs ->
-        prefs[REASONING]?.let { s -> ReasoningEffort.entries.firstOrNull { it.name == s } } ?: ReasoningEffort.MEDIUM
+        prefs[REASONING]?.let { s -> ReasoningEffort.entries.firstOrNull { it.name == s } }
+            // Gemini is the quick decision-maker of this app: it answers fastest thinking briefly.
+            ?: if (modeOf(prefs) == AuthMode.GEMINI) ReasoningEffort.LOW else ReasoningEffort.MEDIUM
     }
 
     /** The model-hosted web search tool; on by default. */
@@ -285,6 +287,13 @@ class SettingsStore internal constructor(
         store.edit { prefs -> RETIRED_PREFS.forEach { prefs.remove(it) } }
     }
 
+    /** Whether the first-run setup was finished or skipped; null until the settings are read. */
+    val setupDone: Flow<Boolean> = store.data.map { it[SETUP_DONE] ?: false }
+
+    suspend fun setSetupDone() {
+        store.edit { it[SETUP_DONE] = true }
+    }
+
     suspend fun setAuthMode(v: AuthMode) {
         store.edit { it[AUTH_MODE] = v.name }
     }
@@ -478,6 +487,7 @@ class SettingsStore internal constructor(
         /** The usage limit's alert and fast-mode cut switches; see [dropRetiredPrefs]. */
         private val RETIRED_PREFS = listOf(booleanPreferencesKey("usage_alert_80"), booleanPreferencesKey("usage_auto_fast_off"))
         private val NOTIF_ASKED = booleanPreferencesKey("notifications_asked")
+        private val SETUP_DONE = booleanPreferencesKey("setup_done")
         private val PLAN_WELCOME = booleanPreferencesKey("plan_welcome_shown")
         private val PLAN_PAUSED_UNTIL = longPreferencesKey("plan_paused_until")
         private val AUTH_MODE = stringPreferencesKey("auth_mode")

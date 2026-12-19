@@ -16,6 +16,8 @@ object ModelProviders {
     /** Fallbacks until the user picks from the provider's own list. */
     const val GROK_DEFAULT = "grok-4"
     const val GEMINI_DEFAULT = "gemini-flash-latest"
+    /** Gemini's smallest model: the helper's repeated phone work, text drafting and side calls go to it. */
+    const val GEMINI_LIGHT = "gemini-flash-lite-latest"
 
     const val XAI_BASE_URL = "https://api.x.ai/v1/"
     const val GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -67,7 +69,8 @@ object ModelProviders {
     fun lightModel(mode: AuthMode): String? = when (mode) {
         AuthMode.CHATGPT, AuthMode.API_KEY -> SettingsStore.ROUTINE_LIGHT_MODEL
         AuthMode.CLAUDE -> ClaudeClient.LIGHT_MODEL
-        AuthMode.GROK, AuthMode.GEMINI, AuthMode.COMPATIBLE -> null
+        AuthMode.GEMINI -> GEMINI_LIGHT
+        AuthMode.GROK, AuthMode.COMPATIBLE -> null
     }
 
     /** [lightModel], or the newer one of its family the provider's own list showed last. */

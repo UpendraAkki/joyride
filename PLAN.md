@@ -69,6 +69,32 @@ This one app now builds from this repo, uncommitted.
 - The icons.
 - The upstream `README*`, `CITATION.cff` and `SECURITY.md` contacts.
 
+## First live test (Dec 19 2026)
+
+Setup: OnePlus CPH2467, Android 15. The debug APK was built by GitHub Actions (Demo APK workflow) and installed over USB.
+Model: free Gemini key, `gemini-flash-latest`.
+
+| Task | What it did on screen | Steps and time | Result |
+|---|---|---|---|
+| "Start a 1 minute timer" | Used the built-in `set_timer` shortcut, no visible tapping | 1 step, a few seconds | Timer ran |
+| "Open the Calculator and calculate 125 × 8 by tapping the buttons" | Opened Calculator, cleared the old sum, tapped 1-2-5-×-8-=, read the display | 2 steps, ~15 s | "125 times 8 is 1,000" ✔ |
+| "Open YouTube, search for lofi music, scroll, give the first 3 titles" | Opened YouTube, tapped search, typed, waited, scrolled, skipped an ad | 8 steps, ~55 s | The correct 3 titles ✔ |
+
+While it works, the user sees:
+- an orange border
+- an orange ring on each tapped button
+- a bottom panel with the step list, a Stop button and an "Add instruction…" field
+
+Screen touch is locked while the AI works.
+
+**Fixes this test showed:**
+1. **No first-run setup.** The app opens on a dashboard with ChatGPT selected, so a new user's first task fails. Add a 3-screen setup: pick your AI (free Gemini first, with a "Get a free key" link), paste the key, turn on control.
+2. **The provider choice is buried** under side menu → Settings. It belongs in that setup.
+3. **"Please turn on the accessibility service" is plain text.** It needs to be a button that opens the right Settings page.
+4. **Answers stay inside our app.** The YouTube task ended in YouTube and the answer wasn't visible. Speak it (text-to-speech) or show it in an on-screen bubble.
+5. **Joyride's look:** add the animated Joy pointer that glides to each tap target, on top of the engine's tap rings.
+6. **It prefers background shortcuts** (the timer). That's right for speed. A "show me" setting could make it do tasks visibly when the user wants to watch.
+
 ## Must-haves for the accessibility-tool review
 
 - **Product:**

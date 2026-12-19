@@ -52,7 +52,7 @@ class ModelProvidersTest {
 
     @Test fun grokAndGeminiHaveNoLightModel() {
         assertEquals(null, ModelProviders.lightModel(mutablePreferencesOf(), AuthMode.GROK))
-        assertEquals(null, ModelProviders.lightModel(mutablePreferencesOf(), AuthMode.GEMINI))
+        assertEquals(ModelProviders.GEMINI_LIGHT, ModelProviders.lightModel(mutablePreferencesOf(), AuthMode.GEMINI))
     }
 
     @Test fun anOpenAiKeyListsTheGptChatgptAndOFamiliesOnly() {

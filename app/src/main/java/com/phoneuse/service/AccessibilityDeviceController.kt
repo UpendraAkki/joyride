@@ -286,11 +286,14 @@ class AccessibilityDeviceController(
         }
 
     override suspend fun tap(x: Int, y: Int): Boolean {
+        overlay?.pointAt(x, y, CursorLabels.TAP)
         overlay?.showTouch(x, y)
-        return passThrough(x, y) { dispatch(point(x, y, TAP_MS), TAP_MS) }
+        val ms = HumanMotion.tapMs()
+        return passThrough(x, y) { dispatch(point(x, y, ms), ms) }
     }
 
     override suspend fun longPress(x: Int, y: Int): Boolean {
+        overlay?.pointAt(x, y, CursorLabels.HOLD)
         overlay?.showTouch(x, y, long = true)
         return passThrough(x, y) { dispatch(point(x, y, LONG_PRESS_MS), LONG_PRESS_MS) }
     }
@@ -303,6 +306,7 @@ class AccessibilityDeviceController(
             val n = cur ?: return false
             if (n.isEnabled && (if (long) n.isLongClickable else n.isClickable)) {
                 if (!n.isVisibleToUser) return false
+                overlay?.pointAt(node.bounds.centerX, node.bounds.centerY, CursorLabels.of(if (long) CursorLabels.HOLD else CursorLabels.TAP, node))
                 overlay?.showTouch(node.bounds.centerX, node.bounds.centerY, long = long)
                 return n.performAction(action)
             }
@@ -313,7 +317,9 @@ class AccessibilityDeviceController(
 
     override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean {
         val g = keepOffEdges(service(), EdgeGuard.Stroke(x1, y1, x2, y2))
+        overlay?.pointAt(g.x1, g.y1, CursorLabels.SWIPE)
         overlay?.showTouch(g.x1, g.y1, g.x2, g.y2)
+        overlay?.pointAt(g.x2, g.y2, CursorLabels.SWIPE, wait = false)
         return passThrough(g.x1, g.y1) { dispatch(line(g.x1, g.y1, g.x2, g.y2, durationMs), durationMs) }
     }
 
@@ -395,9 +401,11 @@ class AccessibilityDeviceController(
     }
 
     private fun line(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long): GestureDescription {
+        // A person's finger arcs a little; the start and end stay exactly where they were asked.
+        val bend = HumanMotion.control(x1, y1, x2, y2)
         val path = Path().apply {
             moveTo(x1.toFloat(), y1.toFloat())
-            lineTo(x2.toFloat(), y2.toFloat())
+            if (bend != null) quadTo(bend.first, bend.second, x2.toFloat(), y2.toFloat()) else lineTo(x2.toFloat(), y2.toFloat())
         }
         return GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, ms.coerceIn(MIN_GESTURE_MS, MAX_GESTURE_MS)))
@@ -441,6 +449,7 @@ class AccessibilityDeviceController(
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         val live = reader.resolve(node)
+        overlay?.pointAt(node.bounds.centerX, node.bounds.centerY, if (node.password) CursorLabels.typing("") else CursorLabels.typing(text))
         if (live != null && live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return true
         // Fallback: tap the field and type into whatever took input focus, if it is safe to.
         val d = displayBounds(s)
@@ -502,15 +511,19 @@ class AccessibilityDeviceController(
 
     /** "down" reveals content further down, so the finger moves up. Uses the middle 60% of the box. */
     private suspend fun swipeInside(l: Int, t: Int, r: Int, b: Int, direction: String): Boolean {
-        val cx = (l + r) / 2
-        val cy = (t + b) / 2
-        val dx = ((r - l) * 0.3f).toInt()
-        val dy = ((b - t) * 0.3f).toInt()
+        // Not the same stroke every time: a thumb starts a little off-centre and covers a little more or less.
+        val reach = HumanMotion.scrollReach()
+        val vertical = direction == "down" || direction == "up"
+        val cx = (l + r) / 2 + if (vertical) ((r - l) * HumanMotion.scrollDrift()).toInt() else 0
+        val cy = (t + b) / 2 + if (vertical) 0 else ((b - t) * HumanMotion.scrollDrift()).toInt()
+        val dx = ((r - l) * reach).toInt()
+        val dy = ((b - t) * reach).toInt()
+        val ms = HumanMotion.scrollMs()
         return when (direction) {
-            "down" -> swipe(cx, cy + dy, cx, cy - dy)
-            "up" -> swipe(cx, cy - dy, cx, cy + dy)
-            "right" -> swipe(cx + dx, cy, cx - dx, cy)
-            "left" -> swipe(cx - dx, cy, cx + dx, cy)
+            "down" -> swipe(cx, cy + dy, cx, cy - dy, ms)
+            "up" -> swipe(cx, cy - dy, cx, cy + dy, ms)
+            "right" -> swipe(cx + dx, cy, cx - dx, cy, ms)
+            "left" -> swipe(cx - dx, cy, cx + dx, cy, ms)
             else -> false
         }
     }
