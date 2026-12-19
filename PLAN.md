@@ -168,6 +168,28 @@ Flash-Lite also finished a vague request ("learn to cook something quick tonight
 - Cost: use Flash-Lite for short tasks and switch to Flash when a task spans apps (or check Flash-Lite's "done" with one Flash call).
 - Old phones: the engine needs Android 11+. Supporting older versions means replacing APIs it relies on.
 
+## Fifth round: free decision pilot, cost per step (Dec 19 2026)
+
+**New free route found: Gemini Decision 2** (`POST /v1beta/decisions`, model `gemini-decision-2`). It answers typed questions (choice, score) over one shared input with zero output tokens. Free tier listed at 200 requests/min, 10,000/day; paid $0.10 per 1M input tokens. No tool calling, so it cannot run the agent alone. Same Gemini key.
+
+**How it is used (the "pilot"):** before each main-model step, one request asks two questions at once: "which action next?" (tap element N / scroll down / back / other) and "state?" (working / loading / finished / blocked). When it is at least 80% sure, the app does that step without the main model. Everything still passes the risk checks and confirmation cards. It hands back after 3 steps in a row.
+
+**Measured on the phone:**
+| | tokens in | time | paid cost |
+|---|---|---|---|
+| Pilot request | 700-2,000 | 0.2-0.35 s | ~$0.00015 |
+| Flash-Lite step | ~20,000 (18,000 cached) | ~1 s | ~$0.0012 |
+| Flash step | ~18,500 (16,500 cached) | 2-3.5 s | ~$0.003 (about $0.014 when the cache misses) |
+
+- Three-app task (weather in Chrome, restaurants in Maps, video on YouTube) on **Flash-Lite + pilot + finish check: all three apps, 146 s, 34 steps** (4 taken by the pilot). Before the finish check Flash-Lite quit after the first app. Miss: it gave restaurant names without the ratings asked for.
+- The pilot is cautious: it acted on about 1 step in 8. Its sub-80% picks often differed from the main model's, so the threshold stays.
+
+**Changed:** Flash-Lite is the Gemini default again (with the finish check); screenshots are sent only when the element list is thin ("Smart"); light models skip the per-step note; Live waits for "yes"/Start before starting an overheard task and ignores unclear or one-word speech.
+
+**Other free routes checked (official pages, Dec 19 2026):** Groq and OpenRouter have small free tiers (tens to a hundred requests a day); Z.ai lists free GLM Flash models incl. a vision one (limits not stated); Cerebras is a paid trial; Mistral has no free API; GitHub Models was retired. On-device Gemini Nano is free but only on recent flagships and has no tool calling. Free Gemini usage is used by Google to improve its products.
+
+**Next for cost:** let the pilot do more (per-app thresholds from logged agreement, a "type the obvious search" path), a lean tool list (the prompt + ~80 tool definitions are ~16,500 tokens of every step), and a second free provider as fallback when the daily limit is hit.
+
 ## Must-haves for the accessibility-tool review
 
 - **Product:**

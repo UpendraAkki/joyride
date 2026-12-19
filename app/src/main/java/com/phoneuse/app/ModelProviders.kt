@@ -15,10 +15,10 @@ object ModelProviders {
 
     /** Fallbacks until the user picks from the provider's own list. */
     const val GROK_DEFAULT = "grok-4"
-    // Flash decides each step. Flash-Lite is about twice as fast and under half the price per step, but on a
-    // phone it ended a three-app task after the first app and made up the rest, so it stays a choice in the
-    // model picker (good for short tasks) and the helper's model, not the default.
-    const val GEMINI_DEFAULT = "gemini-flash-latest"
+    // Flash-Lite decides each step: under half of Flash's price per step, about 1 s a step, and a far larger free
+    // daily allowance. On its own it ended long tasks early; with the finish check (AgentLoop.FINISH_CHECK) and the
+    // free decision pilot it completed a three-app task on a phone. Flash stays one tap away in the model picker.
+    const val GEMINI_DEFAULT = "gemini-flash-lite-latest"
     /** Gemini's smallest model: the helper's repeated phone work, text drafting and side calls go to it. */
     const val GEMINI_LIGHT = "gemini-flash-lite-latest"
 

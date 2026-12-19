@@ -558,6 +558,8 @@ class AgentRunner(
                     null
                 },
                 finishCheck = "lite" in options.model,
+                // A light model is chosen for cost: it does not also write a note about every step.
+                describePreviousStep = "lite" !in options.model,
             )
             steps = st.runSteps
             steering = queue
