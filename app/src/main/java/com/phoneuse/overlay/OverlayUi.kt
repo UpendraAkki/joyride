@@ -275,7 +275,8 @@ fun DockContent(
                 input(tr("Add instruction…", "지시 추가…"), false)
             } else {
                 CardBody(card) { result -> onCardResult(card.id, result) }
-                input(if (card is DockCard.Ask) tr("You can type another answer", "다른 답을 써도 돼요") else tr("Tell me if you want it different", "다르게 하려면 말해 주세요"), true)
+                // An approval is two buttons and nothing else. A question also takes a typed answer.
+                if (card is DockCard.Ask) input(tr("Or type your answer", "직접 답을 써도 돼요"), true)
             }
             if (sendRefused) {
                 Text(
