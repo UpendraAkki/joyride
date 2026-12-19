@@ -9,3 +9,11 @@ This app combines two MIT-licensed projects. Both licenses require keeping their
   Copyright (c) 2026 Thomas Dimson and contributors. MIT License, see [licenses/joyride-LICENSE](licenses/joyride-LICENSE).
 
 This app is not affiliated with OpenAI, Anthropic, Google, fun.inc or the OpenPhoneUse authors.
+
+## On-device voice
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) runs the natural voice. It includes
+  [espeak-ng](https://github.com/espeak-ng/espeak-ng), which is GPL-3.0: this app is open source, and a build
+  that ships this library must stay under GPL-compatible terms.
+- The voice is Piper's `en_US-kristin-medium`, trained on public-domain LibriVox recordings. It is downloaded
+  on the user's request, not bundled.

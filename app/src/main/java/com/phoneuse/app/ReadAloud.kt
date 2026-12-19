@@ -38,6 +38,12 @@ object ReadAloud {
         val plain = plain(text)
         if (plain.isBlank()) return
         val locale = language?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
+        // English goes to the natural on-device voice when the user has downloaded it.
+        if (locale.language == "en" && com.phoneuse.voice.NaturalVoice.speak(context, plain)) {
+            pending = null
+            tts?.stop()
+            return
+        }
         val engine = tts
         if (engine == null) {
             pending = plain to locale
@@ -56,6 +62,7 @@ object ReadAloud {
         pending = null
         lastChunk = null
         tts?.stop()
+        com.phoneuse.voice.NaturalVoice.stop()
         _speaking.value = false
     }
 

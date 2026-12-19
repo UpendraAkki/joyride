@@ -107,7 +107,7 @@ object LiveVoice {
     private fun step(service: PhoneUseAccessibilityService, r: VoiceRecognizer) {
         val now = SystemClock.uptimeMillis()
         val audio = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val sound = ReadAloud.speaking.value || audio.isMusicActive
+        val sound = ReadAloud.speaking.value || com.phoneuse.voice.NaturalVoice.speaking.value || audio.isMusicActive
         val state = r.state.value
         if (sound) {
             if (state.active) r.cancel()
