@@ -93,9 +93,9 @@ import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
 
 /** The agent-activity blue stays the same in light and dark (OverlayRunning board). */
-private val GlowEdge = Color(0xFFE4572E)
-private val GlowSoft = Color(0xFFF08A66)
-private val Halo = Color(0xFFE4572E)
+private val GlowEdge = com.phoneuse.ui.theme.ToonOrange
+private val GlowSoft = com.phoneuse.ui.theme.ToonSun
+private val Halo = com.phoneuse.ui.theme.ToonOrange
 
 private const val GLOW_STEPS = 24
 private const val CORNER_DP = 36f
@@ -340,8 +340,8 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
                 .widthIn(min = 236.dp, max = 340.dp)
                 .shadow(14.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
                 .clip(shape)
-                .background(Color(0xF2101114))
-                .border(1.dp, Color(0x2EFFFFFF), shape)
+                .background(Color(0xF7211D36))
+                .border(1.dp, Color(0x33FDD02F), shape)
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -350,7 +350,7 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
                 Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (liveOn) Color(0xFFE4572E) else Color(0x1FFFFFFF))
+                    .background(if (liveOn) com.phoneuse.ui.theme.SunsetBrush else androidx.compose.ui.graphics.SolidColor(Color(0x1FFFFFFF)))
                     .clickable(role = Role.Button) { com.phoneuse.live.LiveVoice.toggle(context) }
                     .semantics { contentDescription = if (liveOn) tr("Turn off live voice", "라이브 음성 끄기") else tr("Turn on live voice", "라이브 음성 켜기") },
                 contentAlignment = Alignment.Center,
@@ -364,15 +364,24 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
                         text,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (speaking) Color(0xFFFFB199) else Color(0xFFFFFFFF),
+                        color = if (speaking) com.phoneuse.ui.theme.ToonSun else Color(0xFFFDF9F8),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (working && !speaking) {
-                Spacer(Modifier.width(8.dp))
-                IslandDot(true)
+            if (!speaking) {
+                Spacer(Modifier.width(6.dp))
+                // The cursor character shows the mood of the run: thinking, working or waiting on you.
+                com.phoneuse.ui.theme.Toon(
+                    when (state.phase) {
+                        AgentPhase.THINKING -> com.phoneuse.ui.theme.Mood.THINKING
+                        AgentPhase.ACTING -> com.phoneuse.ui.theme.Mood.WORKING
+                        AgentPhase.WAITING_USER -> com.phoneuse.ui.theme.Mood.ASK
+                        AgentPhase.IDLE -> com.phoneuse.ui.theme.Mood.YAY
+                    },
+                    Modifier.size(34.dp),
+                )
             }
             Spacer(Modifier.width(8.dp))
             Box(

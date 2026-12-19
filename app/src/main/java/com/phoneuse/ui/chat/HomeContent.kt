@@ -53,6 +53,15 @@ import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.theme.DisplayStyle
+import com.phoneuse.ui.theme.Mood
+import com.phoneuse.ui.theme.SunsetBrush
+import com.phoneuse.ui.theme.Toon
+import com.phoneuse.ui.theme.ToonLilac
+import com.phoneuse.ui.theme.ToonSky
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 
@@ -150,17 +159,20 @@ fun HomeContent(
                     .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(if (wide) 18.dp else 22.dp),
             ) content@{
-                TodayHomeHeader(
-                    date = homeDateLine(now, zone), editing = editing, ready = layoutReady,
-                    onEdit = { edit(null) }, onAdd = { picker = true },
-                )
+                // The home asks one thing. Widgets show only once someone has added them.
+                if (!editing) HomeHello()
+                val hasBoard = savedLayout != null && savedLayout.slots.isNotEmpty()
+                if (editing || hasBoard) {
+                    TodayHomeHeader(
+                        date = homeDateLine(now, zone), editing = editing, ready = layoutReady,
+                        onEdit = { edit(null) }, onAdd = { picker = true },
+                    )
+                }
 
                 val nudges = remember(nudgeLog, now) { NudgeLog.active(nudgeLog, now) }
                 if (nudges.isNotEmpty()) NudgeCards(nudges, now, onNudgeAction, onNudgeClose)
 
-                if (layoutReady && layout.slots.isEmpty() && !editing) {
-                    PuButton(tr("Add your first widget", "첫 위젯 추가"), { picker = true }, Modifier.fillMaxWidth())
-                } else if (layoutReady) {
+                if (layoutReady && (editing || hasBoard)) {
                     TodayWidgetBoard(
                         tiles = tiles, actions = tileActions, layout = layout, scrollState = scroll,
                         editing = editing, selected = selected,
@@ -173,19 +185,15 @@ fun HomeContent(
                 }
 
                 if (editing) return@content
-                if (wide) {
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (qa in QUICK_ACTIONS) QuickTile(qa, Modifier.weight(1f).fillMaxHeight(), label = qa.short) { onQuickAction(qa) }
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(tr("Try it now", "바로 해보기"), Modifier.padding(horizontal = 4.dp), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
-                        for (row in QUICK_ACTIONS.chunked(3)) {
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (qa in row) QuickTile(qa, Modifier.weight(1f).fillMaxHeight()) { onQuickAction(qa) }
-                            }
-                        }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SUGGESTIONS.forEachIndexed { i, qa -> SuggestionRow(qa, SUGGESTION_TILES[i % SUGGESTION_TILES.size]) { onQuickAction(qa) } }
+                }
+                if (layoutReady && !hasBoard) {
+                    Text(
+                        tr("+ Add a Today widget", "+ 오늘 위젯 추가"),
+                        Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { picker = true }.padding(horizontal = 6.dp, vertical = 8.dp),
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textSub,
+                    )
                 }
 
                 if (latest != null) {
@@ -230,22 +238,54 @@ fun HomeContent(
     }
 }
 
-/** 78dp tall while its label fits on one line; a label that does not fit wraps and the tile grows, never clips. */
+/** Three things to try, each a whole errand the bot does on the phone. */
+private val SUGGESTIONS get() = listOf(
+    QuickAction(tr("Plan my weekend", "주말 계획 짜기"), tr("Find something fun to do near me this weekend and put the best one in my calendar", "이번 주말 근처에서 할 만한 걸 찾아서 제일 좋은 걸 캘린더에 넣어줘"), { PuIcons.Pin }),
+    QuickAction(tr("Catch me up", "밀린 알림 정리"), tr("Go through my unread notifications and tell me only what matters", "안 읽은 알림을 살펴보고 중요한 것만 알려줘"), { PuIcons.Lines }),
+    QuickAction(tr("Find a cheap ride home", "싼 귀갓길 찾기"), tr("Compare the cheapest and fastest way to get home from here right now", "지금 여기서 집까지 가장 싸고 빠른 방법을 비교해줘"), { PuIcons.Route }),
+)
+
+/** Each suggestion sits on one of the logo sheet's colours. */
+private val SUGGESTION_TILES = listOf(SunsetBrush, Brush.verticalGradient(listOf(ToonLilac, ToonLilac)), Brush.verticalGradient(listOf(ToonSky, ToonSky)))
+
+/** Peeky says hi, and the one question the home asks. */
 @Composable
-private fun QuickTile(qa: QuickAction, modifier: Modifier, label: String = qa.label, onClick: () -> Unit) {
+private fun HomeHello() {
     val c = pu
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier
-            .heightIn(min = 78.dp)
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Toon(Mood.HELLO, Modifier.size(132.dp), label = tr("DoThis bot waving hello", "인사하는 DoThis bot"))
+        Text(
+            tr("What should I do?", "뭘 해 드릴까요?"),
+            Modifier.padding(top = 6.dp),
+            style = DisplayStyle, fontSize = 32.sp, lineHeight = 36.sp, color = c.text, textAlign = TextAlign.Center,
+        )
+        Text(
+            tr("Say it or type it. I'll do it on your phone while you watch.", "말하거나 입력하세요. 보시는 동안 폰에서 해 드릴게요."),
+            Modifier.padding(top = 6.dp, start = 12.dp, end = 12.dp),
+            fontSize = 14.5.sp, lineHeight = 21.sp, color = c.textSub, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun SuggestionRow(qa: QuickAction, tile: Brush, onClick: () -> Unit) {
+    val c = pu
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
             .clip(shape)
             .background(c.surface)
             .border(1.dp, c.line, shape)
-            .clickable(role = Role.Button, onClickLabel = tr("Put an example in the input", "입력창에 예시 넣기"), onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .clickable(role = Role.Button, onClickLabel = tr("Put this in the input", "입력창에 넣기"), onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(qa.icon(), null, tint = if (qa.accent) c.accent else c.text, modifier = Modifier.size(22.dp))
-        Text(label, Modifier.padding(top = 4.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(tile), contentAlignment = Alignment.Center) {
+            Icon(qa.icon(), null, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+        Text(qa.label, Modifier.weight(1f).padding(horizontal = 14.dp), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Icon(PuIcons.ChevronRight, null, tint = c.textSub, modifier = Modifier.size(18.dp))
     }
 }
