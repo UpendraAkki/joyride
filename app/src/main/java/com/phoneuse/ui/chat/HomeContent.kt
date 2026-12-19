@@ -253,7 +253,7 @@ private val SUGGESTION_TILES = listOf(SunsetBrush, Brush.verticalGradient(listOf
 private fun HomeHello() {
     val c = pu
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Toon(Mood.HELLO, Modifier.size(132.dp), label = tr("DoThis bot waving hello", "인사하는 DoThis bot"))
+        com.phoneuse.ui.theme.MascotMood(Mood.HELLO, Modifier.size(168.dp), label = tr("DoThis bot waving hello", "인사하는 DoThis bot"))
         Text(
             tr("What should I do?", "뭘 해 드릴까요?"),
             Modifier.padding(top = 6.dp),

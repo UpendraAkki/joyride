@@ -3,12 +3,13 @@ package com.phoneuse.overlay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -21,27 +22,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.rememberLottieComposition
+import com.phoneuse.ui.theme.MascotClip
+import com.phoneuse.ui.theme.hasClip
+import com.phoneuse.ui.theme.rawIdOf
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.ui.theme.ToonInk
-import com.phoneuse.ui.theme.ToonLilac
-import com.phoneuse.ui.theme.ToonOrange
-import com.phoneuse.ui.theme.ToonPink
 import com.phoneuse.ui.theme.ToonSun
 import com.phoneuse.ui.theme.peekyPointer
-import com.phoneuse.ui.theme.tapPop
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** Where the agent's cursor points, in screen pixels, and the few words it carries ("Tap Search"). */
 data class CursorState(val x: Int, val y: Int, val label: String)
@@ -49,71 +48,88 @@ data class CursorState(val x: Int, val y: Int, val label: String)
 /** How long the cursor takes to glide to its next target: long enough to follow, short enough not to slow a run. */
 const val CURSOR_GLIDE_MS = 220
 
-/** The first entrance: the cursor flies in from below the screen. */
-private const val FLY_IN_MS = 620
-
 private const val LABEL_MS = 1100L
 
-private val TRAIL = listOf(ToonSun, ToonOrange, ToonPink, ToonLilac)
+/** Size of the pointer clip on screen, and where its tip sits inside the 512 px Lottie canvas (mascot_tap.json). */
+private val POINTER_SIZE = 116.dp
+private const val TIP_IN_CLIP = 156f / 512f
+private val FLY_SIZE = 176.dp
 
 /**
- * The agent's hand on screen: DoThis bot's cursor character. When a run starts it flies in from the bottom with
- * whoosh trails and a wobble, lands with a squash, and taps each target with a confetti pop. Later moves glide on
- * a gentle arc with a short trail. Drawn on the border layer, which never takes touches and is hidden for
- * screenshots, so the model never sees it. The window covers the whole screen, so screen pixels are canvas pixels.
+ * The agent's hand on screen: DoThis bot's cursor character, animated by Gemini-made Lottie clips. When a run starts
+ * the mascot flies in (mascot_flyin) at the first target and turns into the pointer; each tap plays mascot_tap (press,
+ * ripple, rays, rebound) with its glow. Only the path between targets is eased in code. Drawn on the border layer,
+ * which never takes touches and is hidden for screenshots, so the model never sees it. The window covers the whole
+ * screen, so screen pixels are layout pixels.
  */
 @Composable
 fun AgentCursor(cursor: CursorState?, showLabel: Boolean = true) {
     if (cursor == null) return
     val target = Offset(cursor.x.toFloat(), cursor.y.toFloat())
-    // The flight: from -> to along a curve, f running 0..1. The first one starts off screen.
     var from by remember { mutableStateOf<Offset?>(null) }
     var to by remember { mutableStateOf(target) }
     var first by remember { mutableStateOf(true) }
+    var flying by remember { mutableStateOf(false) }
     val flight = remember { Animatable(1f) }
-    val press = remember { Animatable(0f) }
-    val pop = remember { Animatable(0f) }
+    val tap = remember { Animatable(0f) }
+    val hasTap = hasClip(MascotClip.TAP)
+    val hasFly = hasClip(MascotClip.FLY_IN)
+    val tapComp by rememberLottieComposition(LottieCompositionSpec.RawRes(rawIdOf(MascotClip.TAP)))
+    val flyComp by rememberLottieComposition(LottieCompositionSpec.RawRes(rawIdOf(MascotClip.FLY_IN)))
+    val fly = remember { Animatable(0f) }
     LaunchedEffect(cursor.x, cursor.y) {
-        val start = if (first) null else currentPos(from, to, flight.value)
-        from = start
-        to = target
-        val ms = if (first) FLY_IN_MS else CURSOR_GLIDE_MS
-        first = false
-        flight.snapTo(0f)
-        flight.animateTo(1f, tween(ms, easing = FastOutSlowInEasing))
-        // Land: squash and spring back, and pop where the tip touches.
-        launch {
-            pop.snapTo(0f)
-            pop.animateTo(1f, tween(420, easing = LinearEasing))
+        if (first && hasFly) {
+            // The entrance: the mascot whooshes in by the first target, then becomes the pointer.
+            first = false
+            from = null
+            to = target
+            flying = true
+            fly.snapTo(0f)
+            fly.animateTo(1f, tween(((flyComp?.duration ?: 1400f)).toInt(), easing = LinearEasing))
+            flying = false
+        } else {
+            val start = if (first) null else currentPos(from, to, flight.value)
+            first = false
+            from = start
+            to = target
+            flight.snapTo(0f)
+            flight.animateTo(1f, tween(CURSOR_GLIDE_MS, easing = FastOutSlowInEasing))
         }
-        press.snapTo(1f)
-        press.animateTo(0f, spring(dampingRatio = 0.32f, stiffness = 420f))
+        tap.snapTo(0f)
+        tap.animateTo(1f, tween(((tapComp?.duration ?: 900f)).toInt(), easing = LinearEasing))
     }
-    Canvas(Modifier.fillMaxSize()) {
-        val u = 1.dp.toPx()
-        val f = flight.value
-        val origin = from ?: Offset(size.width * 0.5f, size.height + 60f * u)
-        val tip = curve(origin, to, f)
-        val moving = f < 1f
-        val dist = hypot(to.x - origin.x, to.y - origin.y)
-        if (moving && dist > 24f * u) {
-            // Whoosh: fading ghosts behind, and colored streaks along the path.
-            for (i in 4 downTo 1) {
-                val g = (f - i * 0.07f).coerceAtLeast(0f)
-                val p = curve(origin, to, g)
-                drawCircle(TRAIL[i - 1].copy(alpha = 0.22f * (1f - i / 5f) * (1f - f)), (10f - i) * u, p + Offset(6f * u, 10f * u))
-            }
-            for (k in 0 until 3) {
-                val a = curve(origin, to, (f - 0.12f - k * 0.03f).coerceAtLeast(0f))
-                val b = curve(origin, to, (f - 0.02f).coerceAtLeast(0f))
-                val side = Offset((k - 1) * 7f * u, (k - 1) * 7f * u)
-                drawLine(TRAIL[k + 1].copy(alpha = 0.55f * (1f - f)), a + side + Offset(14f * u, 18f * u), b + side + Offset(14f * u, 18f * u), 3.5f * u, StrokeCap.Round)
-            }
+    val density = LocalDensity.current
+    if (flying) {
+        val sizePx = with(density) { FLY_SIZE.toPx() }
+        Box(Modifier.fillMaxSize()) {
+            LottieAnimation(
+                flyComp,
+                { fly.value },
+                Modifier
+                    .size(FLY_SIZE)
+                    .offset { IntOffset((to.x - sizePx / 2).roundToInt(), (to.y - sizePx * 0.62f).roundToInt()) },
+            )
         }
-        tapPop(to, u, pop.value)
-        // Wobble in flight: a jiggle that settles as it lands.
-        val wobble = if (moving) sin(f * PI * 4).toFloat() * 14f * (1f - f) else 0f
-        rotate(wobble, tip) { peekyPointer(tip, u, press.value) }
+    } else if (hasTap) {
+        val sizePx = with(density) { POINTER_SIZE.toPx() }
+        Box(Modifier.fillMaxSize()) {
+            LottieAnimation(
+                tapComp,
+                { tap.value },
+                Modifier
+                    .size(POINTER_SIZE)
+                    .offset {
+                        val tip = curve(from ?: to, to, flight.value)
+                        IntOffset((tip.x - sizePx * TIP_IN_CLIP).roundToInt(), (tip.y - sizePx * TIP_IN_CLIP).roundToInt())
+                    },
+            )
+        }
+    } else {
+        // Until the pointer clip ships: the drawn pointer.
+        Canvas(Modifier.fillMaxSize()) {
+            val tip = curve(from ?: to, to, flight.value)
+            peekyPointer(tip, 1.dp.toPx(), 1f - tap.value.coerceIn(0f, 1f))
+        }
     }
     // The label says what is about to happen, then gets out of the way of the app.
     var labelFresh by remember { mutableStateOf(true) }
