@@ -216,13 +216,13 @@ fun PuButton(
             .background(if (enabled) bg else bg.copy(alpha = 0.4f))
             .then(if (kind == ButtonKind.OUTLINE) Modifier.border(1.dp, pu.inputBorder, shape) else Modifier)
             .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp, vertical = if (maxLines == 1) 0.dp else 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
             CircularProgressIndicator(Modifier.size(20.dp), color = fg, strokeWidth = 2.dp)
         } else {
-            Text(text, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, color = fg, textAlign = TextAlign.Center, maxLines = maxLines)
+            Text(text, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold, color = fg, textAlign = TextAlign.Center, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }

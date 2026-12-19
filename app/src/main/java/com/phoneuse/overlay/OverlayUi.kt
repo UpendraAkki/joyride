@@ -316,7 +316,9 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
     val step = state.lines.lastOrNull()?.takeIf { it.isNotBlank() } ?: phaseLabel(state.phase)
     // What the user said wins over what the agent is doing: they see they were heard.
     val speaking = liveOn && heard.isNotBlank()
+    val handsOn by UserHands.waiting.collectAsState()
     val label = when {
+        handsOn -> tr("Your turn. I'll wait, then carry on", "직접 쓰시는 중이에요. 기다렸다가 이어 할게요")
         liveOn && notice.isNotBlank() -> notice
         speaking -> heard
         else -> step

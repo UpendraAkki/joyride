@@ -158,7 +158,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            DOCK_BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            DOCK_BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = dockGravity
@@ -206,6 +207,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                     }
                 },
             )
+        }
+        dockView.setOnTouchListener { _, e ->
+            // A touch outside the dock that is not one of the agent's own gestures is the person's.
+            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && passDepth == 0) UserHands.touched()
+            false
         }
         wm.addView(dockView, dp)
         dock = dockView
@@ -547,7 +553,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (!shown) return
         blocker?.let { v ->
             val p = blockerParams ?: return@let
-            val touchable = blocking && passDepth == 0 && !listening
+            // The person may use the phone while the agent runs: the blocker never takes their touches now. The dock
+            // window notices them (an outside touch) and the agent's next gesture waits (UserHands).
+            val touchable = false && blocking && passDepth == 0 && !listening
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, !touchable)
             update(v, p)
         }

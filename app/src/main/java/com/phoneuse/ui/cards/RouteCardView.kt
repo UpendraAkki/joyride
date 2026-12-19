@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,9 +47,9 @@ fun RouteCardView(card: RouteCard, onAction: (CardAction) -> Unit, modifier: Mod
             Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(tr("Leave at this time", "이때 나가면 돼요"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
-                    Text(card.departAt, style = MonoStyle, fontSize = 40.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.5).sp, color = c.text)
+                    Text(card.departAt, style = MonoStyle, fontSize = if (card.departAt.length > 5) 30.sp else 40.sp, lineHeight = 40.sp, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.5).sp, color = c.text)
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Column(Modifier.widthIn(max = 150.dp), horizontalAlignment = Alignment.End) {
                     Row {
                         Text(tr("Arrive ", "도착 "), fontSize = 13.sp, color = c.textSub)
                         Text(card.arriveAt, style = MonoStyle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text)
@@ -66,7 +67,7 @@ fun RouteCardView(card: RouteCard, onAction: (CardAction) -> Unit, modifier: Mod
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val reminder = CardActions.routeReminder(card)
             CardButton(tr("Remind me to get ready at ${CardActions.prepareAt(card.departAt)}", "${CardActions.prepareAt(card.departAt)}에 나갈 준비 알림"), { onAction(reminder) }, Modifier.fillMaxWidth(), primary = true, height = 48.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CardButton(tr("Open in maps app", "지도 앱에서 열기"), { onAction(CardActions.openRoute(card)) }, Modifier.weight(1f))
                 CardButton(tr("Share arrival time", "도착 시간 보내기"), { onAction(CardActions.shareArrival(card)) }, Modifier.weight(1f))
             }

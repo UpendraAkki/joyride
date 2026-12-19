@@ -281,8 +281,10 @@ internal fun CardButton(
         modifier,
         kind = if (primary) ButtonKind.PRIMARY else ButtonKind.OUTLINE,
         height = height,
-        radius = 12.dp,
+        radius = 14.dp,
         fontSize = 14,
+        // A long label wraps to a second line instead of being cut off on a narrow phone.
+        maxLines = 2,
     )
 }
 

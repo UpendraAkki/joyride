@@ -69,8 +69,11 @@ class AccessibilityDeviceController(
     private suspend fun <T> passThrough(x: Int, y: Int, block: suspend () -> T): T =
         passThrough(listOf(x to y), block)
 
-    private suspend fun <T> passThrough(starts: List<Pair<Int, Int>>, block: suspend () -> T): T =
-        overlay.let { o -> if (o != null) o.passThrough(starts, block) else block() }
+    private suspend fun <T> passThrough(starts: List<Pair<Int, Int>>, block: suspend () -> T): T {
+        // The person may be using the phone too: their hands come first.
+        com.phoneuse.overlay.UserHands.awaitIdle()
+        return overlay.let { o -> if (o != null) o.passThrough(starts, block) else block() }
+    }
 
     private fun displayBounds(s: PhoneUseAccessibilityService): Rect =
         (s.getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics.bounds
