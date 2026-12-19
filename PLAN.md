@@ -95,6 +95,32 @@ Screen touch is locked while the AI works.
 5. **Joyride's look:** add the animated Joy pointer that glides to each tap target, on top of the engine's tap rings.
 6. **It prefers background shortcuts** (the timer). That's right for speed. A "show me" setting could make it do tasks visibly when the user wants to watch.
 
+## Second live test: human motion, cursor, model split, setup (Dec 19 2026)
+
+Build `9575b12`, same phone, fresh install, free Gemini key.
+
+What changed in this build:
+- **Human motion:** swipes arc like a thumb; scrolls vary start point, reach and speed; taps vary hold time (`HumanMotion.kt`).
+- **Live cursor:** an orange pointer glides to each target with a label ("Tap Search", "Type …", "Scroll") before the touch lands (`AgentCursor.kt`). It is hidden from the model's screenshots.
+- **Model split (Gemini):** `gemini-flash-latest` decides at low reasoning effort; `gemini-flash-lite-latest` does delegated repetitive work and side calls.
+- **Setup:** a two-step first screen (free key, turn on control) with ticks and a Start button.
+- **Signing:** debug builds use one fixed debug-only key (`app/demo-debug.p12`), so new builds install over old ones.
+
+| Task | Steps and time | Result |
+|---|---|---|
+| Fresh install → setup screen → key → control → Start | done by the user | Passed |
+| Maps: coffee shops near me, scroll, top 3 with ratings | 5 steps, ~20 s | Correct list ✔ |
+| Chrome → wikipedia.org → type "Mount Kilimanjaro" → height | ~24 s | 5,895 m ✔ |
+| Play Store: compare top 3 free video editors, then find a YouTube tutorial for the best | 11 steps, ~45 s, two apps | Picked InShot with a comparison table ✔ |
+
+**Testing rule:** never run `uiautomator dump` while the agent works. It suspends all accessibility services, and the run ends with "Accessibility service was turned off". Use screenshots and `dumpsys window` mid-run.
+
+**Not done yet:**
+- Real-time talk-while-it-works voice (Skydive style). Today voice is turn-based: speak a task, or add an instruction mid-run from the panel.
+- A full long run that installs an app, signs in and edits a video end to end.
+- Confirmation, question and hand-off cards exist in the engine but were not exercised in this test.
+- A "Turn on control" button inside the chat when control is off (the setup screen has one).
+
 ## Must-haves for the accessibility-tool review
 
 - **Product:**
