@@ -13,7 +13,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +39,8 @@ data class CursorState(val x: Int, val y: Int, val label: String)
 /** How long the cursor takes to glide to its next target: long enough to follow, short enough not to slow a run. */
 const val CURSOR_GLIDE_MS = 170
 
+private const val LABEL_MS = 1100L
+
 private val CursorFill = Color(0xFFE4572E)
 private val CursorEdge = Color(0xFFFFFFFF)
 private val ChipBg = Color(0xF21A1C20)
@@ -46,7 +52,7 @@ private val ChipText = Color(0xFFFFFFFF)
  * never sees it. The window covers the whole screen from (0, 0), so screen pixels are canvas pixels.
  */
 @Composable
-fun AgentCursor(cursor: CursorState?) {
+fun AgentCursor(cursor: CursorState?, showLabel: Boolean = true) {
     if (cursor == null) return
     val pos = remember { Animatable(Offset(cursor.x.toFloat(), cursor.y.toFloat()), Offset.VectorConverter) }
     LaunchedEffect(cursor.x, cursor.y) {
@@ -67,7 +73,14 @@ fun AgentCursor(cursor: CursorState?) {
         drawPath(arrow, CursorFill)
         drawPath(arrow, CursorEdge, style = Stroke(2.2f * u, join = StrokeJoin.Round))
     }
-    if (cursor.label.isBlank()) return
+    // The label says what is about to happen, then gets out of the way of the app.
+    var labelFresh by remember { mutableStateOf(true) }
+    LaunchedEffect(cursor) {
+        labelFresh = true
+        delay(LABEL_MS)
+        labelFresh = false
+    }
+    if (cursor.label.isBlank() || !showLabel || !labelFresh) return
     Box(
         Modifier
             .fillMaxSize()

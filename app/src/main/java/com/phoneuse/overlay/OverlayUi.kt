@@ -95,8 +95,8 @@ private val Halo = Color(0xFFE4572E)
 
 private const val GLOW_STEPS = 24
 private const val CORNER_DP = 36f
-private const val EDGE_DP = 3f
-private const val GLOW_DP = 26f
+private const val EDGE_DP = 2f
+private const val GLOW_DP = 14f
 
 @Composable
 fun BorderGlow(phase: AgentPhase) {
@@ -130,7 +130,7 @@ private fun DrawScope.drawInnerGlow() {
         val inset = edge + i * stepPx + stepPx / 2
         val falloff = 1f - i / GLOW_STEPS.toFloat()
         drawRoundRect(
-            color = GlowSoft.copy(alpha = 0.32f * falloff * falloff),
+            color = GlowSoft.copy(alpha = 0.22f * falloff * falloff),
             topLeft = Offset(inset, inset),
             size = Size(size.width - 2 * inset, size.height - 2 * inset),
             cornerRadius = CornerRadius((corner - inset).coerceAtLeast(0f)),
@@ -217,10 +217,12 @@ fun DockContent(
         }
         sendRefused = false
         focusManager.clearFocus()
+        // Sent: fold back to the small pill, so the app underneath is in view again.
+        if (state.card == null) onCollapse(true)
     }
 
     if (compactDock(collapsed, card, sendRefused)) {
-        CompactDock(state.phase, onExpand = { onCollapse(false) }, onStop = onStop)
+        CompactDock(state, onExpand = { onCollapse(false) }, onStop = onStop)
         return
     }
 
@@ -267,24 +269,10 @@ fun DockContent(
                     },
                 )
             }
-            Text(
-                if (atTop) tr("↓ Move panel down", "↓ 패널 아래로") else tr("↑ Move panel up", "↑ 패널 위로"),
-                Modifier.align(Alignment.End).clickable(role = Role.Button, onClick = onMovePanel)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                fontSize = 13.sp, color = c.textSub,
-            )
             if (card == null) {
                 StatusHeader(state.phase, onStop, onCollapse = { onCollapse(true) })
                 LogLines(state)
                 input(tr("Add instruction…", "지시 추가…"), false)
-                Row(
-                    Modifier.align(Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(PuIcons.Lock, null, tint = c.textSub, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(tr("Screen touch is locked while I work", "작업 중에는 화면 터치가 잠겨요"), fontSize = 11.5.sp, color = c.textSub)
-                }
             } else {
                 CardBody(card) { result -> onCardResult(card.id, result) }
                 input(if (card is DockCard.Ask) tr("You can type another answer", "다른 답을 써도 돼요") else tr("Tell me if you want it different", "다르게 하려면 말해 주세요"), true)
@@ -312,43 +300,63 @@ private fun phaseLabel(phase: AgentPhase): String = when (phase) {
  * above all. Tapping the line opens the full panel again.
  */
 @Composable
-private fun CompactDock(phase: AgentPhase, onExpand: () -> Unit, onStop: () -> Unit) {
-    val c = pu
-    val shape = RoundedCornerShape(24.dp)
-    Box(
+private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () -> Unit) {
+    // Always dark: it sits on the status bar, whatever the theme.
+    val shape = RoundedCornerShape(15.dp)
+    val live = state.phase == AgentPhase.THINKING || state.phase == AgentPhase.ACTING
+    val label = state.lines.lastOrNull()?.takeIf { it.isNotBlank() } ?: phaseLabel(state.phase)
+    Row(
         Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(bottom = 10.dp),
-        contentAlignment = Alignment.BottomCenter,
+            .height(30.dp)
+            .clip(shape)
+            .background(Color(0xF2101114))
+            .border(1.dp, Color(0x33FFFFFF), shape),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             Modifier
-                .widthIn(max = 420.dp)
-                .shadow(12.dp, shape, ambientColor = Color(0x2E14161A), spotColor = Color(0x2E14161A))
-                .clip(shape)
-                .background(c.surface.copy(alpha = 0.96f))
-                .border(1.dp, c.line, shape)
-                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .height(30.dp)
+                .clickable(role = Role.Button, onClickLabel = tr("Add an instruction", "지시 추가"), onClick = onExpand)
+                .padding(start = 11.dp, end = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(role = Role.Button, onClickLabel = tr("Show the panel", "패널 펼치기"), onClick = onExpand)
-                    .padding(end = 8.dp)
-                    .height(36.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StatusDot(phase == AgentPhase.THINKING || phase == AgentPhase.ACTING)
-                Spacer(Modifier.width(10.dp))
-                Text(phaseLabel(phase), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1)
-                Spacer(Modifier.width(6.dp))
-                Icon(PuIcons.ChevronUp, null, tint = c.textSub, modifier = Modifier.size(16.dp))
-            }
-            StopChip(onStop)
+            IslandDot(live)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                label,
+                Modifier.widthIn(max = 190.dp),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFFFFFFFF),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
+        Box(
+            Modifier
+                .height(30.dp)
+                .width(38.dp)
+                .clickable(role = Role.Button, onClick = onStop)
+                .semantics { contentDescription = tr("Stop", "중단") },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.5.dp)).background(Color(0xFFFF6B5E)))
         }
     }
+}
+
+/** The pill's dot: orange, breathing while the agent works. */
+@Composable
+private fun IslandDot(live: Boolean) {
+    val alpha: Float = if (live) {
+        val t = rememberInfiniteTransition(label = "island")
+        val a by t.animateFloat(0.45f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "islandDot")
+        a
+    } else {
+        0.6f
+    }
+    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFE4572E).copy(alpha = alpha)))
 }
 
 @Composable
@@ -417,7 +425,7 @@ private fun StatusDot(live: Boolean) {
 @Composable
 private fun LogLines(state: AgentUiState) {
     val c = pu
-    val lines = state.lines.takeLast(3)
+    val lines = state.lines.takeLast(1)
     if (lines.isEmpty()) return
     Column(Modifier.padding(horizontal = 4.dp)) {
         lines.forEachIndexed { i, line ->
