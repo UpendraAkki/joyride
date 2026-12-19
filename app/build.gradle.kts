@@ -39,6 +39,15 @@ android {
             keyPassword = releaseKeys.getProperty("keyPassword")
         }
     }
+    // A fixed debug-only key (the standard public "android" password), so every debug build, on any machine or on
+    // CI, installs over the last one. It signs test builds only and is never used for a release.
+    signingConfigs.getByName("debug") {
+        storeFile = file("demo-debug.p12")
+        storeType = "PKCS12"
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
