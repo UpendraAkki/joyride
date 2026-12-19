@@ -151,6 +151,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     }
 
     private fun clear() {
+        com.phoneuse.live.LiveVoice.turnOff()
         overlay?.destroy()
         overlay = null
         controller.overlay = null

@@ -471,6 +471,7 @@ private fun InputPill(
                 keyboardActions = KeyboardActions(onSend = { onSend() }),
             )
         }
+        if (text.isBlank()) com.phoneuse.live.LiveChip()
         IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = onVoice, tint = c.textSub, modifier = Modifier.size(48.dp))
         if (stopInPill && text.isBlank()) {
             Box(
