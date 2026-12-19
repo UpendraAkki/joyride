@@ -53,6 +53,7 @@ import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.theme.doodleBackdrop
 import com.phoneuse.ui.theme.DisplayStyle
 import com.phoneuse.ui.theme.Mood
 import com.phoneuse.ui.theme.SunsetBrush
@@ -151,7 +152,7 @@ fun HomeContent(
         }
 
         // Keep the same board and scroll container under the finger as a hold enters editing.
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().then(if (editing) Modifier else Modifier.doodleBackdrop())) {
             Column(
                 Modifier
                     .weight(1f).fillMaxWidth()
