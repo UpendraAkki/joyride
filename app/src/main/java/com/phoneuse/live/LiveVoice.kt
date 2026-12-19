@@ -61,7 +61,7 @@ object LiveVoice {
         if (_on.value) turnOff() else turnOn(context)
     }
 
-    fun turnOn(context: Context) = onMain {
+    fun turnOn(context: Context): Unit = onMain {
         if (_on.value) return@onMain
         val service = PhoneUseAccessibilityService.instance
         if (service == null) {
@@ -81,7 +81,7 @@ object LiveVoice {
         main.post(tick)
     }
 
-    fun turnOff() = onMain {
+    fun turnOff(): Unit = onMain {
         if (!_on.value) return@onMain
         _on.value = false
         main.removeCallbacks(tick)
@@ -90,7 +90,7 @@ object LiveVoice {
         hidePill()
     }
 
-    private val tick = object : Runnable {
+    private val tick: Runnable = object : Runnable {
         override fun run() {
             if (!_on.value) return
             val service = PhoneUseAccessibilityService.instance
@@ -184,7 +184,7 @@ object LiveVoice {
     }
 
     /** Reads the answer of a finished task, shortened to what is worth hearing. */
-    fun sayAnswer(context: Context, answer: String) = say(context, LiveRouter.spokenAnswer(answer))
+    fun sayAnswer(context: Context, answer: String): Unit = say(context, LiveRouter.spokenAnswer(answer))
 
     private fun say(context: Context, text: String) {
         if (text.isBlank()) return
