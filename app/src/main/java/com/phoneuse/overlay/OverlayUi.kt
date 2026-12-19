@@ -1,7 +1,11 @@
 package com.phoneuse.overlay
 
 import com.phoneuse.i18n.tr
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -302,57 +306,123 @@ private fun phaseLabel(phase: AgentPhase): String = when (phase) {
  */
 @Composable
 private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () -> Unit) {
-    // Always dark: it sits on the status bar, whatever the theme.
-    val shape = RoundedCornerShape(15.dp)
-    val live = state.phase == AgentPhase.THINKING || state.phase == AgentPhase.ACTING
-    val label = state.lines.lastOrNull()?.takeIf { it.isNotBlank() } ?: phaseLabel(state.phase)
-    Row(
+    // Always dark, whatever the theme: it floats over other apps.
+    val shape = RoundedCornerShape(28.dp)
+    val context = LocalContext.current
+    val liveOn by com.phoneuse.live.LiveVoice.on.collectAsState()
+    val heard by com.phoneuse.live.LiveVoice.heard.collectAsState()
+    val notice by com.phoneuse.live.LiveVoice.notice.collectAsState()
+    val working = state.phase == AgentPhase.THINKING || state.phase == AgentPhase.ACTING
+    val step = state.lines.lastOrNull()?.takeIf { it.isNotBlank() } ?: phaseLabel(state.phase)
+    // What the user said wins over what the agent is doing: they see they were heard.
+    val speaking = liveOn && heard.isNotBlank()
+    val label = when {
+        liveOn && notice.isNotBlank() -> notice
+        speaking -> heard
+        else -> step
+    }
+    // Slides up once when the run starts.
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val rise by animateFloatAsState(if (entered) 0f else 1f, tween(260), label = "barRise")
+    Box(
         Modifier
-            .height(30.dp)
-            .clip(shape)
-            .background(Color(0xF2101114))
-            .border(1.dp, Color(0x33FFFFFF), shape),
-        verticalAlignment = Alignment.CenterVertically,
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(bottom = 14.dp)
+            .graphicsLayer {
+                translationY = rise * 40.dp.toPx()
+                alpha = 1f - rise
+            },
     ) {
         Row(
             Modifier
-                .height(30.dp)
-                .clickable(role = Role.Button, onClickLabel = tr("Add an instruction", "지시 추가"), onClick = onExpand)
-                .padding(start = 11.dp, end = 9.dp),
+                .height(52.dp)
+                .widthIn(min = 236.dp, max = 340.dp)
+                .shadow(14.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+                .clip(shape)
+                .background(Color(0xF2101114))
+                .border(1.dp, Color(0x2EFFFFFF), shape)
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IslandDot(live)
+            // Microphone: tap to talk hands-free; lit, with a moving waveform, while it listens.
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (liveOn) Color(0xFFE4572E) else Color(0x1FFFFFFF))
+                    .clickable(role = Role.Button) { com.phoneuse.live.LiveVoice.toggle(context) }
+                    .semantics { contentDescription = if (liveOn) tr("Turn off live voice", "라이브 음성 끄기") else tr("Turn on live voice", "라이브 음성 켜기") },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (liveOn) Waveform() else Icon(PuIcons.Mic, null, tint = Color(0xFFFFFFFF), modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f, fill = false).widthIn(min = 96.dp), contentAlignment = Alignment.CenterStart) {
+                Crossfade(label, animationSpec = tween(180), label = "barText") { text ->
+                    Text(
+                        text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (speaking) Color(0xFFFFB199) else Color(0xFFFFFFFF),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (working && !speaking) {
+                Spacer(Modifier.width(8.dp))
+                IslandDot(true)
+            }
             Spacer(Modifier.width(8.dp))
-            Text(
-                label,
-                Modifier.widthIn(max = 190.dp),
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFFFFFFFF),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-        Box(
-            Modifier
-                .height(30.dp)
-                .width(38.dp)
-                .clickable(role = Role.Button, onClick = onStop)
-                .semantics { contentDescription = tr("Stop", "중단") },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.5.dp)).background(Color(0xFFFF6B5E)))
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onExpand)
+                    .semantics { contentDescription = tr("Type an instruction", "지시 입력") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(PuIcons.ChevronUp, null, tint = Color(0xB3FFFFFF), modifier = Modifier.size(20.dp))
+            }
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33FF6B5E))
+                    .clickable(role = Role.Button, onClick = onStop)
+                    .semantics { contentDescription = tr("Stop", "중단") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFFF6B5E)))
+            }
         }
     }
 }
 
-/** The pill's dot: orange, breathing while the agent works. */
+/** Four bars that follow the voice. They move only while there is sound, so an idle bar costs nothing. */
+@Composable
+private fun Waveform() {
+    val level by com.phoneuse.live.LiveVoice.level.collectAsState()
+    val listening by com.phoneuse.live.LiveVoice.listening.collectAsState()
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (i in 0 until 4) {
+            val shape = WAVE_SHAPE[i]
+            val target = if (listening) 5f + 15f * (level * shape).coerceIn(0f, 1f) else 4f
+            val h by animateFloatAsState(target, tween(110), label = "wave$i")
+            Box(Modifier.width(3.dp).height(h.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFFFFFFF).copy(alpha = if (listening) 1f else 0.5f)))
+        }
+    }
+}
+
+private val WAVE_SHAPE = floatArrayOf(0.7f, 1.3f, 1.0f, 0.6f)
+
+/** A small orange dot that breathes while the agent works. */
 @Composable
 private fun IslandDot(live: Boolean) {
     val alpha: Float = if (live) {
         val t = rememberInfiniteTransition(label = "island")
-        val a by t.animateFloat(0.45f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "islandDot")
+        val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "islandDot")
         a
     } else {
         0.6f

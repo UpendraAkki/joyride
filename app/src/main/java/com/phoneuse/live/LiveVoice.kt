@@ -33,28 +33,47 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
 /**
- * Live mode: the phone keeps listening, hands-free. Whatever is said becomes a new task, or an instruction or an
- * answer for the task that is running, and questions, confirmations and answers are spoken back. It uses the
- * phone's own speech recognition and text-to-speech, so it costs nothing and works with every AI provider.
+ * Live mode: the phone keeps listening, hands-free, also while a task runs. Whatever is said becomes a new task,
+ * or an instruction or an answer for the task that is running. It uses the phone's own speech recognition, so it
+ * costs nothing and works with every AI provider. It never talks back: what it heard and what it is doing are
+ * shown on the control bar.
  *
- * The microphone is closed while the phone itself plays sound (the spoken reply, a video the agent opened), so
- * nothing the phone says can turn into an instruction. A confirmation card is never answered by voice: approving
- * a payment, a send or a delete stays a tap.
+ * The microphone is closed while the phone itself plays sound (a video the agent opened), so nothing the phone
+ * plays can turn into an instruction. A confirmation card is never answered by voice: approving a payment, a
+ * send or a delete stays a tap.
  */
 object LiveVoice {
     private const val TAG = "LiveVoice"
-    private const val TICK_MS = 400L
+    private const val TICK_MS = 120L
     private const val AFTER_SOUND_MS = 700L
     private const val WAIT_SECONDS = 30
+    private const val NOTICE_MS = 2500L
 
     private val main = Handler(Looper.getMainLooper())
     private val _on = MutableStateFlow(false)
     val on: StateFlow<Boolean> = _on.asStateFlow()
 
+    /** What is being heard right now, word by word; empty between sentences. */
+    private val _heard = MutableStateFlow("")
+    val heard: StateFlow<String> = _heard.asStateFlow()
+
+    /** How loud the voice is, 0..1, for the waveform. */
+    private val _level = MutableStateFlow(0f)
+    val level: StateFlow<Float> = _level.asStateFlow()
+
+    /** True while the microphone is open (not while the phone plays sound). */
+    private val _listening = MutableStateFlow(false)
+    val listening: StateFlow<Boolean> = _listening.asStateFlow()
+
+    /** A short line for the user ("Stopped", "Tap Allow or Deny"); empty when there is none. */
+    private val _notice = MutableStateFlow("")
+    val notice: StateFlow<String> = _notice.asStateFlow()
+
     private var recognizer: VoiceRecognizer? = null
     private var quietUntil = 0L
-    private var lastCard: DockCard? = null
-    private var pill: TextView? = null
+    private var noticeUntil = 0L
+    private var pill: android.view.View? = null
+    private var pillLabel: TextView? = null
     private var pillText = ""
 
     fun toggle(context: Context) {
@@ -74,10 +93,10 @@ object LiveVoice {
             }
             return@onMain
         }
-        recognizer = VoiceRecognizer(service, onText = ::onText, onPartial = {}, onInterrupted = {}, onAudioActivity = {})
-        lastCard = service.overlay?.state?.value?.card
+        recognizer = VoiceRecognizer(service, onText = ::onText, onPartial = {}, onInterrupted = {}, onAudioActivity = {}).also {
+            it.biasing = expectedWords(service)
+        }
         _on.value = true
-        say(service, tr("Live is on. What should I do?", "라이브가 켜졌어요. 무엇을 할까요?"))
         main.post(tick)
     }
 
@@ -87,6 +106,10 @@ object LiveVoice {
         main.removeCallbacks(tick)
         recognizer?.destroy()
         recognizer = null
+        _heard.value = ""
+        _level.value = 0f
+        _listening.value = false
+        _notice.value = ""
         hidePill()
     }
 
@@ -107,7 +130,7 @@ object LiveVoice {
     private fun step(service: PhoneUseAccessibilityService, r: VoiceRecognizer) {
         val now = SystemClock.uptimeMillis()
         val audio = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val sound = ReadAloud.speaking.value || com.phoneuse.voice.NaturalVoice.speaking.value || audio.isMusicActive
+        val sound = ReadAloud.speaking.value || audio.isMusicActive
         val state = r.state.value
         if (sound) {
             if (state.active) r.cancel()
@@ -123,128 +146,160 @@ object LiveVoice {
                     }
                     else -> {
                         r.clearError()
-                        quietUntil = now + TICK_MS
+                        quietUntil = now + 500L
                     }
                 }
                 else -> Unit
             }
         }
-        announce(service)
-        val running = AppGraph.runner.running.value
-        val heard = r.state.value.partial
+        val now2 = r.state.value
+        _heard.value = now2.partial
+        _level.value = if (now2.listening) now2.level else 0f
+        _listening.value = now2.listening && !sound
+        if (_notice.value.isNotEmpty() && now >= noticeUntil) _notice.value = ""
         showPill(
             service,
-            visible = !running,
+            visible = !AppGraph.runner.running.value,
             text = when {
-                heard.isNotBlank() -> heard
-                sound -> tr("Live · waiting for sound to stop", "라이브 · 소리가 멈추길 기다려요")
-                else -> tr("● Live · listening — tap to turn off", "● 라이브 · 듣는 중 — 탭하면 꺼져요")
+                _notice.value.isNotEmpty() -> _notice.value
+                now2.partial.isNotBlank() -> now2.partial
+                sound -> tr("Paused while sound plays", "소리가 나는 동안 멈춤")
+                else -> tr("Listening… say what to do", "듣는 중… 할 일을 말해 주세요")
             },
         )
     }
 
-    /** Says a new question, confirmation or hand-off out loud, once. */
-    private fun announce(service: PhoneUseAccessibilityService) {
-        val card = service.overlay?.state?.value?.card
-        if (card == lastCard) return
-        lastCard = card
-        when (card) {
-            is DockCard.Ask -> say(service, card.question)
-            is DockCard.Confirm -> say(service, tr("I need your OK. ", "확인이 필요해요. ") + card.summary + tr(". Tap Approve or Cancel on screen.", ". 화면에서 승인 또는 취소를 눌러 주세요."))
-            is DockCard.HandOff -> say(service, card.reason)
-            null -> Unit
-        }
+    private fun note(text: String) {
+        _notice.value = text
+        noticeUntil = SystemClock.uptimeMillis() + NOTICE_MS
     }
+
+    /** Names the recognizer should expect: the apps on this phone, and the words that control Live. */
+    private fun expectedWords(context: Context): List<String> = runCatching {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = context.packageManager.queryIntentActivities(launcher, 0)
+            .map { it.loadLabel(context.packageManager).toString().trim() }
+            .filter { it.length in 2..30 }
+            .distinct()
+        listOf("stop", "cancel", "stop listening", "open", "search for", "scroll down", "go back") + apps
+    }.getOrDefault(emptyList())
 
     private fun onText(text: String) {
         val service = PhoneUseAccessibilityService.instance ?: return
         val runner = AppGraph.runner
         when (val heard = LiveRouter.route(text)) {
             null -> Unit
-            LiveRouter.Heard.Off -> {
-                say(service, tr("Live is off.", "라이브를 껐어요."))
-                turnOff()
-            }
+            LiveRouter.Heard.Off -> turnOff()
             LiveRouter.Heard.Stop -> if (runner.running.value) {
                 runner.stop()
-                say(service, tr("Stopped.", "멈췄어요."))
+                note(tr("Stopped", "멈췄어요"))
             }
             is LiveRouter.Heard.Say -> if (runner.running.value) {
                 val overlay = service.overlay
                 when (val card = overlay?.state?.value?.card) {
-                    is DockCard.Confirm -> say(service, tr("Please tap Approve or Cancel on screen.", "화면에서 승인 또는 취소를 눌러 주세요."))
+                    is DockCard.Confirm -> note(tr("Tap Allow or Deny", "허용 또는 거부를 눌러 주세요"))
                     is DockCard.Ask -> overlay?.onCardResult?.invoke(card.id, heard.text)
-                    else -> if (!runner.steer(heard.text)) say(service, tr("I couldn't take that right now.", "지금은 받을 수 없어요."))
+                    else -> if (!runner.steer(heard.text)) note(tr("Couldn't take that right now", "지금은 받을 수 없어요"))
                 }
             } else {
                 val result = AssistSession.sender.submit(heard.text, null) {}
-                if (result is SubmitResult.Blocked) say(service, result.reason)
+                if (result is SubmitResult.Blocked) note(result.reason)
             }
         }
     }
 
-    /** Reads the answer of a finished task, shortened to what is worth hearing. */
-    fun sayAnswer(context: Context, answer: String): Unit = say(context, LiveRouter.spokenAnswer(answer))
-
-    private fun say(context: Context, text: String) {
-        if (text.isBlank()) return
-        recognizer?.cancel()
-        quietUntil = SystemClock.uptimeMillis() + AFTER_SOUND_MS
-        ReadAloud.speak(context, text, languageTag())
-    }
-
     private fun languageTag(): String = AppGraph.voiceLanguage.value?.tag ?: Locale.getDefault().toLanguageTag()
 
+    /** The idle control bar: a capsule at the bottom with what is being heard and a button that ends Live. */
     private fun showPill(service: PhoneUseAccessibilityService, visible: Boolean, text: String) {
         if (!visible) {
             hidePill()
             return
         }
-        val existing = pill
-        if (existing != null) {
+        if (pill != null) {
             if (text != pillText) {
                 pillText = text
-                existing.text = text
+                pillLabel?.text = text
             }
             return
         }
         val dm = service.resources.displayMetrics
         fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm).toInt()
-        val view = TextView(service).apply {
+        val label = TextView(service).apply {
             this.text = text
             setTextColor(0xFFFFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.START
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            maxWidth = dp(230f)
+            setPadding(dp(8f), 0, dp(14f), 0)
+        }
+        val dot = android.view.View(service).apply {
             background = GradientDrawable().apply {
-                cornerRadius = dp(18f).toFloat()
-                setColor(0xF21A1C20.toInt())
-                setStroke(dp(1.5f), 0xFFE4572E.toInt())
+                shape = GradientDrawable.OVAL
+                setColor(0xFFE4572E.toInt())
             }
+        }
+        val end = TextView(service).apply {
+            this.text = tr("End", "종료")
+            setTextColor(0xFFFF6B5E.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(16f), 0, dp(16f), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20f).toFloat()
+                setColor(0x33FF6B5E)
+            }
+            contentDescription = tr("Turn off live voice", "라이브 음성 끄기")
             setOnClickListener { turnOff() }
         }
+        val row = android.widget.LinearLayout(service).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18f), dp(6f), dp(6f), dp(6f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28f).toFloat()
+                setColor(0xF2101114.toInt())
+                setStroke(dp(1f), 0x33FFFFFF)
+            }
+            addView(dot, android.widget.LinearLayout.LayoutParams(dp(9f), dp(9f)))
+            addView(label, android.widget.LinearLayout.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT))
+            addView(end, android.widget.LinearLayout.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, dp(40f)))
+            alpha = 0f
+            translationY = dp(24f).toFloat()
+        }
+        // A breathing dot says the microphone is live without drawing a frame more than it needs.
+        dot.animate().alpha(0.35f).setDuration(800).withEndAction(object : Runnable {
+            override fun run() {
+                if (pill !== row) return
+                dot.animate().alpha(if (dot.alpha < 0.6f) 1f else 0.35f).setDuration(800).withEndAction(this).start()
+            }
+        }).start()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(44f)
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(20f)
             title = "PhoneUse live"
         }
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        if (runCatching { wm.addView(view, params) }.isSuccess) {
-            pill = view
+        if (runCatching { wm.addView(row, params) }.isSuccess) {
+            pill = row
+            pillLabel = label
             pillText = text
+            row.animate().alpha(1f).translationY(0f).setDuration(220).start()
         }
     }
 
     private fun hidePill() {
         val view = pill ?: return
         pill = null
+        pillLabel = null
         runCatching { (view.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
     }
 

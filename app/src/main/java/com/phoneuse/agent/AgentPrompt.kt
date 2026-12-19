@@ -74,6 +74,7 @@ object AgentPrompt {
         - Only when there is a real next action you can do, offer it in one closing line (for example "Want me to add the missing ingredients to your shopping list?").
 
         Rules:
+        - A small dark bar floating at the bottom centre of screenshots (a status line, a microphone, a keyboard and a red stop square) is this assistant's own control, not part of the app: never tap it or describe it. Elements under it are still listed and can be used by their number.
         - Refer to elements by their screen number (the "index" argument). Use x/y coordinates only when no numbered element fits.
         - Take the direct route: reach a destination with open_uri (deep links, intent: URIs, tel:/sms:/geo:/https: links, android.settings.* actions) or open_app instead of navigating menus through the screen. Use list_apps if you do not know the package. A direct route saves steps; it never replaces checking the result.
         - Use batch for sequences you are sure about, naming elements on screens you have not seen by their visible label in args.target (the app waits for the label to appear). Example: batch [open_app {"name":"쿠팡"}, tap {"target":"검색"}, type_text {"target":"검색","text":"무선 이어폰","submit":true}]. If a guess is wrong the batch stops there and shows you the screen. Break the batch wherever you must look before deciding (which item to pick, what a page says) and after anything that matters (a setting, a saved item, a filled form), so you can check it.

@@ -246,7 +246,7 @@ class ChatCompletionsClient(
                 acc.firstByteNs = System.nanoTime()
                 if (!response.isSuccessful) {
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
-                    throw ModelException(response.code, errorMessage(text))
+                    throw ModelException(response.code, errorMessage(text), retryAfterMs = retryAfterMs(response.header("Retry-After"), text))
                 }
                 val source = response.body?.source() ?: throw ModelException(null, "stream ended early", failure = ModelFailure.STREAM_ENDED)
                 val parser = SseParser()
@@ -265,6 +265,16 @@ class ChatCompletionsClient(
             currentCoroutineContext().ensureActive() // a cancelled call surfaces as IOException
             throw ModelException(null, "Network error: ${e.message}", failure = ModelFailure.NETWORK)
         }
+    }
+
+    /**
+     * How long the server asked to wait: the Retry-After header (seconds), or the delay a rate-limit body names
+     * (Gemini: "retryDelay": "34s", or "Please retry in 34.2s").
+     */
+    internal fun retryAfterMs(header: String?, body: String): Long? {
+        header?.trim()?.toDoubleOrNull()?.let { return (it * 1000).toLong() }
+        val match = RETRY_IN_BODY.find(body) ?: return null
+        return (match.groupValues[1].toDouble() * 1000).toLong() + 500
     }
 
     private fun errorMessage(body: String): String {
@@ -371,6 +381,7 @@ class ChatCompletionsClient(
     private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
 
     companion object {
+        private val RETRY_IN_BODY = Regex("""retry(?:Delay"?\s*:\s*"| in )(\d+(?:\.\d+)?)\s*s""", RegexOption.IGNORE_CASE)
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private const val ERROR_BODY_LIMIT = 500
 

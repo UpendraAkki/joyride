@@ -33,6 +33,9 @@ class VoiceRecognizer(
     val state: StateFlow<VoiceState> = _state.asStateFlow()
 
     private val main = Handler(Looper.getMainLooper())
+
+    /** Words the recognizer should expect (app names, commands): it hears them right more often. Android 13+. */
+    var biasing: List<String> = emptyList()
     private var recognizer: SpeechRecognizer? = null
     private var recognizerEngine: VoiceEngine? = null
 
@@ -81,6 +84,9 @@ class VoiceRecognizer(
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, start.languageTag)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, start.languageTag)
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && biasing.isNotEmpty()) {
+            intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(biasing.take(MAX_BIASING)))
+        }
         // A draft input asks the service to listen on through pauses. No other request carries a length or a
         // silence extra: without a segmented session they put Google's service into a mode whose final is empty.
         val segmented = asksForSegments(Build.VERSION.SDK_INT, start.pauseSeconds, engine)
@@ -251,6 +257,7 @@ class VoiceRecognizer(
     companion object {
         private const val TAG = "VoiceRecognizer"
         private const val AUDIO_REPORT_INTERVAL_MS = 10_000L
+        private const val MAX_BIASING = 100
 
         /** How long to wait after speech ends before using the latest partial. */
         const val FINAL_WAIT_MS = 4_000L

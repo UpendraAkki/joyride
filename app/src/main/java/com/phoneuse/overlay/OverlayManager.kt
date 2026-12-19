@@ -88,7 +88,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private var handoffSize by mutableStateOf<IntSize?>(null)
 
     /** The dock folded to one line (#18); kept across runs until the app process ends. */
-    /** Folded by default: a small pill on the status bar, out of the app's way. It opens for input or a card. */
+    /** Folded by default: a small control bar floating at the bottom. It opens for typing or a card. */
     private var dockCollapsed by mutableStateOf(true)
     /** Whether the dock window is laid out as that pill now (see [syncIsland]). */
     private var island = false
@@ -429,8 +429,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     }
 
     /**
-     * Lays the dock window out as the status-bar pill when it is [folded] and nothing needs the user, and as the
-     * bottom panel otherwise. Main thread.
+     * Lays the dock window out as the small floating bar when it is [folded] and nothing needs the user, and as
+     * the full panel otherwise. Main thread.
      */
     private fun syncIsland(folded: Boolean) {
         if (!shown || handoffId != null) return
@@ -438,15 +438,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         val want = compactDock(folded, state.value.card, false)
         if (want == island) return
         island = want
+        // Only as wide as the bar itself, so the rest of that row of the screen still belongs to the app. It sits
+        // above the navigation bar on every phone: no status bar, notch or camera hole is involved.
         params.x = 0
-        params.y = if (want) (ISLAND_TOP_DP * service.resources.displayMetrics.density).toInt() else 0
+        params.y = 0
         params.width = if (want) WindowManager.LayoutParams.WRAP_CONTENT else WindowManager.LayoutParams.MATCH_PARENT
-        params.gravity = if (want) Gravity.TOP or Gravity.CENTER_HORIZONTAL else dockGravity
-        params.flags = withFlag(params.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, want)
-        params.fitInsetsTypes = if (want) 0 else dockFitInsets
-        params.layoutInDisplayCutoutMode = if (want) {
-            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        } else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        params.gravity = if (want) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else dockGravity
         if (want) inputFocusable = false
         applyState()
     }
@@ -564,7 +561,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             val dockHidden = dockHideDepth > 0 || listening
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, dockHidden)
             // Hidden by alpha, not visibility, like the border: it keeps drawing, so its frame commit comes promptly.
-            // The pill sits on the status bar, where a screenshot shows nothing the agent needs: it stays too.
+            // The small bar stays through a capture too (the agent is told to ignore it): no blinking.
             v.alpha = if ((captureDepth > 0 && !island) || dockHidden) 0f else 1f
             update(v, p)
         }
@@ -629,8 +626,6 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val APPLIED_TIMEOUT_MS = 400L
         /** How long a touch mark stays on screen. */
         const val TOUCH_MARK_MS = 700L
-        /** How far below the top edge the folded pill sits: inside the status bar. */
-        const val ISLAND_TOP_DP = 4f
         /** A target this close to the cursor needs no glide. */
         const val CURSOR_NEAR_PX = 24
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL

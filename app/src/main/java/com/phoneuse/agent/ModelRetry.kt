@@ -18,9 +18,11 @@ import kotlin.random.Random
  */
 internal object ModelRetry {
     const val NETWORK_RETRIES = 2
-    const val RATE_RETRIES = 4
+    // Free tiers limit requests and tokens per minute: a long task must be able to wait a limit out (about two
+    // minutes in all) instead of ending halfway.
+    const val RATE_RETRIES = 8
     const val BASE_MS = 1000L
-    const val MAX_WAIT_MS = 30_000L
+    const val MAX_WAIT_MS = 65_000L
 
     fun usageLimit(e: ModelException): Boolean {
         if (e.code in USAGE_CODES) return true

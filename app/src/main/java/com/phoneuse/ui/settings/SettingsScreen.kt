@@ -337,19 +337,6 @@ fun SettingsScreen(
                     diagnosticControls = it
                 }
                 SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
-                val naturalVoice by com.phoneuse.voice.NaturalVoice.state.collectAsState()
-                val naturalProgress by com.phoneuse.voice.NaturalVoice.progress.collectAsState()
-                LaunchedEffect(Unit) { com.phoneuse.voice.NaturalVoice.refresh(context) }
-                SwitchRow(
-                    tr("Natural voice", "자연스러운 음성"),
-                    when (naturalVoice) {
-                        com.phoneuse.voice.NaturalVoice.State.READY -> tr("On. English, runs on this phone, works offline", "켜짐. 영어, 이 기기에서 실행, 오프라인 가능")
-                        com.phoneuse.voice.NaturalVoice.State.DOWNLOADING -> tr("Downloading… $naturalProgress%", "내려받는 중… $naturalProgress%")
-                        com.phoneuse.voice.NaturalVoice.State.FAILED -> tr("Download failed. Turn on to try again", "내려받지 못했어요. 다시 켜 보세요")
-                        com.phoneuse.voice.NaturalVoice.State.MISSING -> tr("A human-sounding English voice. One-time 21 MB download", "사람 같은 영어 음성. 한 번만 21MB 내려받기")
-                    },
-                    naturalVoice == com.phoneuse.voice.NaturalVoice.State.READY || naturalVoice == com.phoneuse.voice.NaturalVoice.State.DOWNLOADING,
-                ) { v -> if (v) com.phoneuse.voice.NaturalVoice.download(context) else com.phoneuse.voice.NaturalVoice.remove(context) }
             }
 
             Section(tr("Privacy", "개인정보"))

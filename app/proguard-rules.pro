@@ -20,4 +20,3 @@
 -dontwarn com.google.auto.value.**
 -dontwarn java.lang.reflect.AnnotatedParameterizedType
 -dontwarn java.lang.reflect.AnnotatedType
--keep class com.k2fsa.sherpa.onnx.** { *; }
