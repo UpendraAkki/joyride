@@ -218,7 +218,7 @@ object WidgetText {
         "${now.dayOfWeek.getDisplayName(FormatStyle.SHORT, Locale.ENGLISH)}, ${now.month.getDisplayName(FormatStyle.SHORT, Locale.ENGLISH)} ${now.dayOfMonth}"
     }
 
-    val appName: String get() = "OpenPhoneUse"
+    val appName: String get() = "DoThis bot"
 }
 
 /** The glyph drawable of a tile icon. */

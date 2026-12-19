@@ -339,6 +339,14 @@ class AgentLoop(
         var pilotCalls = 0
         var pilotDown = false
         var finishChecked = false
+        // Asked to do something on the phone but finishing before touching it: a light model sometimes answers a
+        // loosely worded (often spoken) request with an unrelated reply. Send it back to the phone once.
+        var idleFinishChecked = false
+        fun needIdleFinishCheck(): Boolean {
+            if (idleFinishChecked || deviceUsed || !PHONE_ACTION.containsMatchIn(message)) return false
+            idleFinishChecked = true
+            return true
+        }
         fun needFinishCheck(): Boolean {
             if (!finishCheck || finishChecked || !deviceUsed || step < FINISH_CHECK_MIN_STEPS) return false
             finishChecked = true
@@ -466,10 +474,10 @@ class AgentLoop(
                 reportTimings()
                 // An empty reply is a fault (a response we failed to read), never a silent success.
                 val text = turn.text ?: throw Fail(tr("Error: the model's reply was empty. Please try again", "오류: 모델 답이 비어 있어요. 다시 시도해 주세요"))
-                if (needFinishCheck()) {
+                if (needIdleFinishCheck() || needFinishCheck()) {
                     input += turn.reasoning
                     input += InputItem.AssistantText(text)
-                    input += InputItem.UserText(FINISH_CHECK)
+                    input += InputItem.UserText(if (idleFinishChecked && !deviceUsed) IDLE_FINISH_CHECK else FINISH_CHECK)
                     continue
                 }
                 // The user wrote while this answer was being written: it goes on with the new instruction.
@@ -553,9 +561,15 @@ class AgentLoop(
                     TRACE.info("step=$step call=${call.name} args=${call.argumentsJson.take(300)} -> ${result.output.take(1500).replace('\n', '|')}")
                 }
                 // The user wrote while the run was finishing: it goes on with the new instruction instead.
-                val recheck = result.finishedSummary != null && needFinishCheck()
-                val overridden = result.finishedSummary != null && (recheck || !steering.closeIfEmpty())
-                val output = if (recheck) FINISH_CHECK else if (overridden) NOT_FINISHED else result.output
+                val idleRecheck = result.finishedSummary != null && needIdleFinishCheck()
+                val recheck = !idleRecheck && result.finishedSummary != null && needFinishCheck()
+                val overridden = result.finishedSummary != null && (idleRecheck || recheck || !steering.closeIfEmpty())
+                val output = when {
+                    idleRecheck -> IDLE_FINISH_CHECK
+                    recheck -> FINISH_CHECK
+                    overridden -> NOT_FINISHED
+                    else -> result.output
+                }
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
                 addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, journalAction, result.screen, from)), result.screen)
@@ -969,6 +983,16 @@ class AgentLoop(
         const val PILOT_STREAK = 3
         const val PILOT_NOTE = "[pilot] The fast pilot took this step for you: "
         const val FINISH_CHECK_MIN_STEPS = 3
+        /** Words that mean the request is something to do on the phone, not a question to answer from memory. */
+        val PHONE_ACTION = Regex(
+            "\\b(open|launch|go to|scroll|swipe|tap|click|like|comment|follow|play|watch|search|find|book|order|" +
+                "turn (on|off)|set|send|post|share|check|install|instagram|youtube|whatsapp|settings|reels?)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        const val IDLE_FINISH_CHECK = "Not finished: you have not done anything on the phone yet, and the user asked " +
+            "you to do something there. Read their request again (it may be spoken and misheard: 'rules' can be " +
+            "'reels'), work out what they want, and start doing it on the phone now, step by step. Do not answer " +
+            "with something unrelated."
         const val FINISH_CHECK = "Not finished yet. Before you finish, go through the user's request part by part: for each " +
             "part, did you actually do it or see its answer on the phone in this run, with every detail it asked for (ratings, prices, names, times, titles)? If any part is still open, do it now " +
             "(open the next app, search, read). Only report what you saw on the screen: never fill in names, numbers or " +
