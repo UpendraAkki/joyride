@@ -15,7 +15,9 @@ object ModelProviders {
 
     /** Fallbacks until the user picks from the provider's own list. */
     const val GROK_DEFAULT = "grok-4"
-    const val GEMINI_DEFAULT = "gemini-flash-latest"
+    // Flash-Lite decides each step: measured on a phone at about 2 s a step against about 4.8 s for Flash, at
+    // well under half the price per step. Flash and Pro stay one tap away in the model picker.
+    const val GEMINI_DEFAULT = "gemini-flash-lite-latest"
     /** Gemini's smallest model: the helper's repeated phone work, text drafting and side calls go to it. */
     const val GEMINI_LIGHT = "gemini-flash-lite-latest"
 

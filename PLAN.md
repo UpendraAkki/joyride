@@ -121,6 +121,32 @@ What changed in this build:
 - Confirmation, question and hand-off cards exist in the engine but were not exercised in this test.
 - A "Turn on control" button inside the chat when control is off (the setup screen has one).
 
+## Third round: cost, speed, voice, minimal UI (Dec 19 2026)
+
+**Decision model: Gemini Flash-Lite is now the default.** Measured on the phone, same kind of Settings task:
+
+| Model | Time per decision | Est. paid cost per step* |
+|---|---|---|
+| `gemini-flash-latest` | ~4.8 s | ~$0.003 (doubles on Jan 1 2027) |
+| `gemini-flash-lite-latest` | ~1.8–2.5 s | ~$0.0012 |
+
+*A step sends ~18.5K input tokens (~16.3K cached) and 15–50 output tokens, so input price decides the cost. Prices from Google's pricing page; which model each `-latest` alias points to was not confirmed. On the free tier both cost $0.
+
+Flash-Lite also finished a vague request ("learn to cook something quick tonight… show me a video") on its own.
+
+**Also in this round:**
+- Working view is a small status-bar pill (current step + Stop); glow and pointer no longer blink.
+- Approval card is the question plus Deny / Allow.
+- Live voice mode (hands-free; approvals stay tap-only; mic pauses while the phone plays sound).
+- Natural voice: Piper `en_US-kristin-medium` (public-domain data) run by sherpa-onnx, a 21 MB download from Settings.
+
+**Open items:**
+- sherpa-onnx includes espeak-ng (GPL-3.0). Fine while the app is open source; decide before any closed-source release.
+- The debug APK grew from 37 MB to 102 MB (native libraries for two ABIs). Trim before release: per-ABI splits and dropping unused libraries.
+- Speech-to-text uses Android's built-in recogniser (free). sherpa-onnx can also do offline speech-to-text if needed.
+- Live voice and the natural voice are built but not yet heard on the phone.
+- Each step still sends ~18.5K prompt tokens; trimming tool descriptions would cut cost further.
+
 ## Must-haves for the accessibility-tool review
 
 - **Product:**
