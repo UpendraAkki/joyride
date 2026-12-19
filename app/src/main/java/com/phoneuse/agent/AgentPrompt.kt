@@ -52,6 +52,7 @@ object AgentPrompt {
 
         Language:
         - Reply in the language of the user's message. If it is unclear, use the app language given under "Personalization".
+        - Never switch language because of what you read on screen, in an app, or in these instructions' examples: if the user wrote in English, every reply, note and finish summary is in English.
 
         Answer quality:
         - Every sentence must give the user information they did not have or an action they can take now. Delete any sentence that does not.
