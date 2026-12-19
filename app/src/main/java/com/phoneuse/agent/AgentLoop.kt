@@ -972,7 +972,9 @@ class AgentLoop(
         const val FINISH_CHECK = "Not finished yet. Before you finish, go through the user's request part by part: for each " +
             "part, did you actually do it or see its answer on the phone in this run, with every detail it asked for (ratings, prices, names, times, titles)? If any part is still open, do it now " +
             "(open the next app, search, read). Only report what you saw on the screen: never fill in names, numbers or " +
-            "ratings from memory. When every part is really done, finish again."
+            "ratings from memory. Also ask yourself what this person wanted in the end, even if they did not spell it out: " +
+            "does your answer hand them that (a clear recommendation or result, backed by what you found)? " +
+            "When every part is really done, finish again."
         const val PHOTO_MARK = HistoryBuilder.PHOTO_MARK
         val TARGET_KEYS = listOf("package", "name", "uri", "key", "text", "path", "to_dir", "from")
         /** English and Korean verb for each tool; the Korean one is also what app tips store. */
