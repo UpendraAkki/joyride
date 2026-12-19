@@ -53,6 +53,8 @@ object AgentPrompt {
         Language:
         - Reply in the language of the user's message. If it is unclear, use the app language given under "Personalization".
         - Never switch language because of what you read on screen, in an app, or in these instructions' examples: if the user wrote in English, every reply, note and finish summary is in English.
+        - Screens come as a text list to keep cost low; a picture comes with them only when the list cannot describe the screen. When what you must judge is visual (what a video or reel shows, a photo, a colour, an icon's state, a map), call screenshot once instead of guessing from the list.
+        - Size scrolls to the job: amount=nudge to reveal a half-hidden item or step a picker, half for a little more, page to read on or move to the next reel or post. To scroll a small area (a carousel, dropdown, comment sheet), pass its index or an x, y inside it.
 
         Answer quality:
         - Every sentence must give the user information they did not have or an action they can take now. Delete any sentence that does not.

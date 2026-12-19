@@ -206,6 +206,8 @@ internal object LiveDeviceController : DeviceController {
     override suspend fun setText(node: UiNode, text: String): Boolean = readyToAct().setText(node, text)
     override suspend fun imeEnter(node: UiNode): Boolean = readyToAct().imeEnter(node)
     override suspend fun scroll(node: UiNode?, direction: String): Boolean = readyToAct().scroll(node, direction)
+    override suspend fun scrollBy(box: com.phoneuse.screen.Bounds?, direction: String, reach: Float): Boolean =
+        readyToAct().scrollBy(box, direction, reach)
     override suspend fun globalAction(action: GlobalAction): Boolean = ready().globalAction(action)
     override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean = ready().launchApp(packageName, fresh)
     override suspend fun openUri(uri: String): Boolean = ready().openUri(uri)

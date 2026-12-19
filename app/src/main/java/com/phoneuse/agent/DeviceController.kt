@@ -55,6 +55,12 @@ interface DeviceController {
 
     /** direction: "up"|"down"|"left"|"right". A null node swipes across the screen center. */
     suspend fun scroll(node: UiNode?, direction: String): Boolean
+
+    /**
+     * A sized scroll: [reach] is the share of the box the finger travels (0.1 a nudge, 0.5 about a page); [box] is
+     * where to scroll (an element's bounds, or a small area around a point), else the screen.
+     */
+    suspend fun scrollBy(box: com.phoneuse.screen.Bounds?, direction: String, reach: Float): Boolean = scroll(null, direction)
     suspend fun globalAction(action: GlobalAction): Boolean
     /** [fresh] starts the app over at its start screen instead of resuming wherever it was last left. */
     suspend fun launchApp(packageName: String, fresh: Boolean = false): Boolean

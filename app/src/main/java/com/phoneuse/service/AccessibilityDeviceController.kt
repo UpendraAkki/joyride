@@ -512,10 +512,27 @@ class AccessibilityDeviceController(
         return swipeInside(0, 0, m.width(), m.height(), direction)
     }
 
-    /** "down" reveals content further down, so the finger moves up. Uses the middle 60% of the box. */
-    private suspend fun swipeInside(l: Int, t: Int, r: Int, b: Int, direction: String): Boolean {
+    override suspend fun scrollBy(box: com.phoneuse.screen.Bounds?, direction: String, reach: Float): Boolean {
+        val s = service()
+        if (direction !in DIRECTIONS) return false
+        val d = displayBounds(s)
+        val b = box ?: com.phoneuse.screen.Bounds(0, 0, d.width(), d.height())
+        val l = maxOf(b.left, 0)
+        val t = maxOf(b.top, 0)
+        val r = minOf(b.right, d.width())
+        val bt = minOf(b.bottom, d.height())
+        if (r <= l || bt <= t) return false
+        return swipeInside(l, t, r, bt, direction, reach.coerceIn(0.05f, 0.45f))
+    }
+
+    /**
+     * "down" reveals content further down, so the finger moves up. The stroke stays inside the box, so a scroll in a
+     * small list or carousel never spills into the page around it. [fixedReach] is half the stroke as a share of
+     * the box; by default about a third, a little different each time.
+     */
+    private suspend fun swipeInside(l: Int, t: Int, r: Int, b: Int, direction: String, fixedReach: Float? = null): Boolean {
         // Not the same stroke every time: a thumb starts a little off-centre and covers a little more or less.
-        val reach = HumanMotion.scrollReach()
+        val reach = fixedReach ?: HumanMotion.scrollReach()
         val vertical = direction == "down" || direction == "up"
         val cx = (l + r) / 2 + if (vertical) ((r - l) * HumanMotion.scrollDrift()).toInt() else 0
         val cy = (t + b) / 2 + if (vertical) 0 else ((b - t) * HumanMotion.scrollDrift()).toInt()

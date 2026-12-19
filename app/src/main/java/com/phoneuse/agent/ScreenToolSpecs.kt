@@ -78,8 +78,20 @@ internal object ScreenToolSpecs {
         ),
         ToolSpec(
             "scroll",
-            "Scroll a scrollable element by index, or the screen center if no index is given.",
-            schema(required = listOf("direction"), props = mapOf("index" to index, "direction" to direction)),
+            "Scroll by index (a scrollable element), at a point (x, y: scrolls just the list, carousel, picker, " +
+                "dropdown or comment sheet under it), or the screen center. Pick the size for the situation: " +
+                "'nudge' moves a few lines (reveal a half-hidden item, line up a row, step a picker or slider list), " +
+                "'half' about half the box, 'page' a full screenful (reading on, next reel or post). A small area " +
+                "takes a small scroll inside its own edges.",
+            schema(
+                required = listOf("direction"),
+                props = mapOf(
+                    "index" to index, "direction" to direction,
+                    "amount" to enumProp("How far: nudge, half or page (default page).", listOf("nudge", "half", "page")),
+                    "x" to prop("integer", "X of a point inside the area to scroll (instead of index)."),
+                    "y" to prop("integer", "Y of a point inside the area to scroll (instead of index)."),
+                ),
+            ),
         ),
         ToolSpec(
             "swipe",

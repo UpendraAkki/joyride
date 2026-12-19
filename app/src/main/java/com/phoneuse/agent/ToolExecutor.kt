@@ -578,7 +578,25 @@ class ToolExecutor(
                     val seen = need(screenOrNull)
                     element(liveIndex(asked, seen, now), now)
                 }
-                if (!device.scroll(node, direction)) throw StepFail("$tool failed")
+                val amount = args.str("amount") ?: "page"
+                val px = args.int("x")
+                val py = args.int("y")
+                val reach = when (amount) {
+                    "nudge" -> SCROLL_NUDGE
+                    "half" -> SCROLL_HALF
+                    else -> null
+                }
+                if (node == null && px == null && reach == null) {
+                    if (!device.scroll(null, direction)) throw StepFail("$tool failed")
+                } else if (node != null && px == null && reach == null) {
+                    // A full page in an element: the app's own scroll action first, as before.
+                    if (!device.scroll(node, direction)) throw StepFail("$tool failed")
+                } else {
+                    val box = node?.bounds ?: if (px != null && py != null) {
+                        scrollAreaAt(px, py, now)
+                    } else null
+                    if (!device.scrollBy(box, direction, reach ?: SCROLL_PAGE)) throw StepFail("$tool failed")
+                }
             }
             "swipe" -> {
                 need(screenOrNull)
@@ -875,6 +893,20 @@ class ToolExecutor(
             .filter { (_, n) -> x >= n.bounds.left && x < n.bounds.right && y >= n.bounds.top && y < n.bounds.bottom }
             .minByOrNull { (_, n) -> (n.bounds.right - n.bounds.left).toLong() * (n.bounds.bottom - n.bounds.top) }
         return Target(x, y, hit?.key)
+    }
+
+    /**
+     * Where to scroll for a point: the smallest scrollable element under it (a carousel, dropdown, comment sheet),
+     * else a modest area around the point, so the stroke stays where the model pointed.
+     */
+    private fun scrollAreaAt(x: Int, y: Int, screen: CompressedScreen): com.phoneuse.screen.Bounds {
+        val hit = screen.elements.values
+            .filter { it.scrollable && x >= it.bounds.left && x < it.bounds.right && y >= it.bounds.top && y < it.bounds.bottom }
+            .minByOrNull { (it.bounds.right - it.bounds.left).toLong() * (it.bounds.bottom - it.bounds.top) }
+        if (hit != null) return hit.bounds.clippedTo(screen.displayWidth, screen.displayHeight)
+        val halfW = screen.displayWidth * 3 / 10
+        val halfH = screen.displayHeight * 3 / 20
+        return com.phoneuse.screen.Bounds(x - halfW, y - halfH, x + halfW, y + halfH).clippedTo(screen.displayWidth, screen.displayHeight)
     }
 
     private fun element(index: Int, screen: CompressedScreen): UiNode =
@@ -1236,13 +1268,18 @@ class ToolExecutor(
         return ScreenRead(tree, seenInterruptions).also { lastRead = it }.screen
     }
 
-    private suspend fun settled(head: String, afterTool: String? = null, baseline: CompressedScreen? = null): ToolResult =
-        screenResult(head, refresh(afterTool, baseline))
+    private suspend fun settled(head: String, afterTool: String? = null, baseline: CompressedScreen? = null): ToolResult {
+        val screen = refresh(afterTool, baseline)
+        // The action changed nothing the list can show: only a picture tells whether it worked (a video paused, a
+        // like turned red, a reel moved on) or why not.
+        val unchanged = afterTool != null && afterTool != "wait" && baseline != null && baseline.text == screen.text
+        return screenResult(head, screen, unchanged)
+    }
 
-    private suspend fun screenResult(head: String, screen: CompressedScreen): ToolResult {
+    private suspend fun screenResult(head: String, screen: CompressedScreen, unchanged: Boolean = false): ToolResult {
         val prefix = if (head.isEmpty()) "# Screen\n" else "$head\n\n# Screen\n"
         return try {
-            val picture = screenshots && (!autoShots || needsPicture(screen))
+            val picture = screenshots && (!autoShots || unchanged || needsPicture(screen))
             val (visible, image) = checkedScreen(screen, if (picture) Capture.MARKED else Capture.PROBE)
             ToolResult(prefix + visible.text, visible, image, null, fact = ActionFact.Read)
         } catch (e: WithheldScreen) {
@@ -1259,9 +1296,46 @@ class ToolExecutor(
         return device.markedScreenshot(marks(screen)).also { clock.shot(sinceMs(start)) }
     }
 
-    /** A screen the list does not describe well enough: few labelled elements, or hardly any text. */
+    /**
+     * Text first, a picture only where text falls short (cost: a screen list is a few hundred tokens, a picture
+     * more): few labelled elements, hardly any text, or a large part of the screen that no listed element covers,
+     * which is a video, photo, map, game or canvas the list cannot describe.
+     */
     private fun needsPicture(screen: CompressedScreen): Boolean =
-        screen.labels.values.count { it.isNotBlank() } < MIN_LABELS || screen.text.length < MIN_SCREEN_CHARS
+        screen.labels.values.count { it.isNotBlank() } < MIN_LABELS || screen.text.length < MIN_SCREEN_CHARS ||
+            visualGap(screen)
+
+    /**
+     * True when a band of at least [VISUAL_GAP] of the screen's height has no listed element in it. Containers
+     * covering most of the screen do not count as covering it (a reel's whole-screen video holder has a label but
+     * says nothing of what plays). The status and navigation bars are left out.
+     */
+    private fun visualGap(screen: CompressedScreen): Boolean {
+        val w = screen.displayWidth
+        val h = screen.displayHeight
+        if (w <= 0 || h <= 0) return false
+        val top = (h * 0.05f).toInt()
+        val bottom = (h * 0.94f).toInt()
+        val bands = BooleanArray(GAP_BANDS)
+        val bandH = (bottom - top).toFloat() / GAP_BANDS
+        for (n in screen.elements.values) {
+            val b = (n.uncovered ?: n.bounds).clippedTo(w, h)
+            if (b.isEmpty) continue
+            val area = (b.right - b.left).toLong() * (b.bottom - b.top)
+            if (area > w.toLong() * h / 2) continue
+            val from = ((b.top - top) / bandH).toInt().coerceIn(0, GAP_BANDS - 1)
+            val to = ((b.bottom - 1 - top) / bandH).toInt().coerceIn(0, GAP_BANDS - 1)
+            if (b.bottom <= top || b.top >= bottom) continue
+            for (i in from..to) bands[i] = true
+        }
+        var run = 0
+        var longest = 0
+        for (covered in bands) {
+            run = if (covered) 0 else run + 1
+            longest = maxOf(longest, run)
+        }
+        return longest >= (GAP_BANDS * VISUAL_GAP).toInt()
+    }
 
     /** The elements a marked screenshot tags: the actionable ones, or every listed one on a screen with none. */
     private fun marks(screen: CompressedScreen): List<ScreenMark> {
@@ -1355,6 +1429,13 @@ class ToolExecutor(
 
     companion object {
         const val MIN_LABELS = 6
+        /** Half-stroke of a sized scroll, as a share of the box: a few lines, about half, about a page. */
+        private const val SCROLL_NUDGE = 0.1f
+        private const val SCROLL_HALF = 0.22f
+        private const val SCROLL_PAGE = 0.38f
+        private const val GAP_BANDS = 40
+        /** An unlisted band this tall (share of the screen height) gets a picture. */
+        private const val VISUAL_GAP = 0.3f
         const val MIN_SCREEN_CHARS = 300
         /** At most this many tags on a marked screenshot; past it they hide the screen they label. */
         private const val MAX_MARKS = 120
