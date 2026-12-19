@@ -36,6 +36,10 @@ class VoiceRecognizer(
 
     /** Words the recognizer should expect (app names, commands): it hears them right more often. Android 13+. */
     var biasing: List<String> = emptyList()
+
+    /** How sure the recognizer was of the last final text (0..1), when it said. */
+    var lastConfidence: Float? = null
+        private set
     private var recognizer: SpeechRecognizer? = null
     private var recognizerEngine: VoiceEngine? = null
 
@@ -229,7 +233,10 @@ class VoiceRecognizer(
             if (heard != previous && heard.isNotBlank()) onPartial(heard)
         }
 
-        override fun onResults(results: Bundle?) = current { finish(texts(results)) }
+        override fun onResults(results: Bundle?) = current {
+            lastConfidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it >= 0f }
+            finish(texts(results))
+        }
 
         override fun onError(error: Int) = current {
             val retry = start.reconnectAfter(error, _state.value)

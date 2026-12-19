@@ -111,6 +111,8 @@ class ToolExecutor(
     confirmSend: Boolean = true,
     /** Settings "모델에 보내는 화면 내용: 글자만": false keeps screenshots out of the run (the screen tree still goes). */
     private val screenshots: Boolean = true,
+    /** "Smart": a screenshot goes with a screen only when its element list says too little to act on. */
+    private val autoShots: Boolean = false,
     /**
      * An earlier run of this conversation read third-party text (ChatRepository.thirdPartySeen): its
      * history may carry that text, so remember only guesses, user_authorized is ignored, the confirm setting
@@ -1240,7 +1242,8 @@ class ToolExecutor(
     private suspend fun screenResult(head: String, screen: CompressedScreen): ToolResult {
         val prefix = if (head.isEmpty()) "# Screen\n" else "$head\n\n# Screen\n"
         return try {
-            val (visible, image) = checkedScreen(screen, if (screenshots) Capture.MARKED else Capture.PROBE)
+            val picture = screenshots && (!autoShots || needsPicture(screen))
+            val (visible, image) = checkedScreen(screen, if (picture) Capture.MARKED else Capture.PROBE)
             ToolResult(prefix + visible.text, visible, image, null, fact = ActionFact.Read)
         } catch (e: WithheldScreen) {
             withheldResult(prefix, e.screen)
@@ -1255,6 +1258,10 @@ class ToolExecutor(
         val start = System.nanoTime()
         return device.markedScreenshot(marks(screen)).also { clock.shot(sinceMs(start)) }
     }
+
+    /** A screen the list does not describe well enough: few labelled elements, or hardly any text. */
+    private fun needsPicture(screen: CompressedScreen): Boolean =
+        screen.labels.values.count { it.isNotBlank() } < MIN_LABELS || screen.text.length < MIN_SCREEN_CHARS
 
     /** The elements a marked screenshot tags: the actionable ones, or every listed one on a screen with none. */
     private fun marks(screen: CompressedScreen): List<ScreenMark> {
@@ -1347,6 +1354,8 @@ class ToolExecutor(
     }
 
     companion object {
+        const val MIN_LABELS = 6
+        const val MIN_SCREEN_CHARS = 300
         /** At most this many tags on a marked screenshot; past it they hide the screen they label. */
         private const val MAX_MARKS = 120
 

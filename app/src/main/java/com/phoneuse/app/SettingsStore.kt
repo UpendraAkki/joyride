@@ -44,7 +44,7 @@ enum class FontSize(val scale: Float) { DEFAULT(1f), LARGE(1.15f), LARGEST(1.3f)
 enum class UnfoldedLayout { SIDE_BY_SIDE, CHAT_ONLY }
 
 /** Settings "모델에 보내는 화면 내용": the screen tree and screenshots, or the tree (text) only. */
-enum class ScreenContent { ALL, TEXT_ONLY }
+enum class ScreenContent { AUTO, ALL, TEXT_ONLY }
 
 /** Settings "음성으로 말하기": the speech recognizer's language; [tag] null = the system's. */
 enum class VoiceLanguage(val tag: String?) { KOREAN("ko-KR"), ENGLISH("en-US"), SYSTEM(null) }
@@ -221,7 +221,9 @@ class SettingsStore internal constructor(
 
     /** Settings "답 소리 내어 읽기": replies are read aloud when a run ends; off by default. */
     val readAloud: Flow<Boolean> = store.data.map { it[READ_ALOUD] ?: false }
-    val screenContent: Flow<ScreenContent> = store.data.map { prefs -> enumOf(prefs[SCREEN_CONTENT], ScreenContent.ALL) }
+    val screenContent: Flow<ScreenContent> = store.data.map { prefs -> enumOf(prefs[SCREEN_CONTENT], ScreenContent.AUTO) }
+    /** The free decision model takes the obvious taps (Gemini key only). */
+    val pilot: Flow<Boolean> = store.data.map { it[PILOT] ?: true }
 
     val notificationsAsked: Flow<Boolean> = store.data.map { it[NOTIF_ASKED] ?: false }
 
@@ -443,6 +445,10 @@ class SettingsStore internal constructor(
         store.edit { it[READ_ALOUD] = v }
     }
 
+    suspend fun setPilot(v: Boolean) {
+        store.edit { it[PILOT] = v }
+    }
+
     suspend fun setScreenContent(v: ScreenContent) {
         store.edit { it[SCREEN_CONTENT] = v.name }
     }
@@ -532,6 +538,7 @@ class SettingsStore internal constructor(
         private val VOICE_LANG = stringPreferencesKey("voice_language")
         private val DICTATION_WAIT_SECONDS = intPreferencesKey("dictation_wait_seconds")
         private val READ_ALOUD = booleanPreferencesKey("read_aloud")
+        private val PILOT = booleanPreferencesKey("decision_pilot")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
 
         private inline fun <reified E : Enum<E>> enumOf(name: String?, default: E): E =

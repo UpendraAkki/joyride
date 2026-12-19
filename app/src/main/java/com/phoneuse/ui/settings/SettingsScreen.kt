@@ -203,7 +203,8 @@ fun SettingsScreen(
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
     val dictationWait by settings.dictationWaitSeconds.collectAsState(SettingsStore.DEFAULT_DICTATION_WAIT_SECONDS)
     val readAloud by settings.readAloud.collectAsState(false)
-    val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
+    val pilotOn by settings.pilot.collectAsState(true)
+    val screenContent by settings.screenContent.collectAsState(ScreenContent.AUTO)
 
     if (permissionsOpen) {
         BackHandler { permissionsOpen = false }
@@ -336,6 +337,7 @@ fun SettingsScreen(
                     com.phoneuse.chat.setDiagnostics(context, it)
                     diagnosticControls = it
                 }
+                SwitchRow(tr("Free pilot for simple steps", "간단한 단계는 무료 파일럿으로"), tr("With a Gemini key, Google's free decision model takes the obvious taps. Faster and cheaper.", "Gemini 키가 있으면 구글의 무료 결정 모델이 뻔한 탭을 맡아요. 더 빠르고 저렴해요."), pilotOn) { v -> scope.launch { settings.setPilot(v) } }
                 SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
             }
 

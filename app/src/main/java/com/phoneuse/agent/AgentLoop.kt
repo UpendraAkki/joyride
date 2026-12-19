@@ -157,6 +157,13 @@ class AgentLoop(
      * run that finishes well hands its own route to the runner with [AgentEvent.DeviceTaskDone].
      */
     private val routes: com.phoneuse.memory.AppRouteStore? = null,
+    /**
+     * A very cheap decision model that takes the obvious steps (tap this, scroll, go back, wait) itself, so the
+     * main model is only called where something has to be understood or written; null = the main model does all.
+     */
+    private val pilot: Pilot? = null,
+    /** Before a light model's "done" is accepted, it is asked once to check every part of the request. */
+    private val finishCheck: Boolean = false,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -325,12 +332,71 @@ class AgentLoop(
         }
 
         var step = 0
+        // What was done so far, in words, and the main model's last note: all the pilot knows of the run.
+        val trail = ArrayList<String>()
+        var lastThought: String? = null
+        var pilotStreak = 0
+        var pilotCalls = 0
+        var pilotDown = false
+        var finishChecked = false
+        fun needFinishCheck(): Boolean {
+            if (!finishCheck || finishChecked || !deviceUsed || step < FINISH_CHECK_MIN_STEPS) return false
+            finishChecked = true
+            return true
+        }
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
         var overflowRetried = false
         while (true) {
             addSteering(input)
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
+            val pilotScreen = current
+            if (pilot != null && !pilotDown && pilotScreen != null && deviceUsed && step >= 1 &&
+                pilotStreak < PILOT_STREAK && !pilotScreen.captureBlocked && !steering.pending()
+            ) {
+                val move = try {
+                    val reply = pilot.decide(PilotMoves.input(message, trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen))
+                    emit(AgentEvent.Usage(step, reply.inputTokens, 0, reply.millis, 0))
+                    TRACE.info("pilot step=$step answers=${reply.answers} in=${reply.inputTokens} ms=${reply.millis}")
+                    PilotMoves.move(reply, ++pilotCalls)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // No pilot for this key or project, or the network is gone: the main model does everything.
+                    // A rate limit only skips this step; anything else ends the pilot for this run.
+                    if ((e as? ModelException)?.status != 429) pilotDown = true
+                    TRACE.info("pilot skipped (down=$pilotDown): ${e.message?.take(300)}")
+                    null
+                }
+                val call = move?.call
+                val pilotAction = call?.let { describe(it, pilotScreen) }
+                if (call != null && pilotAction != null &&
+                    (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotAction, pilotScreen) == null)
+                ) {
+                    step++
+                    pilotStreak++
+                    stepStarts += input.size
+                    if (call.name in WORK_TOOLS) worked = true
+                    val actionId = if (call.name !in QUIET_TOOLS) progress.start(pilotAction, call) else null
+                    val result = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) })
+                        .also { recorder.step(call, pilotScreen, it.output) }
+                    progress.complete(actionId, call.name, result, observations)
+                    trail += pilotAction
+                    // A step that failed or was refused goes to the main model, which sees why.
+                    if (result.output.startsWith("ERROR") || result.output.startsWith("CANCELLED")) pilotStreak = PILOT_STREAK
+                    val from = pilotScreen.takeIf { call.name in LOOP_GUARDED }
+                    addOutput(
+                        InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotate(result.output, step, pilotAction, result.screen, from)),
+                        result.screen,
+                    )
+                    result.screenshot?.let { addImage(input, it) }
+                    result.screen?.let { current = it }
+                    addTips(input, result.screen, tipped)
+                    watch = executor.takeWatch()
+                    continue
+                }
+            }
+            pilotStreak = 0
             step++
             emit(AgentEvent.Thinking)
             trimToBudget()
@@ -400,6 +466,12 @@ class AgentLoop(
                 reportTimings()
                 // An empty reply is a fault (a response we failed to read), never a silent success.
                 val text = turn.text ?: throw Fail(tr("Error: the model's reply was empty. Please try again", "오류: 모델 답이 비어 있어요. 다시 시도해 주세요"))
+                if (needFinishCheck()) {
+                    input += turn.reasoning
+                    input += InputItem.AssistantText(text)
+                    input += InputItem.UserText(FINISH_CHECK)
+                    continue
+                }
                 // The user wrote while this answer was being written: it goes on with the new instruction.
                 if (!steering.closeIfEmpty()) {
                     input += turn.reasoning
@@ -415,6 +487,7 @@ class AgentLoop(
             if (turn.text != null) {
                 emit(AgentEvent.Log(turn.text))
                 input += InputItem.AssistantText(turn.text)
+                lastThought = turn.text
             }
             var ended = false
             for (call in turn.calls) {
@@ -453,6 +526,7 @@ class AgentLoop(
                 val screenBefore = current
                 val before = current?.packageName
                 toolNames += call.name
+                if (call.name !in QUIET_TOOLS) trail += journalAction
                 if (call.name == "delegate" && helper != null) {
                     input += call
                     if (!helper.available) {
@@ -479,8 +553,9 @@ class AgentLoop(
                     TRACE.info("step=$step call=${call.name} args=${call.argumentsJson.take(300)} -> ${result.output.take(1500).replace('\n', '|')}")
                 }
                 // The user wrote while the run was finishing: it goes on with the new instruction instead.
-                val overridden = result.finishedSummary != null && !steering.closeIfEmpty()
-                val output = if (overridden) NOT_FINISHED else result.output
+                val recheck = result.finishedSummary != null && needFinishCheck()
+                val overridden = result.finishedSummary != null && (recheck || !steering.closeIfEmpty())
+                val output = if (recheck) FINISH_CHECK else if (overridden) NOT_FINISHED else result.output
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
                 addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, journalAction, result.screen, from)), result.screen)
@@ -890,6 +965,14 @@ class AgentLoop(
         val NO_TIP_PACKAGES = setOf("com.phoneuse", "com.android.systemui")
         const val STEERING_PREFIX = "User instruction: "
         const val OMITTED_SCREENSHOT = "[earlier screenshot omitted]"
+        /** The pilot hands back to the main model after this many steps in a row, so its work is looked over. */
+        const val PILOT_STREAK = 3
+        const val PILOT_NOTE = "[pilot] The fast pilot took this step for you: "
+        const val FINISH_CHECK_MIN_STEPS = 3
+        const val FINISH_CHECK = "Not finished yet. Before you finish, go through the user's request part by part: for each " +
+            "part, did you actually do it or see its answer on the phone in this run? If any part is still open, do it now " +
+            "(open the next app, search, read). Only report what you saw on the screen: never fill in names, numbers or " +
+            "ratings from memory. When every part is really done, finish again."
         const val PHOTO_MARK = HistoryBuilder.PHOTO_MARK
         val TARGET_KEYS = listOf("package", "name", "uri", "key", "text", "path", "to_dir", "from")
         /** English and Korean verb for each tool; the Korean one is also what app tips store. */

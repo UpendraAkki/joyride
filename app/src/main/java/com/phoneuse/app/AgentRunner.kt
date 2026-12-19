@@ -529,7 +529,8 @@ class AgentRunner(
                     historyTainted = historyTainted,
                     // The switch never widens a routine run: nobody wrote this request just now.
                     confirmSend = settings.confirmSend.first() || source == Source.ROUTINE,
-                    screenshots = settings.screenContent.first() == ScreenContent.ALL,
+                    screenshots = settings.screenContent.first() != ScreenContent.TEXT_ONLY,
+                    autoShots = settings.screenContent.first() == ScreenContent.AUTO,
                     fixedSend = routine?.fixedSend,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
@@ -549,6 +550,14 @@ class AgentRunner(
                     null
                 },
                 routes = routes.takeIf { policy.appTips },
+                // Routines run unattended: they keep to the main model.
+                pilot = if (backend.mode == AuthMode.GEMINI && source != Source.ROUTINE && settings.pilot.first()) {
+                    settings.providerKey(AuthMode.GEMINI).first().takeIf { it.isNotBlank() }
+                        ?.let { com.phoneuse.model.DecisionsClient(it, http) }
+                } else {
+                    null
+                },
+                finishCheck = "lite" in options.model,
             )
             steps = st.runSteps
             steering = queue

@@ -20,6 +20,31 @@ object LiveRouter {
     // "shop listening" is how the recognizer has heard "stop listening" on a real phone.
     private val OFF = setOf("stop listening", "shop listening", "stop listing", "stop the listening", "live off", "turn off live", "turn live off", "goodbye", "that's all", "thats all")
 
+    private val YES = setOf("yes", "yeah", "yep", "go", "go ahead", "start", "do it", "yes do it", "ok", "okay", "sure", "yes please", "start it")
+    private val NO = setOf("no", "nope", "never mind", "nevermind", "not that", "no thanks", "forget it")
+
+    private fun key(spoken: String): String =
+        spoken.trim().lowercase().filter { it.isLetterOrDigit() || it == ' ' || it == '\'' }.trim().replace(Regex("\\s+"), " ")
+
+    /** The answer to "Start this?": true, false, or null when [spoken] is something else. */
+    fun yesNo(spoken: String): Boolean? = when (key(spoken)) {
+        in YES -> true
+        in NO, in STOP -> false
+        else -> null
+    }
+
+    /**
+     * Whether [spoken] is worth acting on: the recognizer was reasonably sure ([confidence], when it says), and
+     * it is more than a stray word. Background talk and half-heard words fail one of the two.
+     */
+    fun clear(spoken: String, confidence: Float?): Boolean {
+        if (confidence != null && confidence > 0f && confidence < MIN_CONFIDENCE) return false
+        return key(spoken).split(' ').count { it.isNotEmpty() } >= MIN_WORDS
+    }
+
+    const val MIN_CONFIDENCE = 0.55f
+    const val MIN_WORDS = 2
+
     fun route(spoken: String): Heard? {
         val text = spoken.trim()
         if (text.isEmpty()) return null

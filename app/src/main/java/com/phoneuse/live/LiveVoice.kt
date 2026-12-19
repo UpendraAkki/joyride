@@ -48,6 +48,7 @@ object LiveVoice {
     private const val AFTER_SOUND_MS = 700L
     private const val WAIT_SECONDS = 30
     private const val NOTICE_MS = 2500L
+    private const val PENDING_MS = 12_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val _on = MutableStateFlow(false)
@@ -74,6 +75,11 @@ object LiveVoice {
     private var noticeUntil = 0L
     private var pill: android.view.View? = null
     private var pillLabel: TextView? = null
+    private var pillStart: android.view.View? = null
+
+    /** A task heard while idle, waiting for "yes" or a tap on Start: nothing overheard starts on its own. */
+    private var pending: String? = null
+    private var pendingUntil = 0L
     private var pillText = ""
 
     fun toggle(context: Context) {
@@ -157,11 +163,15 @@ object LiveVoice {
         _level.value = if (now2.listening) now2.level else 0f
         _listening.value = now2.listening && !sound
         if (_notice.value.isNotEmpty() && now >= noticeUntil) _notice.value = ""
+        if (pending != null && now >= pendingUntil) pending = null
+        val ask = pending
         showPill(
             service,
             visible = !AppGraph.runner.running.value,
+            ask = ask != null,
             text = when {
                 _notice.value.isNotEmpty() -> _notice.value
+                ask != null -> "“$ask”"
                 now2.partial.isNotBlank() -> now2.partial
                 sound -> tr("Paused while sound plays", "소리가 나는 동안 멈춤")
                 else -> tr("Listening… say what to do", "듣는 중… 할 일을 말해 주세요")
@@ -195,23 +205,43 @@ object LiveVoice {
                 note(tr("Stopped", "멈췄어요"))
             }
             is LiveRouter.Heard.Say -> if (runner.running.value) {
+                pending = null
                 val overlay = service.overlay
                 when (val card = overlay?.state?.value?.card) {
                     is DockCard.Confirm -> note(tr("Tap Allow or Deny", "허용 또는 거부를 눌러 주세요"))
                     is DockCard.Ask -> overlay?.onCardResult?.invoke(card.id, heard.text)
-                    else -> if (!runner.steer(heard.text)) note(tr("Couldn't take that right now", "지금은 받을 수 없어요"))
+                    else -> when {
+                        !LiveRouter.clear(heard.text, recognizer?.lastConfidence) -> Unit
+                        !runner.steer(heard.text) -> note(tr("Couldn't take that right now", "지금은 받을 수 없어요"))
+                    }
                 }
             } else {
-                val result = AssistSession.sender.submit(heard.text, null) {}
-                if (result is SubmitResult.Blocked) note(result.reason)
+                val waiting = pending
+                val answer = if (waiting != null) LiveRouter.yesNo(heard.text) else null
+                when {
+                    answer == true -> startPending()
+                    answer == false -> pending = null
+                    !LiveRouter.clear(heard.text, recognizer?.lastConfidence) -> Unit
+                    else -> {
+                        pending = heard.text
+                        pendingUntil = SystemClock.uptimeMillis() + PENDING_MS
+                    }
+                }
             }
         }
+    }
+
+    private fun startPending() {
+        val text = pending ?: return
+        pending = null
+        val result = AssistSession.sender.submit(text, null) {}
+        if (result is SubmitResult.Blocked) note(result.reason)
     }
 
     private fun languageTag(): String = AppGraph.voiceLanguage.value?.tag ?: Locale.getDefault().toLanguageTag()
 
     /** The idle control bar: a capsule at the bottom with what is being heard and a button that ends Live. */
-    private fun showPill(service: PhoneUseAccessibilityService, visible: Boolean, text: String) {
+    private fun showPill(service: PhoneUseAccessibilityService, visible: Boolean, text: String, ask: Boolean = false) {
         if (!visible) {
             hidePill()
             return
@@ -221,6 +251,7 @@ object LiveVoice {
                 pillText = text
                 pillLabel?.text = text
             }
+            pillStart?.visibility = if (ask) android.view.View.VISIBLE else android.view.View.GONE
             return
         }
         val dm = service.resources.displayMetrics
@@ -254,6 +285,21 @@ object LiveVoice {
             contentDescription = tr("Turn off live voice", "라이브 음성 끄기")
             setOnClickListener { turnOff() }
         }
+        val start = TextView(service).apply {
+            this.text = tr("Start", "시작")
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(16f), 0, dp(16f), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20f).toFloat()
+                setColor(0xFFE4572E.toInt())
+            }
+            contentDescription = tr("Start this task", "이 작업 시작")
+            visibility = if (ask) android.view.View.VISIBLE else android.view.View.GONE
+            setOnClickListener { startPending() }
+        }
         val row = android.widget.LinearLayout(service).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -265,6 +311,7 @@ object LiveVoice {
             }
             addView(dot, android.widget.LinearLayout.LayoutParams(dp(9f), dp(9f)))
             addView(label, android.widget.LinearLayout.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT))
+            addView(start, android.widget.LinearLayout.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, dp(40f)).apply { marginEnd = dp(6f) })
             addView(end, android.widget.LinearLayout.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, dp(40f)))
             alpha = 0f
             translationY = dp(24f).toFloat()
@@ -291,6 +338,7 @@ object LiveVoice {
         if (runCatching { wm.addView(row, params) }.isSuccess) {
             pill = row
             pillLabel = label
+            pillStart = start
             pillText = text
             row.animate().alpha(1f).translationY(0f).setDuration(220).start()
         }
@@ -300,6 +348,7 @@ object LiveVoice {
         val view = pill ?: return
         pill = null
         pillLabel = null
+        pillStart = null
         runCatching { (view.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
     }
 
