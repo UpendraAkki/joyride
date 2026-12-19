@@ -1,0 +1,121 @@
+# Plan: a free, fully automatic AI phone agent on Google Play (checked Dec 18 2026)
+
+**Goal:** the app does what Joyride does. You say a task, and it opens apps, taps, scrolls and types for you.
+It runs on the AI people already have (ChatGPT, Claude, Gemini, free options included), and Google Play accepts it.
+
+## The answer in one line
+
+Ship it as a **verified accessibility tool**: a hands-free, voice-first way to operate the phone, built for people who
+can't easily see or touch the screen. Play allows a verified accessibility tool to act on its own. Apps doing exactly
+this are on Play today.
+
+## Why this works: Play's rule, and apps already approved under it
+
+[Play's AccessibilityService policy](https://support.google.com/googleplay/android-developer/answer/10964491) bans
+using Accessibility to "autonomously initiate, plan, and execute actions or decisions". It exempts verified
+accessibility tools, when this is "the app's core purpose of assisting people with disabilities".
+"Voice-based input systems for motor impairments" are named as eligible. A general assistant aimed at everyone is not.
+
+Live on Google Play (checked Dec 18 2026):
+
+| App | What it does | Positioning | Last updated |
+|---|---|---|---|
+| AI Assistant: Agentic Control (`me.blindgram.assistant`) | Reads the screen and does tasks in other apps. Works with Claude, ChatGPT or Gemini (account login or API key). Confirms before sending, calling, paying or deleting | "Made for everyone, with accessibility features designed especially for blind and low-vision people" | Dec 16 2026 |
+| Handy AI (`com.claudeagent.phone`) | Taps, types and swipes for you, with your own Claude key. TalkBack support, Easy Mode, spoken steps | "people who are blind, have low vision, or have a motor impairment" | Nov 10 2026 |
+| Screen Operator (`io.github.android_poweruser`) | Vision models operate any app | General | Nov 12 2026 |
+
+## Bring your own AI: the routes each provider allows
+
+| AI | How the user connects | Cost to the user |
+|---|---|---|
+| **Gemini** (default free option) | Free API key from Google AI Studio, pasted once (guided in the app) | Free tier |
+| **ChatGPT** | OpenAI's official [Sign in with ChatGPT](https://developers.openai.com/siwc). Spends the user's ChatGPT plan through the Responses API (images and function tools supported). The docs cover "open-source and locally hosted apps", and our fork is both. Paid or hosted apps use OpenAI's interest form | Their ChatGPT plan |
+| **Claude** | Anthropic API key. "Sign in with Claude" (beta, Dec 16 2026) is login only and can't spend subscription usage | Pay as you go |
+| **Others** | OpenRouter (has free models), Groq, or a local Ollama or LM Studio server, all through one OpenAI-compatible setting | Free to low cost |
+
+Keys and tokens stay encrypted on the phone (Android Keystore). The phone calls the provider directly, so there's no
+server of ours, no running cost, and no user data stored by us.
+
+Do **not** copy the tricks some apps use: borrowed Claude Code or Antigravity logins, or Joyride's borrowed Codex
+login and macOS disguise. Those break the providers' terms and can get users' accounts banned.
+
+## The engine: reuse an open-source one (MIT)
+
+Joyride's "brain" is OpenAI Skydive, which only works for ChatGPT Pro and can't be shipped on Play. Replace it.
+[OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT, Kotlin, 1,708 unit tests, 94.5/100 on its
+31-task benchmark) already has what we need:
+- the agent loop (accessibility tree plus screenshot, then tap, type, scroll, switch apps)
+- the providers: Sign in with ChatGPT, OpenAI, Claude, Gemini, Grok, OpenAI-compatible servers
+- confirmation cards before paying, deleting or sending, and never typing passwords
+
+Its accessibility config already declares `isAccessibilityTool="true"`.
+
+**Recommended:** use OpenPhoneUse's engine and put Joyride's experience on top: voice sessions, the Joy pointer and
+ink, the Quick Settings tile, the home-screen widget, the setup flow and auto-ending sessions. Keep both MIT notices.
+Decide after running both on a real phone (step 1).
+
+## Combined app (branch `feat/combined-app`, Dec 18 2026)
+
+This one app now builds from this repo, uncommitted.
+- **Engine:** OpenPhoneUse's code is the app, taken as a snapshot of upstream `de9fb5d`.
+- **From Joyride:** the Quick Settings tile ("Voice task": one tap opens voice input) and its pointer icon. Credits are in `NOTICE.md`, and Joyride's license is in `licenses/`.
+- **Removed:** Joyride's Skydive code, and the engine's maintainer-only GitHub automation (`pages.yml`, `labeler`, `CODEOWNERS`).
+- **To pull future engine fixes:** add `https://github.com/joungminsung/OpenPhoneUse` as a remote and merge with `--allow-unrelated-histories` at the first commit.
+
+**Rebrand checklist (after naming):**
+- `applicationId` and `app_name`.
+- The hard-coded `"com.phoneuse"` own-package checks in `AgentLoop`, `RiskJudge`, `RoutineEngine`, `AccessibilityTreeReader` and `IdleWaiter`. They stop the agent acting on itself, so they must change together with the ID.
+- The `AGENT_NAME` shown on Sign in with ChatGPT.
+- The icons.
+- The upstream `README*`, `CITATION.cff` and `SECURITY.md` contacts.
+
+## Must-haves for the accessibility-tool review
+
+- **Product:**
+  - fully hands-free voice operation
+  - works with TalkBack
+  - speaks each step and result
+  - large-button Easy Mode
+  - starts from the Android accessibility shortcut
+  - Stop at any time
+  - confirms before sensitive actions
+- **Declaration (Play Console):**
+  - one core feature
+  - disability types (Motor, Vision)
+  - target users
+  - a short video: open the app, enable the service, complete a task by voice
+- **Consistent story everywhere:** store listing, website and screenshots all lead with hands-free access.
+  If they market a general productivity bot to everyone, that contradicts the declaration.
+- **Other Play items:**
+  - privacy policy URL
+  - Data Safety form: screen content and audio go to the user's chosen AI provider
+  - "report this response" button (generative AI policy)
+  - foreground-service declaration for the microphone
+  - content rating
+  - reviewer instructions with a test key
+- **Permissions to drop from OpenPhoneUse for Play:** `ACCESS_BACKGROUND_LOCATION`, `USE_EXACT_ALARM` (alarm and
+  calendar apps only), `READ_MEDIA_IMAGES` (use the photo picker), and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+  Each needs its own Play justification. The agent can do these tasks through the phone's own apps instead.
+- **Account:** a personal developer account must run a closed test with 12+ testers for 14 days before production.
+  An organization account (D-U-N-S) skips this.
+
+## Steps
+
+1. **Run both on your phone.** Install JDK 21 and the Android 37 SDK platform. Build this fork and OpenPhoneUse from
+   source and install both over USB. Try OpenPhoneUse with a free Gemini key. Pick the base.
+2. **Make it ours.** Name, icon, package ID (permanent once on Play), MIT notices. Remove Skydive, the Codex login and WebRTC.
+3. **Merge.** OpenPhoneUse engine and providers, plus Joyride's voice-first experience. On-device speech
+   recognition and text-to-speech work with every provider.
+4. **Accessibility features.** TalkBack pass, spoken feedback, Easy Mode, accessibility shortcut.
+5. **Website (dothis.bot).** Landing page, privacy policy, terms, "get a free Gemini key" guide, Play badge.
+6. **Play Console.** Accessibility-tool declaration and video, internal test, closed test (12 testers × 14 days), then production.
+7. **If review pushes back:** fix what Google names and resubmit. Meanwhile, ship the full app as a direct APK
+   from dothis.bot, and a Play version where the AI points and the user taps.
+
+## Open questions
+
+- App name and package ID?
+- Play developer account: personal or organization?
+- Test phone model and Android version?
+- Keep the repo public and open source? This keeps us inside OpenAI's open-source plan-usage terms.
+- Website: is it dothis.bot (`Jarvis-apps/dothis-site`)? Does the current DoThis feature stay?
