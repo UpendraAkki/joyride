@@ -317,6 +317,17 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/attachment_paths" />
         </provider>
+        <!-- Quick Settings tile: start Point and ask over any app. -->
+        <service
+            android:name=".service.PointTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_phoneuse"
+            android:label="Point and ask"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

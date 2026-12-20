@@ -16,7 +16,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +47,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -106,7 +105,11 @@ object PointMode {
     private var asking: Job? = null
     private var cursor: ComposeView? = null
     private var bar: ComposeView? = null
+    private var bubble: ComposeView? = null
     private var cursorParams: WindowManager.LayoutParams? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    /** Room for the answer bubble beside the cursor, in pixels. */
+    private val room = MutableStateFlow(600)
     private var owner: OverlayLifecycleOwner? = null
     private val history = ArrayList<InputItem>()
 
@@ -142,25 +145,38 @@ object PointMode {
             title = "PhoneUse point cursor"
         }
         cursorParams = cp
-        val c = view { CursorAndAnswer(onDrag = { dx, dy -> move(wm, dx, dy) }) }
+        val c = view { Cursor(onDrag = { dx, dy -> move(wm, dx, dy) }) }
+        val bubbleP = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START; title = "PhoneUse point answer" }
+        bubbleParams = bubbleP
+        val bub = view { Answer() }
         val bp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             // Focusable for the keyboard, but touches outside the pill still reach the app underneath.
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM
+            // Sits above the keyboard and the navigation bar.
+            fitInsetsTypes = android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.systemBars()
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             title = "PhoneUse point bar"
         }
         val b = view { AskBar(onAsk = ::ask, onClose = ::stop) }
         runCatching {
+            wm.addView(bub, bubbleP)
             wm.addView(c, cp)
             wm.addView(b, bp)
         }.onFailure { stop(); return }
         cursor = c
         bar = b
+        bubble = bub
+        placeBubble(wm)
     }
 
     fun stop() {
@@ -168,6 +184,8 @@ object PointMode {
         val wm = service?.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         cursor?.let { v -> runCatching { wm?.removeView(v) } }
         bar?.let { v -> runCatching { wm?.removeView(v) } }
+        bubble?.let { v -> runCatching { wm?.removeView(v) } }
+        bubble = null
         cursor = null
         bar = null
         owner?.destroy()
@@ -180,9 +198,35 @@ object PointMode {
     private fun move(wm: WindowManager, dx: Float, dy: Float) {
         val p = cursorParams ?: return
         val v = cursor ?: return
-        p.x += dx.toInt()
-        p.y += dy.toInt()
+        val dm = v.resources.displayMetrics
+        val px = (CURSOR_DP * dm.density).toInt()
+        p.x = (p.x + dx.toInt()).coerceIn(-px / 4, dm.widthPixels - px / 2)
+        p.y = (p.y + dy.toInt()).coerceIn(0, dm.heightPixels - px)
         runCatching { wm.updateViewLayout(v, p) }
+        placeBubble(wm)
+    }
+
+    /** The answer sits beside the cursor, on whichever side has more room. */
+    private fun placeBubble(wm: WindowManager) {
+        val p = cursorParams ?: return
+        val b = bubbleParams ?: return
+        val v = bubble ?: return
+        val dm = v.resources.displayMetrics
+        val px = (CURSOR_DP * dm.density).toInt()
+        val gap = (4 * dm.density).toInt()
+        val margin = (10 * dm.density).toInt()
+        val right = p.x + px / 2 < dm.widthPixels / 2
+        if (right) {
+            b.gravity = Gravity.TOP or Gravity.START
+            b.x = p.x + px - gap
+            room.value = dm.widthPixels - b.x - margin
+        } else {
+            b.gravity = Gravity.TOP or Gravity.END
+            b.x = dm.widthPixels - p.x - gap
+            room.value = p.x + gap - margin
+        }
+        b.y = p.y + (18 * dm.density).toInt()
+        runCatching { wm.updateViewLayout(v, b) }
     }
 
     /** Where the cursor's tip is on the screen, in pixels. */
@@ -303,15 +347,49 @@ object PointMode {
         AppGraph.runner.send(null, last.text, com.phoneuse.app.Source.ASSIST)
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Composable
-    private fun CursorAndAnswer(onDrag: (Float, Float) -> Unit) {
+    private fun Cursor(onDrag: (Float, Float) -> Unit) {
         val m by mood.collectAsState()
-        val list by sentences.collectAsState()
-        val index by shown.collectAsState()
         val thinking by busy.collectAsState()
-        val context = androidx.compose.ui.platform.LocalContext.current
         var dragging by remember { mutableStateOf(false) }
         val press by animateFloatAsState(if (dragging) 1f else 0f, spring(dampingRatio = 0.5f), label = "press")
+        // Raw screen coordinates: the window moves under the finger, so its own coordinates would cancel the drag.
+        val last = remember { floatArrayOf(0f, 0f) }
+        Box(
+            Modifier
+                .size(CURSOR_DP.dp)
+                .pointerInteropFilter { e ->
+                    when (e.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            last[0] = e.rawX; last[1] = e.rawY
+                            dragging = true
+                            mood.value = EyeMood.FOCUS
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            onDrag(e.rawX - last[0], e.rawY - last[1])
+                            last[0] = e.rawX; last[1] = e.rawY
+                        }
+                        else -> {
+                            dragging = false
+                            if (!busy.value) mood.value = EyeMood.ASK
+                        }
+                    }
+                    true
+                },
+        ) {
+            EyeCursor(if (thinking) EyeMood.THINK else m, Modifier.size(CURSOR_DP.dp), press = press, glow = true)
+        }
+    }
+
+    @Composable
+    private fun Answer() {
+        val list by sentences.collectAsState()
+        val index by shown.collectAsState()
+        val space by room.collectAsState()
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val maxW = with(density) { space.toDp() }.coerceIn(140.dp, 260.dp)
         // The sentence on screen types out letter by letter, then stays for as long as it takes to read.
         val full = list.getOrNull(index).orEmpty()
         var typed by remember(full, index) { mutableStateOf("") }
@@ -328,43 +406,24 @@ object PointMode {
                 shown.value = index + 1
             }
         }
-        Row(verticalAlignment = Alignment.Top) {
-            Box(
+        if (typed.isEmpty()) return
+        Column(Modifier.padding(6.dp).widthIn(max = maxW)) {
+            Text(
+                typed,
                 Modifier
-                    .size(CURSOR_DP.dp)
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { dragging = true; mood.value = EyeMood.FOCUS },
-                            onDragEnd = { dragging = false; if (!busy.value) mood.value = EyeMood.ASK },
-                            onDragCancel = { dragging = false },
-                        ) { change, amount ->
-                            change.consume()
-                            onDrag(amount.x, amount.y)
-                        }
-                    },
-            ) {
-                EyeCursor(if (thinking) EyeMood.THINK else m, Modifier.size(CURSOR_DP.dp), press = press, glow = true)
-            }
-            if (typed.isNotEmpty()) {
-                Column(Modifier.padding(top = 18.dp).widthIn(max = 250.dp)) {
-                    Text(
-                        typed,
-                        Modifier
-                            .shadow(8.dp, RoundedCornerShape(18.dp))
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(BubbleInk)
-                            .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(18.dp))
-                            // Tap: the next sentence now.
-                            .clickable { if (index < list.size - 1) shown.value = index + 1 }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        color = Color.White, fontSize = 15.sp, fontFamily = PlexSans, fontWeight = FontWeight.Medium,
-                    )
-                    if (list.size > 1) {
-                        Row(Modifier.padding(start = 10.dp, top = 5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            list.indices.forEach { i ->
-                                Box(Modifier.size(5.dp).clip(CircleShape).background(if (i == index) Color.White else Color(0x66FFFFFF)))
-                            }
-                        }
+                    .shadow(8.dp, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(BubbleInk)
+                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(18.dp))
+                    // Tap: the next sentence now.
+                    .clickable { if (index < list.size - 1) shown.value = index + 1 }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                color = Color.White, fontSize = 15.sp, fontFamily = PlexSans, fontWeight = FontWeight.Medium,
+            )
+            if (list.size > 1) {
+                Row(Modifier.padding(start = 10.dp, top = 5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    list.indices.forEach { i ->
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(if (i == index) Color.White else Color(0x66FFFFFF)))
                     }
                 }
             }
@@ -402,7 +461,7 @@ object PointMode {
                 Box(Modifier.weight(1f)) {
                     if (text.isEmpty()) {
                         Text(
-                            if (thinking) tr("Thinking…", "생각 중…") else if (answered) tr("Ask more, or point somewhere else", "더 묻거나 다른 곳을 가리켜요")
+                            if (thinking) tr("Thinking…", "생각 중…") else if (answered) tr("Ask more, or point elsewhere", "더 묻거나 다른 곳을 가리켜요")
                             else tr("Ask about what I'm pointing at", "가리킨 것에 대해 물어보세요"),
                             color = Color(0x99FFFFFF), fontSize = 15.sp, fontFamily = PlexSans,
                         )
