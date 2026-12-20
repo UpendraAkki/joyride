@@ -147,7 +147,8 @@ fun AgentCursor(
             delay(LABEL_MS)
             labelFresh = false
         }
-        val greeting = cursor == null && say == null
+        // Only at the very start: later, a cursor that has not moved yet (a replay, a link) stays quiet.
+        val greeting = cursor == null && say == null && labelFresh
         val words = when {
             say != null -> say.typed
             greeting -> tr("Let's go!", "가볼게요!")

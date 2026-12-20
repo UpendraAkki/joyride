@@ -432,7 +432,10 @@ private fun AssistSheet(
                 }
                 if (recent != null) ContinueToggle(recent, chipSelected) { chipSelected = !chipSelected }
             }
-            if (!serviceOn) ServiceBanner(onOpenAccessibility)
+            // Google Play's prominent disclosure comes before Accessibility settings, from here too.
+            var disclose by remember { mutableStateOf(false) }
+            if (!serviceOn) ServiceBanner { disclose = true }
+            if (disclose) com.phoneuse.ui.setup.AccessibilityDisclosure(onAgree = { disclose = false; onOpenAccessibility() }, onDecline = { disclose = false })
             if (loadingIdeas) SuggestionSkeleton()
             AnimatedVisibility(
                 visible = shown.isNotEmpty(),

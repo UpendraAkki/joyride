@@ -1137,10 +1137,20 @@ private fun PermissionsPage(permissions: List<PermissionStatus>, onBack: () -> U
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {
+            // Accessibility opens only after Google Play's prominent disclosure.
+            var disclose by remember { mutableStateOf(false) }
             Group {
                 permissions.forEachIndexed { i, p ->
-                    PermissionRow(p, first = i == 0) { Permissions.open(context, p.key) }
+                    PermissionRow(p, first = i == 0) {
+                        if (p.key == PermissionKey.ACCESSIBILITY && !p.granted) disclose = true else Permissions.open(context, p.key)
+                    }
                 }
+            }
+            if (disclose) {
+                com.phoneuse.ui.setup.AccessibilityDisclosure(
+                    onAgree = { disclose = false; Permissions.open(context, PermissionKey.ACCESSIBILITY) },
+                    onDecline = { disclose = false },
+                )
             }
         }
     }

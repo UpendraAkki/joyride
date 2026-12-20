@@ -106,7 +106,7 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
         Spacer(Modifier.height(18.dp))
         Text(
             tr("Your phone, done for you", "휴대폰 일, 대신 해 드려요"),
-            color = Ink, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            color = Ink, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
         Text(
@@ -125,7 +125,7 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
         ) { plan = Plan.PRO }
         Spacer(Modifier.height(12.dp))
         PlanCard(
-            selected = plan == Plan.OWN_KEY, badge = tr("Save 56%", "56% 할인"),
+            selected = plan == Plan.OWN_KEY, badge = tr("32% off", "32% 할인"),
             title = tr("Own key", "내 키"), price = "$8.78", was = "$12.99",
             lines = listOf(
                 tr("Use your free Gemini key from Google", "Google의 무료 Gemini 키 사용"),
