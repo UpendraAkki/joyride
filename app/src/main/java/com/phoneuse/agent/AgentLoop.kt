@@ -1002,7 +1002,7 @@ class AgentLoop(
             "'reels'), work out what they want, and start doing it on the phone now, step by step. Do not answer " +
             "with something unrelated."
         const val FINISH_CHECK = "Not finished yet. Before you finish, go through the user's request part by part: for each " +
-            "part, did you actually do it or see its answer on the phone in this run, with every detail it asked for (ratings, prices, names, times, titles)? Conditions count as parts: "at night", "every morning" or "from now on" means a schedule or automation is set, not just switched on now. If any part is still open, do it now " +
+            "part, did you actually do it or see its answer on the phone in this run, with every detail it asked for (ratings, prices, names, times, titles)? Conditions count as parts: 'at night', 'every morning' or 'from now on' means a schedule or automation is set, not just switched on now. If any part is still open, do it now " +
             "(open the next app, search, read). Only report what you saw on the screen: never fill in names, numbers or " +
             "ratings from memory. Also ask yourself what this person wanted in the end, even if they did not spell it out: " +
             "does your answer hand them that (a clear recommendation or result, backed by what you found)? " +
