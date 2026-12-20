@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.Role
@@ -98,9 +99,35 @@ object PointMode {
 
     val on = MutableStateFlow(false)
     private val mood = MutableStateFlow(EyeMood.ASK)
-    /** The answer, split into sentences; [shown] is the one on screen. */
-    private val sentences = MutableStateFlow<List<String>>(emptyList())
+    /** One line in the bubble: a sentence of an answer, or the person's own question ([mine]). */
+    private data class Line(val text: String, val mine: Boolean = false)
+    /** Every line of this session, so the person can swipe back through earlier answers; [shown] is on screen. */
+    private val sentences = MutableStateFlow<List<Line>>(emptyList())
     private val shown = MutableStateFlow(0)
+    /** Lines from here on are new and play by themselves; earlier ones (already read) show at once. */
+    private var liveFrom = 0
+    /** The chat this session is saved to, created on the first question. */
+    private var chatId: Long? = null
+
+    /** Adds lines from the cursor and shows the first of them. */
+    private fun say(texts: List<String>) {
+        val start = sentences.value.size
+        liveFrom = start
+        sentences.value = sentences.value + texts.map { Line(it) }
+        shown.value = start
+    }
+
+    /** Saves a turn into the chat list (a "Pointing" conversation), so it can be read again in DoThis. */
+    private fun save(role: com.phoneuse.chat.MessageRole, text: String) {
+        scope?.launch {
+            runCatching {
+                val id = chatId ?: AppGraph.chats.createConversation(
+                    tr("Pointing: ", "가리키기: ") + text.substringAfter(") ").take(40),
+                ).also { chatId = it }
+                AppGraph.chats.addMessage(id, role, text, thirdParty = true)
+            }
+        }
+    }
     private val busy = MutableStateFlow(false)
 
     private var scope: CoroutineScope? = null
@@ -120,8 +147,9 @@ object PointMode {
         if (on.value) return
         on.value = true
         history.clear()
-        sentences.value = listOf(tr("Drag me onto anything, then ask.", "저를 아무 데나 끌어다 놓고 물어보세요."))
-        shown.value = 0
+        sentences.value = emptyList()
+        chatId = null
+        say(listOf(tr("Drag me onto anything, then ask.", "저를 아무 데나 끌어다 놓고 물어보세요.")))
         mood.value = EyeMood.ASK
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -257,8 +285,10 @@ object PointMode {
         offer.value = null
         busy.value = true
         mood.value = EyeMood.THINK
-        sentences.value = listOf("…")
-        shown.value = 0
+        // The question joins the bubble's history; "…" shows under it while thinking.
+        liveFrom = sentences.value.size
+        sentences.value = sentences.value + Line(q, mine = true)
+        shown.value = sentences.value.size - 1
         asking = scope?.launch {
             val (x, y) = tip(service)
             val reply = runCatching { answer(service, q, x, y) }.getOrElse {
@@ -266,8 +296,7 @@ object PointMode {
             }
             busy.value = false
             mood.value = EyeMood.HAPPY
-            sentences.value = split(reply)
-            shown.value = 0
+            say(split(reply))
         }
     }
 
@@ -301,6 +330,8 @@ object PointMode {
         // Keep the conversation short: only the words, never old screens.
         history += InputItem.UserText("(pointing at ${target ?: "$x,$y"}) $question")
         history += InputItem.AssistantText(reply)
+        save(com.phoneuse.chat.MessageRole.USER, "(pointing at ${target ?: "$x,$y"}) $question")
+        save(com.phoneuse.chat.MessageRole.ASSISTANT, reply)
         while (history.size > MAX_TURNS * 2) history.removeAt(0)
         return reply
     }
@@ -370,8 +401,6 @@ object PointMode {
         asking?.cancel()
         busy.value = true
         mood.value = EyeMood.THINK
-        sentences.value = listOf("…")
-        shown.value = 0
         asking = scope?.launch {
             val (x, y) = tip(service)
             val plan = runCatching { plan(service, x, y) }.getOrNull()
@@ -380,11 +409,10 @@ object PointMode {
             else {
                 offer.value = plan?.takeIf { it.prompt.isNotBlank() }?.let { Offer(if (it.kind == "do") "do" else "explain", it.prompt) }
                 mood.value = EyeMood.ASK
-                sentences.value = listOf(
+                say(listOf(
                     plan?.say?.takeIf { it.isNotBlank() }
                         ?: tr("There's nothing for me to do here. Want me to explain what's on screen?", "여기서 할 일은 없어요. 화면을 설명해 드릴까요?"),
-                )
-                shown.value = 0
+                ))
                 if (offer.value == null) offer.value = Offer("explain", tr("Explain what's on this screen.", "이 화면을 설명해 줘."))
             }
         }
@@ -410,11 +438,10 @@ object PointMode {
             }
             views.forEach { it.visibility = android.view.View.VISIBLE }
             mood.value = if (started) EyeMood.HAPPY else EyeMood.ASK
-            sentences.value = listOf(
+            say(listOf(
                 if (started) tr("Done. Anything else here?", "끝났어요. 여기서 또 뭐 할까요?")
                 else tr("I couldn't start that just now.", "지금은 시작하지 못했어요."),
-            )
-            shown.value = 0
+            ))
         }
     }
 
@@ -505,44 +532,89 @@ object PointMode {
     private fun Answer() {
         val list by sentences.collectAsState()
         val index by shown.collectAsState()
+        val thinking by busy.collectAsState()
         val space by room.collectAsState()
         val context = androidx.compose.ui.platform.LocalContext.current
         val density = androidx.compose.ui.platform.LocalDensity.current
         val maxW = with(density) { space.toDp() }.coerceIn(160.dp, 330.dp)
-        // The sentence on screen types out letter by letter, then stays for as long as it takes to read.
-        val full = list.getOrNull(index).orEmpty()
-        var typed by remember(full, index) { mutableStateOf("") }
-        LaunchedEffect(full, index) {
-            if (full == "…") { typed = full; return@LaunchedEffect }
-            val ticks = TypeTicks.get(context)
-            for (i in 1..full.length) {
-                typed = full.take(i)
-                if (i % 2 == 0) ticks.tick()
-                delay(24)
+        val line = list.getOrNull(index) ?: return
+        val live = index >= liveFrom
+        // A new line types out letter by letter, then stays for as long as it takes to read; an old one shows at once.
+        var typed by remember(line, index) { mutableStateOf(if (live && !line.mine) "" else line.text) }
+        LaunchedEffect(line, index, thinking) {
+            if (live && !line.mine && typed.length < line.text.length) {
+                val ticks = TypeTicks.get(context)
+                for (i in typed.length + 1..line.text.length) {
+                    typed = line.text.take(i)
+                    if (i % 2 == 0) ticks.tick()
+                    delay(24)
+                }
             }
-            if (index < list.size - 1) {
-                delay(maxOf(2_600L, 62L * full.length))
-                shown.value = index + 1
+            if (live && !thinking && index < list.size - 1) {
+                delay(if (line.mine) 900L else maxOf(2_600L, 62L * line.text.length))
+                if (shown.value == index) shown.value = index + 1
             }
         }
-        if (typed.isEmpty()) return
-        Column(Modifier.padding(6.dp).widthIn(max = maxW)) {
+        fun go(step: Int) {
+            val next = (index + step).coerceIn(0, list.size - 1)
+            if (next == index) return
+            // Swiping takes over: lines no longer move on by themselves until something new arrives.
+            liveFrom = list.size
+            shown.value = next
+        }
+        val drag = remember { floatArrayOf(0f) }
+        Column(
+            Modifier
+                .padding(6.dp)
+                .widthIn(max = maxW)
+                .pointerInput(list.size) {
+                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                        onDragStart = { drag[0] = 0f },
+                        onDragEnd = {
+                            if (drag[0] < -40f) go(1) else if (drag[0] > 40f) go(-1)
+                        },
+                    ) { change, amount ->
+                        change.consume()
+                        drag[0] += amount
+                    }
+                },
+        ) {
+            val shape = RoundedCornerShape(18.dp)
             Text(
-                typed,
+                typed.ifEmpty { " " },
                 Modifier
-                    .shadow(8.dp, RoundedCornerShape(18.dp))
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(BubbleInk)
-                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(18.dp))
-                    // Tap: the next sentence now.
-                    .clickable { if (index < list.size - 1) shown.value = index + 1 }
+                    .shadow(8.dp, shape)
+                    .clip(shape)
+                    .background(if (line.mine) Color(0xFF347AFF) else BubbleInk)
+                    .border(1.dp, Color(0x26FFFFFF), shape)
+                    // Tap: the next line now.
+                    .clickable { go(1) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 color = Color.White, fontSize = 15.sp, fontFamily = PlexSans, fontWeight = FontWeight.Medium,
             )
+            if (thinking && index == list.size - 1) {
+                Text("…", Modifier.padding(start = 12.dp, top = 2.dp), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
             if (list.size > 1) {
-                Row(Modifier.padding(start = 10.dp, top = 5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    list.indices.forEach { i ->
-                        Box(Modifier.size(5.dp).clip(CircleShape).background(if (i == index) Color.White else Color(0x66FFFFFF)))
+                // At most 9 dots: a window around the line on screen.
+                val from = (index - 4).coerceIn(0, maxOf(0, list.size - 9))
+                val to = minOf(list.size, from + 9)
+                Row(
+                    Modifier.padding(start = 10.dp, top = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (i in from until to) {
+                        val dot = if (i == from && from > 0 || i == to - 1 && to < list.size) 3.dp else 5.dp
+                        Box(
+                            Modifier.size(dot).clip(CircleShape).background(
+                                when {
+                                    i == index -> Color.White
+                                    list[i].mine -> Color(0x99347AFF)
+                                    else -> Color(0x66FFFFFF)
+                                },
+                            ),
+                        )
                     }
                 }
             }
