@@ -325,6 +325,11 @@ fun ChatScreen(
                 attachOpen = attachOpen,
                 onAttach = { attachOpen = !attachOpen },
                 hasAttachments = pending.isNotEmpty(),
+                onSendLater = { whenText ->
+                    val t = input.text.trim()
+                    // Becomes a one-time routine (make_routine with "once"): the routine card asks before it is saved.
+                    if (vm.send(tr("Do this for me once, $whenText, not now: $t", "지금 말고 $whenText 한 번만 해 줘: $t"))) onInput(TextFieldValue(""))
+                },
             )
         }
     }

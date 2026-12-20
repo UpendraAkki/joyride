@@ -376,7 +376,10 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         val now = System.currentTimeMillis()
         // A run the user started by hand is a try, not a trigger: it starts no cooldown.
         val triggered = event != RoutineEvent.Manual
-        if (r.id != 0L) store.update(r.id) { if (triggered) it.copy(lastRunAt = now, cooldownFrom = now) else it.copy(lastRunAt = now) }
+        // A one-time "later" task switches itself off once its trigger has fired.
+        if (r.id != 0L) store.update(r.id) {
+            if (triggered) it.copy(lastRunAt = now, cooldownFrom = now, enabled = it.enabled && !it.once) else it.copy(lastRunAt = now)
+        }
         when (val a = r.action) {
             is RoutineAction.Notify -> {
                 post(r, a.text)

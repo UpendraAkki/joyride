@@ -28,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +78,8 @@ fun Composer(
     attachOpen: Boolean = false,
     onAttach: (() -> Unit)? = null,
     hasAttachments: Boolean = false,
+    /** Long-press on Send: the same task, done once later. Gets the "when", for example "in 1 hour". */
+    onSendLater: ((String) -> Unit)? = null,
 ) {
     val c = pu
     val voice = key(conversationId) {
@@ -144,7 +149,23 @@ fun Composer(
                     if (!hasText) com.phoneuse.live.LiveChip()
                     if (showMic) IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = voice::toggle, tint = c.textSub)
                     if (running && hasText) IconBtn(PuIcons.Send, tr("Send instruction", "지시 보내기"), onSend, tint = c.text, iconSize = 20.dp)
-                    if (running) StopCircle(onStop) else SendCircle(onSend, enabled = hasText || hasAttachments)
+                    if (running) {
+                        StopCircle(onStop)
+                    } else {
+                        Box {
+                            var later by remember { mutableStateOf(false) }
+                            SendCircle(onSend, enabled = hasText || hasAttachments, onLongClick = onSendLater?.takeIf { hasText }?.let { { later = true } })
+                            androidx.compose.material3.DropdownMenu(later, { later = false }) {
+                                Text(tr("Do it for me later", "나중에 해 주기"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontSize = 13.sp, color = c.textSub)
+                                LATER_WHEN.forEach { (label, phrase) ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = { later = false; onSendLater?.invoke(phrase) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -172,3 +193,12 @@ private fun AttachButton(open: Boolean, onClick: () -> Unit) {
         )
     }
 }
+
+/** The "when" choices of long-press Send: label, and the words the agent gets. */
+private val LATER_WHEN get() = listOf(
+    tr("In 1 hour", "1시간 뒤") to "in 1 hour from now",
+    tr("Tonight, 9 PM", "오늘 밤 9시") to "tonight at 9 PM",
+    tr("Tomorrow, 8 AM", "내일 오전 8시") to "tomorrow at 8 AM",
+    tr("When I get home", "집에 도착하면") to "when I arrive home",
+    tr("When I plug in to charge", "충전을 시작하면") to "the next time I start charging",
+)

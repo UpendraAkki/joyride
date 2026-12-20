@@ -115,6 +115,7 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
                     "{type:\"device\", kind:\"charger\"|\"bluetooth\"|\"headset\"|\"wifi\", detail?(device or Wi-Fi name)} | " +
                     "{type:\"before_event\", minutes} (before calendar events that have a location). " +
                     "conditions: {days?, time_from?, time_to?(HH:mm), only_when_unlocked?, cooldown_min?(default 60; 1440 = once a day)}. " +
+                    "once?: true for a one-time task later (runs on its first trigger, then turns off). " +
                     "action: {type:\"ask\", prompt (what the agent should do each time, ${AgentPrompt.IN_USER_LANGUAGE}), needs_device (true if it must operate apps), " +
                     "steps?:[{text, device}]} | {type:\"notify\", text} (just a notification) | {type:\"open_app\", package, name?}.",
                 schema(

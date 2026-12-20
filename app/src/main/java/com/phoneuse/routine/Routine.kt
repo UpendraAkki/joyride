@@ -97,6 +97,8 @@ data class Routine(
     val lastResult: String? = null,
     val conversationId: Long? = null,
     val sendWithoutConfirm: Boolean = false,
+    /** "Do this for me later": runs on its first trigger, then turns itself off. */
+    val once: Boolean = false,
     /** With [sendWithoutConfirm]: the one recipient and text that may go out without the card. */
     val sendTo: String? = null,
     val sendBody: String? = null,

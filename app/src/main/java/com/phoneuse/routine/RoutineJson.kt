@@ -73,7 +73,7 @@ object RoutineJson {
         val trigger = trigger(o.obj("trigger") ?: throw Bad(tr("trigger is missing", "trigger가 없어요")))
         val conditions = o.obj("conditions")?.let { conditions(it) } ?: Conditions()
         val action = action(o.obj("action") ?: throw Bad(tr("action is missing", "action이 없어요")))
-        val base = Routine(title = title, trigger = trigger, conditions = conditions, action = action, sentence = o.str("sentence")?.take(MAX_TEXT))
+        val base = Routine(title = title, trigger = trigger, conditions = conditions, action = action, sentence = o.str("sentence")?.take(MAX_TEXT), once = o.bool("once") ?: false)
         if (fromModel) return base
         return base.copy(
             id = o.long("id") ?: 0,
@@ -209,6 +209,7 @@ object RoutineJson {
         put("conditions", encode(r.conditions))
         put("action", encode(r.action))
         r.sentence?.let { put("sentence", it) }
+        if (r.once) put("once", true)
         if (forModel) return@buildJsonObject
         put("id", r.id)
         put("enabled", r.enabled)

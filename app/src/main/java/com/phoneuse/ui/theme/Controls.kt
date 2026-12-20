@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -65,13 +66,14 @@ fun IconBtn(
 
 /** Black (text-colour) filled circle, 44dp: send. */
 @Composable
-fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = 44.dp) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = 44.dp, onLongClick: (() -> Unit)? = null) {
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
             .background(if (enabled) pu.primary else pu.primary.copy(alpha = 0.3f))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .combinedClickable(enabled = enabled, role = Role.Button, onLongClick = onLongClick, onLongClickLabel = onLongClick?.let { tr("Do it later", "나중에 하기") }, onClick = onClick)
             .semantics { contentDescription = tr("Send", "보내기") },
         contentAlignment = Alignment.Center,
     ) {
