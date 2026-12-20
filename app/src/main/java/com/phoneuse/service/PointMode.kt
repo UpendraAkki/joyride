@@ -553,6 +553,8 @@ object PointMode {
     private fun AskBar(onAsk: (String) -> Unit, onClose: () -> Unit) {
         var text by remember { mutableStateOf("") }
         val thinking by busy.collectAsState()
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val list by sentences.collectAsState()
         val answered = history.isNotEmpty() && !thinking
         val shape = RoundedCornerShape(28.dp)
@@ -560,6 +562,9 @@ object PointMode {
             if (text.isBlank() || thinking) return
             onAsk(text)
             text = ""
+            // The keyboard goes away so the cursor and its answer are in view.
+            keyboard?.hide()
+            focus.clearFocus()
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp)) {
             val pending by offer.collectAsState()
