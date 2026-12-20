@@ -334,6 +334,11 @@ class AgentLoop(
         var step = 0
         // What was done so far, in words, and the main model's last note: all the pilot knows of the run.
         val trail = ArrayList<String>()
+        // Each step with the screen it started on: a repeat only counts as a circle when the screens repeat too, so
+        // scrolling on to new content or liking post after post never does. Asked-for repeats are exempt.
+        val cycleTrail = ArrayList<String>()
+        val repeatsAsked = REPEAT_ASKED.containsMatchIn(message)
+        fun cycleKey(action: String, screen: CompressedScreen?) = "$action@${screen?.let(ScreenJournal::fingerprint) ?: 0}"
         var lastThought: String? = null
         var pilotStreak = 0
         var pilotCalls = 0
@@ -524,7 +529,7 @@ class AgentLoop(
                 val journalAction = if (call.name == "open_uri") describe(call, current, chatLabel = false) else description
                 // Going round in circles (the same few steps again and again, even on changing screens): the third
                 // round is not run; the model has to ask the user or finish with an honest account.
-                if (call.name in TIP_ACTIONS && cycleRounds(trail + journalAction) >= 3) {
+                if (!repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail + cycleKey(journalAction, current)) >= 3) {
                     recorder.loopSeen()
                     input += call
                     addOutput(InputItem.FunctionOutput(call.callId, CYCLE_REFUSAL), null)
@@ -545,6 +550,7 @@ class AgentLoop(
                 val before = current?.packageName
                 toolNames += call.name
                 if (call.name !in QUIET_TOOLS) trail += journalAction
+                if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(journalAction, current)
                 if (call.name == "delegate" && helper != null) {
                     input += call
                     if (!helper.available) {
@@ -580,7 +586,7 @@ class AgentLoop(
                     overridden -> NOT_FINISHED
                     else -> result.output
                 }.let { out ->
-                    if (call.name in TIP_ACTIONS && cycleRounds(trail) == 2) ScreenJournal.withNote(out, CYCLE_NOTE) else out
+                    if (!repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2) ScreenJournal.withNote(out, CYCLE_NOTE) else out
                 }
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
@@ -994,6 +1000,12 @@ class AgentLoop(
             }
             return best
         }
+
+        /** The person asked for repeated work ("3 times", "repeat", "every", "all of them"): repeats are the task. */
+        val REPEAT_ASKED = Regex(
+            "\\b(\\d+|two|three|four|five|ten) times\\b|\\b(repeat|again|each|every|all (the|of)|one by one|keep)\\b",
+            RegexOption.IGNORE_CASE,
+        )
 
         const val CYCLE_NOTE = "# You are going round in circles\nYou have now repeated the same steps twice and the " +
             "task is no closer. Do not repeat them again. Either call ask_user with a short question and 2 to 4 options " +
