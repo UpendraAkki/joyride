@@ -16,6 +16,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -568,7 +569,7 @@ object PointMode {
                 .padding(6.dp)
                 .widthIn(max = maxW)
                 .pointerInput(list.size) {
-                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    detectHorizontalDragGestures(
                         onDragStart = { drag[0] = 0f },
                         onDragEnd = {
                             if (drag[0] < -40f) go(1) else if (drag[0] > 40f) go(-1)
