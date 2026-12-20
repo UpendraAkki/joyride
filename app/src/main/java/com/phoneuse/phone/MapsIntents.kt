@@ -26,15 +26,21 @@ object MapsIntents {
     /** Where a route goes: the URI and the app package it is meant for (null: any browser or app). */
     data class Target(val uri: String, val packageName: String?)
 
-    fun routeTarget(lat: Double, lng: Double, name: String, installed: (String) -> Boolean): Target = when {
+    /** How the person will travel; transit unless they said to walk or drive. */
+    enum class Mode(val naver: String, val kakao: String, val google: String) {
+        TRANSIT("public", "PUBLICTRANSIT", "transit"),
+        WALK("walk", "FOOT", "walking"),
+        DRIVE("car", "CAR", "driving"),
+    }
+
+    fun routeTarget(lat: Double, lng: Double, name: String, mode: Mode = Mode.TRANSIT, installed: (String) -> Boolean): Target = when {
         installed(NAVER) -> Target(
-            "nmap://route/public?dlat=$lat&dlng=$lng&dname=${encode(name)}&appname=com.phoneuse",
+            "nmap://route/${mode.naver}?dlat=$lat&dlng=$lng&dname=${encode(name)}&appname=com.phoneuse",
             NAVER,
         )
-        installed(KAKAO) -> Target("kakaomap://route?ep=$lat,$lng&by=PUBLICTRANSIT", KAKAO)
-        // google.navigation: has no transit mode, so the directions link goes to the app instead.
-        installed(GOOGLE) -> Target("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=transit", GOOGLE)
-        else -> Target("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng", null)
+        installed(KAKAO) -> Target("kakaomap://route?ep=$lat,$lng&by=${mode.kakao}", KAKAO)
+        installed(GOOGLE) -> Target("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=${mode.google}", GOOGLE)
+        else -> Target("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=${mode.google}", null)
     }
 
     /**

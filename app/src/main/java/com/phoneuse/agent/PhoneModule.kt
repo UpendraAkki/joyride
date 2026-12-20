@@ -199,7 +199,12 @@ internal class PhoneModule(
         val name = args.requireStr("name")
         if (lat !in -90.0..90.0 || lng !in -180.0..180.0) throw ArgException("lat/lng out of range")
         val installed = device.installedApps().mapTo(HashSet()) { it.packageName }
-        val target = MapsIntents.routeTarget(lat, lng, name) { it in installed }
+        val mode = when (args.str("mode")?.trim()?.lowercase()) {
+            "walk", "walking" -> MapsIntents.Mode.WALK
+            "drive", "driving", "car" -> MapsIntents.Mode.DRIVE
+            else -> MapsIntents.Mode.TRANSIT
+        }
+        val target = MapsIntents.routeTarget(lat, lng, name, mode) { it in installed }
         // The app's own link first; a plain link (browser) if that app refuses it.
         if (!device.openUri(MapsIntents.launchUri(target)) && !(target.packageName != null && device.openUri(target.uri))) {
             return fail("$ROUTE failed")

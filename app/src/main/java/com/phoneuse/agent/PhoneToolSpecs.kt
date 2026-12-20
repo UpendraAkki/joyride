@@ -25,7 +25,7 @@ internal object PhoneToolSpecs {
         ),
         ToolSpec(
             "open_route",
-            "Open public-transport directions to a place in the installed map app (Naver Map, else Kakao Map, else Google Maps), " +
+            "Open directions to a place in the installed map app (Naver Map, else Kakao Map, else Google Maps), " +
                 "then read the route from the screen.",
             schema(
                 required = listOf("lat", "lng", "name"),
@@ -33,6 +33,7 @@ internal object PhoneToolSpecs {
                     "lat" to prop("number", "Destination latitude."),
                     "lng" to prop("number", "Destination longitude."),
                     "name" to prop("string", "Destination name."),
+                    "mode" to prop("string", "walk, drive or transit (default). Pick what the user asked: 'walk to' is walk."),
                 ),
             ),
         ),
