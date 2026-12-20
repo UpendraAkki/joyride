@@ -326,6 +326,17 @@ fun SettingsScreen(
                 SubRow(tr("Storage and shortcuts", "저장 공간과 바로 하기"), tr("See what takes space, clear it, manage learned shortcuts", "무엇이 공간을 쓰는지 보고 비우기, 배운 바로 하기 관리"), onClick = onOpenStorage, first = true)
             }
 
+            Section(tr("Point and ask", "가리켜서 묻기"))
+            Group {
+                val pctx = androidx.compose.ui.platform.LocalContext.current
+                var pointOn by remember { mutableStateOf(com.phoneuse.service.PointPicker.allowed(pctx)) }
+                SwitchRow(
+                    tr("Point and ask", "가리켜서 묻기"),
+                    tr("In the assistant sheet, tap Point, then tap what you mean on screen", "어시스턴트 창에서 가리키기를 누르고 화면에서 말하려는 것을 눌러요"),
+                    pointOn,
+                ) { v -> pointOn = v; com.phoneuse.service.PointPicker.allow(pctx, v) }
+            }
+
             Section(tr("Plan", "요금제"))
             Group {
                 SubRow(tr("Plans", "요금제"), tr("Pro on our AI, or Own key for less", "우리 AI의 프로, 또는 더 저렴한 내 키"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)

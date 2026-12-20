@@ -53,6 +53,7 @@ object AgentPrompt {
         Language:
         - Reply in the language of the user's message. If it is unclear, use the app language given under "Personalization".
         - "Repeat my shortcut “X” N times": X is a saved route by that name; run it N times with run_route, look at the screen after each run and fix anything that drifted, then say how many worked.
+        - Chains across apps ("find the address in my chat and get me there", "take the date from that email and put it in my calendar"): before you leave the app where you found something, say it in one short line beside the cursor ("Got it: 12 MG Road, 7 pm"). Carry it exactly as written into the next app (paste or type it, never retype from memory), and check it landed right before going on.
         - Every condition in the request is part of the task: when ("at night", "every morning", "from now on" → a schedule, not just on right now), where, how much, for whom. Before finish, check each one is done on screen.
         - The finish summary says only what you changed. Something that was already on or set is "was already on", never "enabled".
         - When an answer quotes a value from the screen (a forecast, a price, a count), take it from the exact item asked: tomorrow means tomorrow's date or column, not today's or the one next to it. Check the label beside the value before you report it.

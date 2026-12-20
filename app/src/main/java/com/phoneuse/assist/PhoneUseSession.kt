@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -199,6 +201,18 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
                         },
                         onVoice = { conversation -> startVoice(conversation) },
                         onOpenAccessibility = { openAccessibilitySettings() },
+                        onPoint = { text, conversation ->
+                            // Point and ask: the sheet goes, the person taps what they mean, and the question goes out
+                            // with what is under their finger.
+                            hide()
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                com.phoneuse.service.PointPicker.pick { picked ->
+                                    if (picked != null) {
+                                        AssistSession.sender.submit("$text\n(I'm pointing at $picked on this screen.)", conversation) { }
+                                    }
+                                }
+                            }, 350)
+                        },
                     )
                 }
             }
@@ -291,8 +305,11 @@ private fun AssistSheet(
     onSend: (text: String, conversation: Long?, suggested: Boolean) -> SubmitResult,
     onVoice: (conversation: Long?) -> String?,
     onOpenAccessibility: () -> Unit,
+    onPoint: (text: String, conversation: Long?) -> Unit = { _, _ -> },
 ) {
     val c = pu
+    val sheetContext = androidx.compose.ui.platform.LocalContext.current
+    var askPoint by remember { mutableStateOf(false) }
     val conversations by remember { AppGraph.chats.conversations() }.collectAsState(emptyList())
     val serviceOn by PhoneUseAccessibilityService.connected.collectAsState()
     val recent = recentConversation(conversations)
@@ -488,6 +505,39 @@ private fun AssistSheet(
                         }
                     },
                 )
+                if (!showVoice && text.isNotBlank() && serviceOn) {
+                    // Point and ask: ask about the thing you tap. Asks once for permission first.
+                    Text(
+                        tr("Point", "가리키기"),
+                        Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(c.chip)
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                if (com.phoneuse.service.PointPicker.allowed(sheetContext)) onPoint(text, target) else askPoint = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        color = c.text, fontSize = 14.sp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (askPoint) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { askPoint = false },
+                        title = { Text(tr("Allow point and ask?", "가리켜서 묻기를 허용할까요?")) },
+                        text = {
+                            Text(tr(
+                                "After you tap Point, the next spot you tap on the screen is read (its words and position) and sent with your question to your AI. Nothing is read until you point. You can turn this off in Settings.",
+                                "가리키기를 누른 뒤 화면에서 누른 곳의 글자와 위치를 읽어 질문과 함께 AI에 보내요. 가리키기 전에는 아무것도 읽지 않아요. 설정에서 끌 수 있어요.",
+                            ))
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                askPoint = false
+                                com.phoneuse.service.PointPicker.allow(sheetContext, true)
+                                onPoint(text, target)
+                            }) { Text(tr("Allow", "허용")) }
+                        },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askPoint = false }) { Text(tr("Not now", "나중에")) } },
+                    )
+                }
                 if (showVoice) {
                     VoiceOrb(voiceState, voice::stop, size = 40.dp)
                 } else {
