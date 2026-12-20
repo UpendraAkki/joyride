@@ -98,7 +98,36 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
             allowLabel = tr("Save", "저장"),
         )
     }
-    val details = listOf(summary.trim()).filter { it.isNotEmpty() }
+    // The first line is what will happen (the model's words, or what the screen shows); the rest are the controls
+    // touched, written as a person would say them: "tap: Uninstall" → "Taps “Uninstall”".
+    val lines = summary.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val control = Regex("""^([a-z_]+): (.*)$""")
+    val effect = lines.firstOrNull()?.takeIf { !control.matches(it) }
+    val details = lines.drop(if (effect != null) 1 else 0).map { line ->
+        control.matchEntire(line)?.let { m ->
+            val verb = when (m.groupValues[1]) {
+                "tap", "batch" -> tr("Taps", "누르기:")
+                "long_press" -> tr("Long-presses", "길게 누르기:")
+                "type_text" -> tr("Types in", "입력:")
+                else -> m.groupValues[1].replace('_', ' ').replaceFirstChar { it.uppercase() }
+            }
+            val rest = m.groupValues[2]
+            val target = rest.substringBefore(" — ")
+            val extra = rest.substringAfter(" — ", "").let { if (it.isEmpty()) "" else " — $it" }
+            "$verb “$target”$extra"
+        } ?: line
+    }.ifEmpty { listOfNotNull(effect) }
+    if (effect != null) {
+        val ask = effect.trimEnd('.', '?', '!') + "?"
+        val (kicker, allow) = when (category) {
+            RiskCategory.MONEY -> tr("Confirm payment", "결제 확인") to tr("Allow payment", "결제 허용")
+            RiskCategory.SECURITY -> tr("Confirm security action", "보안 확인") to tr("Allow", "허용")
+            RiskCategory.DELETE -> tr("Confirm delete", "삭제 확인") to tr("Allow delete", "삭제 허용")
+            RiskCategory.SEND -> tr("Confirm send", "전송 확인") to tr("Send", "보내기")
+            RiskCategory.CHANGE -> tr("Confirm change", "변경 확인") to tr("Continue", "진행")
+        }
+        return ConfirmCopy(kicker, ask, details, false, null, allow)
+    }
     return when (category) {
         RiskCategory.MONEY -> ConfirmCopy(tr("Confirm payment", "결제 확인"), tr("This leads to a payment. Continue?", "결제로 이어지는 동작이에요. 진행할까요?"), details, false, null, tr("Allow payment", "결제 허용"))
         RiskCategory.SECURITY -> ConfirmCopy(tr("Confirm security action", "보안 확인"), tr("This affects your account or permissions. Continue?", "계정·권한에 관한 동작이에요. 진행할까요?"), details, false, null, tr("Allow", "허용"))

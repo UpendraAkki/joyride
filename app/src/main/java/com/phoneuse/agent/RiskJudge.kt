@@ -71,7 +71,7 @@ object RiskJudge {
                 "submits to others. change: changes a setting or saved state.",
             listOf("money", "security", "delete", "send", "change"),
         ),
-        "effect" to prop("string", "With risk: what will happen, in the user's language, with the amount, recipient or item shown, e.g. \"홍길동에게 10,000원 송금\"."),
+        "effect" to prop("string", "Always with risk: what will happen, as a short question-ready phrase in the user's language, naming the item, amount or recipient and its size if shown, e.g. \"Uninstall Offline Games (407 MB)\" or \"홍길동에게 10,000원 송금\"."),
         "delete_scope" to enumProp(
             "With risk=delete. requested_one: exactly the single item the user's own message asks to delete, and it " +
                 "can be undone. bulk: many items, everything, or more than the user named (also each step of deleting " +

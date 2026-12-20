@@ -958,7 +958,22 @@ class ToolExecutor(
             RiskCategory.DELETE -> tool in TWO_FINGER_TOOLS || !deleteSkips(judgment, label, context, name, screen.packageName)
             else -> true
         }
-        return if (needsConfirm) Confirmation(cat, cardControl(tool, name, context, typed), judgment?.effect) else null
+        // Without the model's own words, the card still names what it acts on: the screen's headings.
+        val effect = judgment?.effect ?: screenTopic(screen, label)?.let { "“$name” · $it" }
+        return if (needsConfirm) Confirmation(cat, cardControl(tool, name, context, typed), effect) else null
+    }
+
+    /**
+     * What the screen is about, for a card: its first two plain texts near the top (a title and the item, such as
+     * "App info · Offline Games"), never a control, a field or the touched label. Null when there is none.
+     */
+    private fun screenTopic(screen: CompressedScreen, touched: String?): String? {
+        val limit = screen.displayHeight * 0.4
+        val texts = screen.elements.entries.sortedBy { it.key }.mapNotNull { (i, n) ->
+            if (n.clickable || n.editable || n.bounds.top > limit) return@mapNotNull null
+            screen.fullLabels[i]?.trim()?.takeIf { it.length in 2..40 && it != touched && it.any(Char::isLetter) }
+        }.distinct().take(2)
+        return texts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
     private suspend fun confirmOnScreen(before: CompressedScreen, category: RiskCategory, summary: String): Boolean {
