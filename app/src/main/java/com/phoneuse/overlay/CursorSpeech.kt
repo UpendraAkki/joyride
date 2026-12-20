@@ -58,22 +58,24 @@ fun moodOf(text: String): EyeMood? {
  * holds it long enough to read, then lets the pill go. Null when there is nothing to say.
  */
 @Composable
-fun rememberSpeech(said: Said?): Speech? {
+fun rememberSpeech(said: Said?, keep: Boolean = false): Speech? {
     val context = LocalContext.current
     var speech by remember { mutableStateOf<Speech?>(null) }
     LaunchedEffect(said?.id) {
-        val text = said?.text?.let(::snippet).orEmpty()
+        // A question stays whole and on screen until it is answered; other lines are short and fade after reading.
+        val text = said?.text?.let { if (keep) it.trim() else snippet(it) }.orEmpty()
         if (text.isEmpty()) {
             speech = null
             return@LaunchedEffect
         }
-        val mood = moodOf(text)
+        val mood = if (keep) EyeMood.ASK else moodOf(text)
         val ticks = TypeTicks.get(context)
         for (i in 1..text.length) {
             speech = Speech(text.substring(0, i), text, mood)
             if (i % 2 == 1 && !text[i - 1].isWhitespace()) ticks.tick()
             delay(TYPE_MS_PER_CHAR)
         }
+        if (keep) return@LaunchedEffect
         delay(maxOf(MIN_READ_MS, text.length * READ_MS_PER_CHAR))
         speech = null
     }

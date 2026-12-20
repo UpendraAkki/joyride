@@ -180,7 +180,7 @@ fun AgentCursor(
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (onLeft) 1f else 0f, 0.5f)
                 },
         ) {
-            CursorBubble(words, Modifier.widthIn(max = with(density) { (w * 0.62f).toDp() }), maxLines = 3)
+            CursorBubble(words, Modifier.widthIn(max = with(density) { (w * 0.62f).toDp() }), maxLines = if (phase == AgentPhase.WAITING_USER) 6 else 3)
         }
         val box = if (say != null && pill != IntSize.Zero) BubbleBox(px.roundToInt(), py.roundToInt(), pill.width, pill.height) else null
         androidx.compose.runtime.SideEffect { onBubble(box) }

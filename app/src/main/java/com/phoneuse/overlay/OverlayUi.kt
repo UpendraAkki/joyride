@@ -225,6 +225,13 @@ fun DockContent(
         if (state.card == null) onCollapse(true)
     }
 
+    // A question or an approval: the cursor asks it in its pill; here are only the answers, floating.
+    var typing by remember(card?.id) { mutableStateOf(false) }
+    if ((card is DockCard.Confirm || card is DockCard.Ask) && !typing && !sendRefused) {
+        AnswerSheet(card, onResult = { onCardResult(card.id, it) }, onType = { typing = true; wantKeyboard = true })
+        return
+    }
+
     if (compactDock(collapsed, card, sendRefused)) {
         CompactDock(state, onExpand = { onCollapse(false) }, onStop = onStop)
         return
@@ -342,8 +349,8 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
                 .widthIn(min = 236.dp, max = 340.dp)
                 .shadow(14.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
                 .clip(shape)
-                .background(Color(0xF7211D36))
-                .border(1.dp, Color(0x33FDD02F), shape)
+                .background(com.phoneuse.ui.theme.BubbleInk)
+                .border(1.dp, Color(0x26FFFFFF), shape)
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -352,7 +359,7 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
                 Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (liveOn) com.phoneuse.ui.theme.SunsetBrush else androidx.compose.ui.graphics.SolidColor(Color(0x1FFFFFFF)))
+                    .background(if (liveOn) androidx.compose.ui.graphics.SolidColor(Color(0xFF347AFF)) else androidx.compose.ui.graphics.SolidColor(Color(0x1FFFFFFF)))
                     .clickable(role = Role.Button) { com.phoneuse.live.LiveVoice.toggle(context) }
                     .semantics { contentDescription = if (liveOn) tr("Turn off live voice", "라이브 음성 끄기") else tr("Turn on live voice", "라이브 음성 켜기") },
                 contentAlignment = Alignment.Center,
@@ -366,7 +373,7 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
                         text,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (speaking) com.phoneuse.ui.theme.ToonSun else Color(0xFFFDF9F8),
+                        color = if (speaking) Color(0xFF67B3FF) else Color(0xFFF2F2F2),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

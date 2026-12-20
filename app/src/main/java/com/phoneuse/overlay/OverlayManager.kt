@@ -154,7 +154,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             val shooting by capturing.collectAsState()
             BorderGlow(s.phase)
             TouchMarks(marks)
-            val speech = rememberSpeech(s.said)
+            // While a card waits, the cursor asks its question; otherwise it says the agent's latest words.
+            val asking = s.card?.let { c -> c.spoken()?.let { Said(ASK_ID_BASE + c.id, it) } }
+            val speech = rememberSpeech(asking ?: s.said, keep = asking != null)
             AgentCursor(pointer, showLabel = !shooting, phase = s.phase, say = speech, onBubble = ::setBubble)
         }
         wm.addView(borderView, gp)
@@ -722,6 +724,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val CURSOR_NEAR_PX = 24
         /** The pill's touch layer follows it after this pause, not on every letter typed. */
         const val TALK_SETTLE_MS = 180L
+        /** Card questions get their own id range, so they never collide with the agent's spoken lines. */
+        const val ASK_ID_BASE = 1_000_000_000L
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         val NonCancellableMain = Dispatchers.Main + kotlinx.coroutines.NonCancellable
     }
