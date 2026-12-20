@@ -53,7 +53,6 @@ import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.pu
-import com.phoneuse.ui.theme.doodleBackdrop
 import com.phoneuse.ui.theme.DisplayStyle
 import com.phoneuse.ui.theme.Mood
 import com.phoneuse.ui.theme.SunsetBrush
@@ -152,7 +151,7 @@ fun HomeContent(
         }
 
         // Keep the same board and scroll container under the finger as a hold enters editing.
-        Column(Modifier.fillMaxSize().then(if (editing) Modifier else Modifier.doodleBackdrop())) {
+        Column(Modifier.fillMaxSize()) {
             Column(
                 Modifier
                     .weight(1f).fillMaxWidth()
@@ -247,23 +246,22 @@ private val SUGGESTIONS get() = listOf(
 )
 
 /** Each suggestion sits on one of the logo sheet's colours. */
-private val SUGGESTION_TILES = listOf(SunsetBrush, Brush.verticalGradient(listOf(ToonLilac, ToonLilac)), Brush.verticalGradient(listOf(ToonSky, ToonSky)))
+private val SUGGESTION_TILES = listOf(Color(0xFF347AFF), Color(0xFF5C4CDB), Color(0xFF14BD79)).map { Brush.verticalGradient(listOf(it, it)) }
 
 /** Peeky says hi, and the one question the home asks. */
 @Composable
 private fun HomeHello() {
     val c = pu
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        com.phoneuse.ui.theme.MascotMood(Mood.HELLO, Modifier.size(168.dp), label = tr("DoThis bot waving hello", "인사하는 DoThis bot"))
-        Text(
-            tr("What should I do?", "뭘 해 드릴까요?"),
-            Modifier.padding(top = 6.dp),
-            style = DisplayStyle, fontSize = 32.sp, lineHeight = 36.sp, color = c.text, textAlign = TextAlign.Center,
-        )
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Like Joyride's "Let's ride!": the cursor says hi in its dark pill.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            com.phoneuse.ui.theme.MascotMood(Mood.HELLO, Modifier.size(96.dp), label = tr("DoThis bot saying hi", "인사하는 DoThis bot"))
+            com.phoneuse.ui.theme.CursorBubble(tr("Hey! What should I do?", "안녕하세요! 뭘 해 드릴까요?"), Modifier.padding(start = 2.dp, bottom = 14.dp))
+        }
         Text(
             tr("Say it or type it. I'll do it on your phone while you watch.", "말하거나 입력하세요. 보시는 동안 폰에서 해 드릴게요."),
-            Modifier.padding(top = 6.dp, start = 12.dp, end = 12.dp),
-            fontSize = 14.5.sp, lineHeight = 21.sp, color = c.textSub, textAlign = TextAlign.Center,
+            Modifier.padding(top = 14.dp, start = 24.dp, end = 24.dp),
+            fontSize = 15.sp, lineHeight = 21.sp, color = c.textSub, textAlign = TextAlign.Center,
         )
     }
 }

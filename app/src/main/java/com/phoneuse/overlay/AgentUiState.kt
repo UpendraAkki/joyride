@@ -19,6 +19,10 @@ data class AgentUiState(
     val phase: AgentPhase = AgentPhase.IDLE,
     val lines: List<String> = emptyList(),
     val card: DockCard? = null,
+    /** The agent's latest words to the person, shown typed out beside the cursor. */
+    val said: Said? = null,
+    /** Everything it said this run, oldest first: long-press the pill to read it back. */
+    val saidLog: List<String> = emptyList(),
 )
 
 /** Sends to the displayed question or running task. A refused submission stays in the composer. */

@@ -12,13 +12,25 @@ private const val MAX_LINES = 3
 fun withLine(state: AgentUiState, line: String): AgentUiState =
     state.copy(lines = (state.lines + line).takeLast(MAX_LINES))
 
+/** The agent spoke: the pill beside the cursor types it out, and the history keeps it. */
+fun said(state: AgentUiState, text: String): AgentUiState {
+    val t = text.trim()
+    if (t.isEmpty()) return state
+    return state.copy(
+        said = com.phoneuse.overlay.Said((state.said?.id ?: 0) + 1, t),
+        saidLog = (state.saidLog + t).takeLast(MAX_SAID),
+    )
+}
+
+private const val MAX_SAID = 40
+
 /** Maps one loop event onto the overlay state. Cancellation is not an event; the runner handles it. */
 fun reduce(state: AgentUiState, event: AgentEvent): AgentUiState = when (event) {
     AgentEvent.Thinking -> state.copy(phase = AgentPhase.THINKING)
     is AgentEvent.Acting -> withLine(state.copy(phase = AgentPhase.ACTING), event.description)
     is AgentEvent.PlanUpdated -> withLine(state.copy(phase = AgentPhase.ACTING), event.plan.heading)
     is AgentEvent.StepDetail, is AgentEvent.StepObserved -> state
-    is AgentEvent.Log -> withLine(state, event.text)
+    is AgentEvent.Log -> said(withLine(state, event.text), event.text)
     is AgentEvent.Usage -> state
     is AgentEvent.Card -> state
     is AgentEvent.Searching -> withLine(state, searchLine(event.call))

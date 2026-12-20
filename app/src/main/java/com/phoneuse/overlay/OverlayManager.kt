@@ -72,6 +72,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private var blocker: View? = null
     private var border: ComposeView? = null
     private var dock: ComposeView? = null
+    /** Touch layer over the cursor's speech pill: long-press for the history of what the agent said. */
+    private var talk: ComposeView? = null
+    private var talkParams: WindowManager.LayoutParams? = null
+    private val bubble = MutableStateFlow<BubbleBox?>(null)
+    private val historyOpen = MutableStateFlow(false)
+    private val placeTalkLater = Runnable { placeTalk() }
     private var blockerParams: WindowManager.LayoutParams? = null
     private var borderParams: WindowManager.LayoutParams? = null
     private var dockParams: WindowManager.LayoutParams? = null
@@ -148,11 +154,40 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             val shooting by capturing.collectAsState()
             BorderGlow(s.phase)
             TouchMarks(marks)
-            AgentCursor(pointer, showLabel = !shooting)
+            val speech = rememberSpeech(s.said)
+            AgentCursor(pointer, showLabel = !shooting, phase = s.phase, say = speech, onBubble = ::setBubble)
         }
         wm.addView(borderView, gp)
         border = borderView
         borderParams = gp
+
+        val tp = fullScreenParams(touchable = false).apply {
+            width = 1
+            height = 1
+            gravity = Gravity.TOP or Gravity.START
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            title = "PhoneUse talk"
+        }
+        val talkView = composeView {
+            val s by state.collectAsState()
+            val open by historyOpen.collectAsState()
+            SpeechHistory(
+                open = open,
+                log = s.saidLog,
+                onOpen = { historyOpen.value = true; placeTalk() },
+                onClose = { historyOpen.value = false; placeTalk() },
+            )
+        }
+        talkView.setOnTouchListener { _, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && historyOpen.value) {
+                historyOpen.value = false
+                placeTalk()
+            }
+            false
+        }
+        wm.addView(talkView, tp)
+        talk = talkView
+        talkParams = tp
 
         val dp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -232,7 +267,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         island = false
         cursor.value = null
         displayManager.unregisterDisplayListener(displayListener)
-        for (v in listOfNotNull(dock, border, blocker)) runCatching { wm.removeView(v) }
+        main.removeCallbacks(placeTalkLater)
+        for (v in listOfNotNull(dock, talk, border, blocker)) runCatching { wm.removeView(v) }
+        talk = null
+        talkParams = null
+        bubble.value = null
+        historyOpen.value = false
         dock = null
         border = null
         blocker = null
@@ -563,6 +603,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         // commit that awaitFramesCommitted waits for comes promptly.
         // The glow and the pointer stay on screen through a capture: blinking them on every step read as a glitch.
         capturing.value = captureDepth > 0
+        placeTalk()
         dock?.let { v ->
             val p = dockParams ?: return@let
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, !inputFocusable)
@@ -573,6 +614,49 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             v.alpha = if ((captureDepth > 0 && !island) || dockHidden) 0f else 1f
             update(v, p)
         }
+    }
+
+    /** The pill moved or changed size: lay the touch layer over it once it settles (not on every typed letter). */
+    private fun setBubble(box: BubbleBox?) {
+        if (bubble.value == box) return
+        bubble.value = box
+        main.removeCallbacks(placeTalkLater)
+        main.postDelayed(placeTalkLater, if (box == null) 0L else TALK_SETTLE_MS)
+    }
+
+    /**
+     * Over the pill while it shows, touchable only between the agent's own gestures (so they never land on it).
+     * Open, it grows upward from the pill to hold the history.
+     */
+    private fun placeTalk() {
+        val v = talk ?: return
+        val p = talkParams ?: return
+        val b = bubble.value
+        val open = historyOpen.value && b != null
+        if (b == null && historyOpen.value) historyOpen.value = false
+        val dm = service.resources.displayMetrics
+        when {
+            open && b != null -> {
+                val width = (dm.widthPixels * 0.86f).roundToInt()
+                p.x = b.x.coerceAtMost((dm.widthPixels - width).coerceAtLeast(0))
+                p.y = 0
+                p.width = width
+                p.height = (b.y + b.height).coerceAtLeast(1)
+            }
+            b != null -> {
+                p.x = b.x
+                p.y = b.y
+                p.width = b.width
+                p.height = b.height
+            }
+            else -> {
+                p.width = 1
+                p.height = 1
+            }
+        }
+        val touchable = b != null && passDepth == 0 && captureDepth == 0 && !listening
+        p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, !touchable)
+        update(v, p)
     }
 
     private fun update(v: View, p: WindowManager.LayoutParams) {
@@ -636,6 +720,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val TOUCH_MARK_MS = 700L
         /** A target this close to the cursor needs no glide. */
         const val CURSOR_NEAR_PX = 24
+        /** The pill's touch layer follows it after this pause, not on every letter typed. */
+        const val TALK_SETTLE_MS = 180L
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         val NonCancellableMain = Dispatchers.Main + kotlinx.coroutines.NonCancellable
     }

@@ -114,13 +114,16 @@ fun Mascot(
  */
 @Composable
 fun MascotMood(mood: Mood, modifier: Modifier = Modifier, label: String? = null) {
-    Crossfade(mood, modifier, animationSpec = tween(220), label = "mood") { m ->
-        Box(Modifier.fillMaxSize()) {
-            if (hasClip(m.clip())) {
-                Mascot(m.clip(), Modifier.fillMaxSize(), label = label)
-            } else {
-                Toon(m, Modifier.fillMaxSize(), label = label)
-            }
-        }
-    }
+    // One character everywhere: the cursor with eyes. Moods only change its eyes, eased, never a cut.
+    EyeCursor(mood.eyes(), modifier, glow = pu.dark, label = label)
+}
+
+/** The eye expression for each mascot mood. */
+fun Mood.eyes(): EyeMood = when (this) {
+    Mood.HELLO -> EyeMood.IDLE
+    Mood.THINKING -> EyeMood.THINK
+    Mood.WORKING -> EyeMood.FOCUS
+    Mood.ASK -> EyeMood.ASK
+    Mood.YAY -> EyeMood.HAPPY
+    Mood.SLEEPY -> EyeMood.SLEEPY
 }
