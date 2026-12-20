@@ -205,6 +205,8 @@ class ChatCompletionsClient(
                 if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey")
                 // Without it OpenCode's gateways refuse the request (400), whatever the key or the model.
                 session?.let { header("x-opencode-session", it) }
+                // Our own server counts tasks, not calls: one id per run.
+                if (com.phoneuse.app.HostedPlan.isHosted(endpoint.baseUrl)) header("X-Task-Id", com.phoneuse.app.HostedPlan.taskId)
             }
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
             .build()
@@ -246,6 +248,7 @@ class ChatCompletionsClient(
                 acc.firstByteNs = System.nanoTime()
                 if (!response.isSuccessful) {
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
+                    if (response.code == 402 && com.phoneuse.app.HostedPlan.isHosted(endpoint.baseUrl)) com.phoneuse.app.HostedPlan.limitReached()
                     throw ModelException(response.code, errorMessage(text), retryAfterMs = retryAfterMs(response.header("Retry-After"), text))
                 }
                 val source = response.body?.source() ?: throw ModelException(null, "stream ended early", failure = ModelFailure.STREAM_ENDED)

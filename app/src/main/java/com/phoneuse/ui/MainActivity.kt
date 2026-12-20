@@ -586,6 +586,24 @@ private fun AppRoot(
             Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
         }
     }
+    // The free tries are used up (or Pro's month): the two plans, over everything.
+    val paywall by com.phoneuse.app.HostedPlan.paywall.collectAsState()
+    LaunchedEffect(Unit) { com.phoneuse.app.HostedPlan.refresh(context) }
+    if (paywall) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { com.phoneuse.app.HostedPlan.paywall.value = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            com.phoneuse.ui.paywall.PaywallScreen(
+                onClose = { com.phoneuse.app.HostedPlan.paywall.value = false },
+                onOwnKey = {
+                    com.phoneuse.app.HostedPlan.paywall.value = false
+                    screen = Screen.SETTINGS
+                    Toast.makeText(context, tr("Paste your Gemini key under AI model", "AI 모델에서 Gemini 키를 붙여 넣으세요"), Toast.LENGTH_LONG).show()
+                },
+            )
+        }
+    }
     // A task the person just showed ("Show me a task"): save it, repeat it now, or put it on a routine.
     val taught by com.phoneuse.service.RecordingOverlay.finished.collectAsState()
     val teachScope = rememberCoroutineScope()

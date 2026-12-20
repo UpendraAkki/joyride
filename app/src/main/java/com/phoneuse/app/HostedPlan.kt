@@ -1,0 +1,116 @@
+package com.phoneuse.app
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.UUID
+
+/**
+ * DoThis bot's own AI (the server in /server, on Cloudflare): a trial of [TRIAL_TASKS] demo tasks, then Pro. The app
+ * talks to it as an OpenAI-compatible server ([OPENAI_BASE]) with the install's token as the key, so the agent needs
+ * nothing new. Each run sends one [taskId] (X-Task-Id): the server counts tasks, not calls. A 402 opens the paywall.
+ */
+object HostedPlan {
+    const val BASE = "https://api.thee.bot/v1/"
+    const val OPENAI_BASE = BASE + "openai/"
+    const val MODEL = "gemini-flash-lite-latest"
+    const val TRIAL_TASKS = 3
+
+    const val PRODUCT_PRO = "dothis_pro_monthly"
+    const val PRODUCT_BYOK = "dothis_byok_monthly"
+
+    data class Usage(val plan: String, val used: Int, val limit: Int)
+
+    private val _usage = MutableStateFlow<Usage?>(null)
+    val usage: StateFlow<Usage?> = _usage
+
+    /** True when the paywall should show: the trial or the month's tasks are used up. */
+    val paywall = MutableStateFlow(false)
+
+    /** The id of the run in progress, sent as X-Task-Id with each of its model calls. */
+    @Volatile
+    var taskId: String = newId()
+        private set
+
+    /** A new task id: call at the start of each run. */
+    fun newTask() { taskId = newId() }
+
+    fun isHosted(baseUrl: String) = baseUrl.startsWith(BASE)
+
+    /** Called by the model client on a 402 from our server. */
+    fun limitReached() { paywall.value = true }
+
+    private fun newId() = UUID.randomUUID().toString().replace("-", "")
+
+    private fun prefs(context: Context) = context.getSharedPreferences("hosted_plan", Context.MODE_PRIVATE)
+
+    fun token(context: Context): String? = prefs(context).getString("token", null)
+
+    private val http by lazy { OkHttpClient() }
+    private val json = Json { ignoreUnknownKeys = true }
+    private val JSON_TYPE = "application/json".toMediaType()
+
+    /**
+     * Starts the free trial: gets a token from the server (once per install) and makes our AI the provider.
+     * Returns null when it worked, or what went wrong, for the person.
+     */
+    suspend fun startTrial(context: Context, settings: SettingsStore): String? = withContext(Dispatchers.IO) {
+        val token = token(context) ?: runCatching {
+            val res = http.newCall(Request.Builder().url(BASE + "register").post("{}".toRequestBody(JSON_TYPE)).build()).execute()
+            res.use {
+                if (!it.isSuccessful) return@withContext com.phoneuse.i18n.tr("Our server didn't answer (${it.code}). Try again in a minute.", "서버가 응답하지 않아요 (${it.code}). 잠시 뒤 다시 해 주세요.")
+                val o = json.parseToJsonElement(it.body!!.string()).jsonObject
+                read(o)
+                o["token"]!!.jsonPrimitive.content
+            }
+        }.getOrElse { return@withContext com.phoneuse.i18n.tr("Can't reach our server. Check the internet and try again.", "서버에 연결할 수 없어요. 인터넷을 확인하고 다시 해 주세요.") }
+        prefs(context).edit().putString("token", token).apply()
+        settings.saveCompatibleServer(OPENAI_BASE, token)
+        settings.setAuthMode(AuthMode.COMPATIBLE)
+        settings.setModel(MODEL)
+        null
+    }
+
+    /** Refreshes [usage] from the server; quietly does nothing offline. */
+    suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
+        val token = token(context) ?: return@withContext
+        runCatching {
+            http.newCall(Request.Builder().url(BASE + "usage").header("Authorization", "Bearer $token").build()).execute().use {
+                if (it.isSuccessful) read(json.parseToJsonElement(it.body!!.string()).jsonObject)
+            }
+        }
+    }
+
+    /** Sends a Play purchase to the server, which checks it with Google. True when the plan is now active. */
+    suspend fun confirmPurchase(context: Context, purchaseToken: String, productId: String): Boolean = withContext(Dispatchers.IO) {
+        val token = token(context) ?: return@withContext false
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("purchaseToken", kotlinx.serialization.json.JsonPrimitive(purchaseToken))
+            put("productId", kotlinx.serialization.json.JsonPrimitive(productId))
+        }.toString()
+        runCatching {
+            http.newCall(
+                Request.Builder().url(BASE + "purchase").header("Authorization", "Bearer $token").post(body.toRequestBody(JSON_TYPE)).build(),
+            ).execute().use {
+                if (it.isSuccessful) read(json.parseToJsonElement(it.body!!.string()).jsonObject)
+                it.isSuccessful
+            }
+        }.getOrDefault(false).also { if (it) paywall.value = false }
+    }
+
+    private fun read(o: JsonObject) {
+        val plan = o["plan"]?.jsonPrimitive?.content ?: return
+        _usage.value = Usage(plan, o["used"]?.jsonPrimitive?.intOrNull ?: 0, o["limit"]?.jsonPrimitive?.intOrNull ?: 0)
+    }
+}

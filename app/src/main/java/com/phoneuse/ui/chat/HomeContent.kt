@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -186,7 +187,13 @@ fun HomeContent(
 
                 if (editing) return@content
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SUGGESTIONS.forEachIndexed { i, qa -> SuggestionRow(qa, SUGGESTION_TILES[i % SUGGESTION_TILES.size]) { onQuickAction(qa) } }
+                    // On the free trial: three real tasks that show what it can do, instead of the usual suggestions.
+                    val trial = com.phoneuse.app.HostedPlan.usage.collectAsState().value?.plan == "trial" ||
+                        (com.phoneuse.app.HostedPlan.usage.collectAsState().value == null && com.phoneuse.app.HostedPlan.token(androidx.compose.ui.platform.LocalContext.current) != null)
+                    if (trial) {
+                        Text(tr("Try these 3, on us", "이 3가지를 무료로 해 보세요"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
+                    }
+                    (if (trial) DEMOS else SUGGESTIONS).forEachIndexed { i, qa -> SuggestionRow(qa, SUGGESTION_TILES[i % SUGGESTION_TILES.size]) { onQuickAction(qa) } }
                     // "Show me once": the person does a task, the agent can then repeat it, many times or on a routine.
                     val teachContext = androidx.compose.ui.platform.LocalContext.current
                     SuggestionRow(
@@ -251,6 +258,37 @@ fun HomeContent(
 }
 
 /** Three things to try, each a whole errand the bot does on the phone. */
+/**
+ * The trial's three demo tasks: each crosses apps, decides something on its own, and ends with something useful,
+ * so the person sees in a minute what the agent can do. None sends, buys or deletes anything.
+ */
+private val DEMOS get() = listOf(
+    QuickAction(
+        tr("Find a café I can walk to, open now", "지금 열린, 걸어갈 수 있는 카페 찾기"),
+        tr(
+            "Find a well-rated café I can walk to that's open right now. Compare a few, pick the best one for working on a laptop, tell me why in one line, and start walking directions to it.",
+            "지금 열려 있고 걸어갈 수 있는 평점 좋은 카페를 찾아줘. 몇 곳을 비교해서 노트북 작업하기 가장 좋은 곳을 골라 이유를 한 줄로 말해 주고, 그곳까지 도보 길안내를 시작해줘.",
+        ),
+        { PuIcons.Pin },
+    ),
+    QuickAction(
+        tr("Why is my phone slow? Find out", "폰이 느린 이유 찾아 보기"),
+        tr(
+            "My phone feels slow and full. Look at storage and battery in Settings, find what's actually causing it, and give me the three safest things to clear, with how much each frees up. Don't delete anything.",
+            "폰이 느리고 꽉 찬 느낌이야. 설정에서 저장공간과 배터리를 보고 진짜 원인을 찾아서, 가장 안전하게 지울 수 있는 3가지를 각각 얼마나 확보되는지와 함께 알려줘. 아무것도 지우지는 마.",
+        ),
+        { PuIcons.Bolt },
+    ),
+    QuickAction(
+        tr("Rain tomorrow? Wake me earlier", "내일 비 오면 더 일찍 깨우기"),
+        tr(
+            "Check tomorrow morning's weather where I am. If it's going to rain, set a new alarm 15 minutes before my earliest alarm tomorrow and label it 'Rain, leave early'. If not, just tell me the forecast.",
+            "내일 아침 여기 날씨를 확인해줘. 비가 오면 내일 가장 이른 알람보다 15분 먼저 새 알람을 맞추고 이름을 '비, 일찍 출발'로 해줘. 비가 안 오면 예보만 알려줘.",
+        ),
+        { PuIcons.Calendar },
+    ),
+)
+
 private val SUGGESTIONS get() = listOf(
     QuickAction(tr("Plan my weekend", "주말 계획 짜기"), tr("Find something fun to do near me this weekend and put the best one in my calendar", "이번 주말 근처에서 할 만한 걸 찾아서 제일 좋은 걸 캘린더에 넣어줘"), { PuIcons.Pin }),
     QuickAction(tr("Catch me up", "밀린 알림 정리"), tr("Go through my unread notifications and tell me only what matters", "안 읽은 알림을 살펴보고 중요한 것만 알려줘"), { PuIcons.Lines }),

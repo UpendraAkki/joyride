@@ -79,7 +79,10 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onOtherAi: () -> Un
     val savedKey by remember(settings) { settings.providerKey(AuthMode.GEMINI) }.collectAsState(initial = "")
     val controlOn by PhoneUseAccessibilityService.connected.collectAsState()
     var draft by remember { mutableStateOf("") }
-    val hasKey = savedKey.isNotBlank()
+    // The free trial on our AI counts as connected: no key needed for the first tasks.
+    var hosted by remember { mutableStateOf(com.phoneuse.app.HostedPlan.token(context) != null) }
+    var starting by remember { mutableStateOf(false) }
+    val hasKey = savedKey.isNotBlank() || hosted
 
     Column(
         Modifier
@@ -99,9 +102,22 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onOtherAi: () -> Un
         Spacer(Modifier.height(4.dp))
 
         StepCard(number = 1, done = hasKey, title = tr("Connect your AI (free)", "AI 연결하기 (무료)")) {
-            if (hasKey) {
+            if (hosted && savedKey.isBlank()) {
+                Text(tr("You're on our AI: ${com.phoneuse.app.HostedPlan.TRIAL_TASKS} tasks free, no key needed.", "우리 AI로 연결됐어요: 작업 ${com.phoneuse.app.HostedPlan.TRIAL_TASKS}개 무료, 키 필요 없어요."), fontSize = 14.sp, color = c.text2)
+            } else if (hasKey) {
                 Text(tr("Gemini is connected.", "Gemini가 연결되었어요."), fontSize = 14.sp, color = c.text2)
             } else {
+                Box(Modifier.fillMaxWidth()) {
+                    PrimaryButton(if (starting) tr("Connecting…", "연결 중…") else tr("Try ${com.phoneuse.app.HostedPlan.TRIAL_TASKS} tasks free, no key", "작업 ${com.phoneuse.app.HostedPlan.TRIAL_TASKS}개 무료 체험, 키 없이"), enabled = !starting, wide = true) {
+                        starting = true
+                        scope.launch {
+                            val problem = com.phoneuse.app.HostedPlan.startTrial(context, settings)
+                            starting = false
+                            if (problem == null) hosted = true else android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                Text(tr("Or use your own free Gemini key:", "또는 내 무료 Gemini 키 사용:"), fontSize = 13.sp, color = c.textSub)
                 Text(
                     tr("Get a free Gemini key from Google, copy it, and paste it here.", "Google에서 무료 Gemini 키를 받아 복사한 뒤 여기에 붙여 넣으세요."),
                     fontSize = 14.sp, color = c.text2,

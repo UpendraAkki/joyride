@@ -326,6 +326,11 @@ fun SettingsScreen(
                 SubRow(tr("Storage and shortcuts", "저장 공간과 바로 하기"), tr("See what takes space, clear it, manage learned shortcuts", "무엇이 공간을 쓰는지 보고 비우기, 배운 바로 하기 관리"), onClick = onOpenStorage, first = true)
             }
 
+            Section(tr("Plan", "요금제"))
+            Group {
+                SubRow(tr("Plans", "요금제"), tr("Pro on our AI, or Own key for less", "우리 AI의 프로, 또는 더 저렴한 내 키"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)
+            }
+
             Section(tr("Display and voice", "화면과 음성"))
             Group {
                 ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)

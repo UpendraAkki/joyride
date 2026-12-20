@@ -23,6 +23,7 @@ anthropic = "3.21.0"
 aboutlibraries = "15.3.0"
 
 [libraries]
+billing = { module = "com.android.billingclient:billing-ktx", version = "8.0.0" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
