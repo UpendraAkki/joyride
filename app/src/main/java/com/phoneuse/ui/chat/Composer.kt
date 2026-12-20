@@ -80,6 +80,8 @@ fun Composer(
     hasAttachments: Boolean = false,
     /** Long-press on Send: the same task, done once later. Gets the "when", for example "in 1 hour". */
     onSendLater: ((String) -> Unit)? = null,
+    /** Long-press on Send: ask about something on another app's screen, pointed at with a tap. */
+    onPoint: (() -> Unit)? = null,
 ) {
     val c = pu
     val voice = key(conversationId) {
@@ -161,6 +163,13 @@ fun Composer(
                                     androidx.compose.material3.DropdownMenuItem(
                                         text = { Text(label) },
                                         onClick = { later = false; onSendLater?.invoke(phrase) },
+                                    )
+                                }
+                                if (onPoint != null) {
+                                    androidx.compose.material3.HorizontalDivider()
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(tr("Point at something on screen…", "화면에서 가리키기…")) },
+                                        onClick = { later = false; onPoint() },
                                     )
                                 }
                             }

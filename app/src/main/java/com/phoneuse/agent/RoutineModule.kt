@@ -105,7 +105,8 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
         val SPECS: List<ToolSpec> = listOf(
             ToolSpec(
                 "make_routine",
-                "Make a routine (automation) from what the user said, e.g. \"회사 도착하면 무음으로\", \"매일 7시 반에 브리핑\". " +
+                "Make a routine (automation) from what the user said, e.g. \"silence my phone when I get to work\", \"brief me every day at 7:30\". " +
+                    "Write title, prompt and texts in the language of the user's message (English stays English). " +
                     "Shows a preview card; nothing is saved until the user taps the card's save button. " +
                     "routine: {title, trigger, conditions?, action}. trigger is one of " +
                     "{type:\"time\", hour, minute, days?:[\"mon\"..\"sun\"]} | " +

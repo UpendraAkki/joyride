@@ -169,6 +169,29 @@ fun ChatScreen(
         }
     }
 
+    // Point and ask asks once for permission; this holds what to do after "Allow".
+    var pointAsk by remember { mutableStateOf<(() -> Unit)?>(null) }
+    pointAsk?.let { proceed ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pointAsk = null },
+            title = { Text(tr("Allow point and ask?", "가리켜서 묻기를 허용할까요?")) },
+            text = {
+                Text(tr(
+                    "The app steps aside, and the next spot you tap on the screen is read (its words and position) and sent with your question to your AI. Nothing is read until you point. You can turn this off in Settings.",
+                    "앱이 잠시 비켜서고, 화면에서 누른 곳의 글자와 위치를 읽어 질문과 함께 AI에 보내요. 가리키기 전에는 아무것도 읽지 않아요. 설정에서 끌 수 있어요.",
+                ))
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    pointAsk = null
+                    com.phoneuse.service.PointPicker.allow(context, true)
+                    proceed()
+                }) { Text(tr("Allow", "허용")) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { pointAsk = null }) { Text(tr("Not now", "나중에")) } },
+        )
+    }
+
     fun submit() {
         val t = input.text
         if (t.isBlank() && pending.isEmpty()) return
@@ -325,6 +348,26 @@ fun ChatScreen(
                 attachOpen = attachOpen,
                 onAttach = { attachOpen = !attachOpen },
                 hasAttachments = pending.isNotEmpty(),
+                onPoint = {
+                    val t = input.text.trim()
+                    val activity = context as? android.app.Activity
+                    fun go() {
+                        // The app steps aside to the app underneath, the person taps what they mean, and the question
+                        // goes out with what was under their finger.
+                        activity?.moveTaskToBack(true)
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            com.phoneuse.service.PointPicker.pick { picked ->
+                                if (picked != null && vm.send("$t\n(I'm pointing at $picked on this screen.)")) onInput(TextFieldValue(""))
+                            }
+                        }, 600)
+                    }
+                    when {
+                        com.phoneuse.service.PhoneUseAccessibilityService.instance == null ->
+                            Toast.makeText(context, tr("Turn on DoThis bot in Accessibility first", "먼저 접근성에서 DoThis bot을 켜 주세요"), Toast.LENGTH_LONG).show()
+                        com.phoneuse.service.PointPicker.allowed(context) -> go()
+                        else -> pointAsk = { go() }
+                    }
+                },
                 onSendLater = { whenText ->
                     val t = input.text.trim()
                     // Becomes a one-time routine (make_routine with "once"): the routine card asks before it is saved.

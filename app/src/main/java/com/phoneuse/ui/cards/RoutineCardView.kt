@@ -75,6 +75,8 @@ fun RoutineCardView(card: RoutineCard, onAction: (CardAction) -> Unit, modifier:
             }
             val chips = RoutineText.conditionChips(routine.conditions)
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                // "Do it for me later": one run, then it switches itself off.
+                if (routine.once) ActTag(tr("Once, then off", "한 번만 실행"))
                 if (chips.isNotEmpty()) {
                     FlowRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (chip in chips) ActTag(chip)
@@ -83,7 +85,7 @@ fun RoutineCardView(card: RoutineCard, onAction: (CardAction) -> Unit, modifier:
                 val ask = routine.action as? RoutineAction.Ask
                 if (ask != null) {
                     // What actually runs on every trigger: the prompt itself; the model's steps only summarize it.
-                    Text(tr("What to run each time", "매번 실행할 내용"), Modifier.padding(top = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+                    Text(if (routine.once) tr("What to run", "실행할 내용") else tr("What to run each time", "매번 실행할 내용"), Modifier.padding(top = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.textSub)
                     Text(ask.prompt, Modifier.padding(top = 4.dp, bottom = 4.dp), fontSize = 14.sp, color = c.text)
                     if (ask.steps.isNotEmpty()) {
                         Text(tr("Summary", "요약"), Modifier.padding(top = 4.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.textSub)
