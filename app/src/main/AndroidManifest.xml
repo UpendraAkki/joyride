@@ -81,6 +81,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Shared task links (thee.bot/do?t=...): they only fill the composer, never run by themselves. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="thee.bot" />
+                <data android:host="www.thee.bot" />
+                <data android:path="/do" />
+            </intent-filter>
         </activity>
 
         <service

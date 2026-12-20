@@ -151,6 +151,8 @@ fun MessageList(
                     val panelState = rememberSaveableStateHolder()
                     if (steps.isNotEmpty()) panelState.SaveableStateProvider("steps") { StepsPanel(steps, live = m == null, diagnosticControls) }
                     if (diagnosticControls && m != null) RunExportButton(messages, m)
+                    // A task that drove the phone can be shared as a link that fills someone's composer.
+                    if (m != null && m.steps.isNotEmpty()) ShareTaskButton(messages, m)
                     if (m == null) LiveAnswer(streaming, liveWebSearch)
                     else AssistantMessage(m, onCardAction, memoryIds, onForgetMemory, onOpenMemory, memoryTexts, onRestoreMemory, paneCardKey, superseded)
                 }

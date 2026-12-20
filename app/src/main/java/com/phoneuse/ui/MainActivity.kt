@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) nudgeRequest = nudgeOf(intent)
         if (savedInstanceState == null) screenRequest = screenOf(intent)
         if (savedInstanceState == null) promptRequest = WidgetLinks.promptOf(this, intent)
+        if (savedInstanceState == null) com.phoneuse.share.TaskLinks.taskOf(intent)?.let { com.phoneuse.share.TaskLinks.pending.value = it }
         // The theme is read off the main thread (AppGraph); hold the first frame until it is known, so the
         // screen never flashes the other theme. The window background (values/values-night) shows meanwhile.
         val content = findViewById<View>(android.R.id.content)
@@ -202,6 +203,7 @@ class MainActivity : ComponentActivity() {
         nudgeOf(intent)?.let { nudgeRequest = it }
         screenOf(intent)?.let { screenRequest = it }
         WidgetLinks.promptOf(this, intent)?.let { promptRequest = it }
+        com.phoneuse.share.TaskLinks.taskOf(intent)?.let { com.phoneuse.share.TaskLinks.pending.value = it }
     }
 
     override fun onStart() {
@@ -583,6 +585,16 @@ private fun AppRoot(
             if (p.typed) ConversationDrafts.state(vm.current.value).value = TextFieldValue(p.text)
             Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
         }
+    }
+    // A shared task link: into a new chat's composer, never run until the person taps Send.
+    val sharedTask by com.phoneuse.share.TaskLinks.pending.collectAsState()
+    LaunchedEffect(sharedTask) {
+        val t = sharedTask ?: return@LaunchedEffect
+        com.phoneuse.share.TaskLinks.pending.value = null
+        screen = Screen.CHAT
+        vm.newChat()
+        ConversationDrafts.state(null).value = TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length))
+        Toast.makeText(context, tr("Shared task added. Check it, then tap send", "공유된 작업을 넣었어요. 확인하고 보내기를 누르세요"), Toast.LENGTH_LONG).show()
     }
     // The picker and import scope survive even when a fold layout temporarily has no chat pane.
     val attach = rememberAttachActions(vm, chatPaneState)

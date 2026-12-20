@@ -42,21 +42,22 @@ import kotlin.math.sin
  */
 enum class Mood { HELLO, THINKING, WORKING, ASK, YAY, SLEEPY }
 
+// Joyride blues (the user chose them over yellow, 2026-12-20). Names kept from the earlier toon palette.
 // Colours sampled from the chosen logo sheet: saturated, flat or with a soft top-to-bottom gradient.
 val ToonInk = Color(0xFF211D36)
 val ToonCream = Color(0xFFFDF9F8)
-val ToonBlush = Color(0xFFFB7B4E)
-val ToonSun = Color(0xFFFDD02F)
+val ToonBlush = Color(0xFF37ABFF)
+val ToonSun = Color(0xFF8BEFFF)
 val ToonLilac = Color(0xFFB380F6)
 val ToonSky = Color(0xFF4EADFF)
 val ToonPink = Color(0xFFFC517D)
-val ToonOrange = Color(0xFFFA833F)
-val ToonCoral = Color(0xFFFE6658)
+val ToonOrange = Color(0xFF37ABFF)
+val ToonCoral = Color(0xFF206DF3)
 val ToonMint = Color(0xFF88F8C0)
 val ToonCyan = Color(0xFF50D6F3)
 
 /** The sunset of the logo sheet, top to bottom. */
-val SunsetBrush = Brush.verticalGradient(listOf(ToonOrange, ToonCoral, ToonPink))
+val SunsetBrush = Brush.verticalGradient(listOf(Color(0xFF37ABFF), Color(0xFF206DF3), Color(0xFF163DAF)))
 val MintSkyBrush = Brush.verticalGradient(listOf(ToonMint, ToonCyan))
 
 private fun parse(d: String): Path = PathParser().parsePathString(d).toPath()
