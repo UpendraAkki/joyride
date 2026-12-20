@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.withFrameNanos
 import com.phoneuse.chat.MessageRole
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 import com.phoneuse.app.ChatCard
@@ -357,7 +358,20 @@ fun ChatScreen(
                         activity?.moveTaskToBack(true)
                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                             com.phoneuse.service.PointPicker.pick { picked ->
-                                if (picked != null && vm.send("$t\n(I'm pointing at $picked on this screen.)")) onInput(TextFieldValue(""))
+                                if (picked != null && vm.send("$t\n(I'm pointing at $picked on this screen.)")) {
+                                    onInput(TextFieldValue(""))
+                                    // The person is still on the other app: the answer pops up where they pointed.
+                                    scope.launch {
+                                        vm.running.first { it }
+                                        vm.running.first { !it }
+                                        val conv = vm.activeConversation.value ?: return@launch
+                                        val answer = com.phoneuse.app.AppGraph.chats.messages(conv).first()
+                                            .lastOrNull { it.role == com.phoneuse.chat.MessageRole.ASSISTANT }?.text?.trim()
+                                        val inFront = (activity as? androidx.activity.ComponentActivity)?.lifecycle?.currentState
+                                            ?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
+                                        if (!answer.isNullOrEmpty() && !inFront) com.phoneuse.service.PointPicker.answer(answer)
+                                    }
+                                }
                             }
                         }, 600)
                     }

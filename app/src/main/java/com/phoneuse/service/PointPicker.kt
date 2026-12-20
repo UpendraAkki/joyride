@@ -43,6 +43,10 @@ import com.phoneuse.ui.theme.BubbleInk
 object PointPicker {
     private const val PREFS = "point_ask"
 
+    /** Where the person last pointed, for [answer]. */
+    @Volatile private var lastX = 0
+    @Volatile private var lastY = 0
+
     fun allowed(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("allowed", false)
     fun allow(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("allowed", on).apply()
 
@@ -72,6 +76,8 @@ object PointPicker {
                 if (e.action == MotionEvent.ACTION_UP) {
                     val x = e.rawX.toInt()
                     val y = e.rawY.toInt()
+                    lastX = x
+                    lastY = y
                     // Read under the layer once it is gone, so the app's own window is the one hit.
                     runCatching { wm.removeView(this) }
                     postDelayed({ finish(describe(service, x, y)) }, 120)
@@ -89,6 +95,54 @@ object PointPicker {
         runCatching { wm.addView(view, p) }.onFailure { onPicked(null); return }
         // Nobody tapped: give up after a while rather than block the screen.
         view.postDelayed({ finish(null) }, 20_000)
+    }
+
+    /**
+     * Shows [text] (the answer to a pointed question) in a dark pill right by where the person pointed, so they read it
+     * without leaving the app they are in. Tap it or wait to close it.
+     */
+    fun answer(text: String) {
+        val service = PhoneUseAccessibilityService.instance ?: return
+        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val owner = OverlayLifecycleOwner().also { it.resume() }
+        val dm = service.resources.displayMetrics
+        lateinit var view: ComposeView
+        var gone = false
+        fun close() {
+            if (gone) return
+            gone = true
+            runCatching { wm.removeView(view) }
+            owner.destroy()
+        }
+        view = ComposeView(service).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setContent {
+                com.phoneuse.ui.theme.CursorBubble(
+                    text.replace(Regex("\\s+"), " ").take(280),
+                    Modifier.padding(8.dp),
+                    maxLines = 6,
+                )
+            }
+            setOnClickListener { close() }
+        }
+        val width = (dm.widthPixels * 0.86f).toInt()
+        val p = WindowManager.LayoutParams(
+            width,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = ((dm.widthPixels - width) / 2)
+            // Above the point when it is low on the screen, below it otherwise.
+            y = if (lastY > dm.heightPixels * 0.6f) (lastY - 420).coerceAtLeast(80) else (lastY + 60)
+            title = "PhoneUse point answer"
+        }
+        runCatching { wm.addView(view, p) }.onFailure { owner.destroy(); return }
+        view.postDelayed({ close() }, 12_000)
     }
 
     /** The smallest element with words under (x, y), its words and kind; or just the point when nothing has words. */
