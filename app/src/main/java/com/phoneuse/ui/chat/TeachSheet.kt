@@ -71,7 +71,7 @@ fun TeachSheet(steps: List<UserRecorder.Step>, onDismiss: () -> Unit, onChoice: 
                 Pill(tr("OK", "확인"), primary = true, onClick = onDismiss)
                 return@Column
             }
-            Text(tr("Got it! ${acted.size} step${if (acted.size == 1) "" else "s"}", "알겠어요! ${acted.size}단계"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(tr("Got it! ${shown.size} step${if (shown.size == 1) "" else "s"}", "알겠어요! ${shown.size}단계"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 150.dp).clip(RoundedCornerShape(16.dp)).background(c.sunken).verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),

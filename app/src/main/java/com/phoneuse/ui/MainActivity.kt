@@ -612,7 +612,7 @@ private fun AppRoot(
             com.phoneuse.service.RecordingOverlay.finished.value = null
             teachScope.launch {
                 val (actions, outline) = com.phoneuse.service.UserRecorder.route(steps)
-                val id = AppGraph.memories.addRoute(choice.name, actions.toString(), 0, outline)
+                AppGraph.memories.addRoute(choice.name, actions.toString(), 0, outline)
                 val secret = if (com.phoneuse.service.UserRecorder.sawSecret) tr(" When a password is needed, hand that part to me.", " 비밀번호가 필요하면 나에게 넘겨줘.") else ""
                 screen = Screen.CHAT
                 when (choice) {
@@ -621,13 +621,13 @@ private fun AppRoot(
                     is com.phoneuse.ui.chat.TeachChoice.Repeat -> {
                         vm.newChat()
                         vm.startTyped(tr(
-                            "Repeat my shortcut “${choice.name}” ${choice.times} times: replay it with run_route id $id each time, check the screen after each run, fix anything that drifted, and tell me how many worked.$secret",
-                            "내 바로 하기 “${choice.name}”를 ${choice.times}번 반복해줘: 매번 run_route id ${id}로 실행하고, 끝날 때마다 화면을 확인해 어긋난 건 고치고, 몇 번 성공했는지 알려줘.$secret",
+                            "Repeat my shortcut “${choice.name}” ${choice.times} times.$secret",
+                            "내 바로 하기 “${choice.name}”를 ${choice.times}번 반복해줘.$secret",
                         ))
                     }
                     is com.phoneuse.ui.chat.TeachChoice.Routine -> {
                         vm.newChat()
-                        val text = tr("Make a routine that runs my shortcut “${choice.name}” (run_route id $id) ", "내 바로 하기 “${choice.name}”(run_route id ${id})를 실행하는 루틴 만들어줘: ")
+                        val text = tr("Make a routine that runs my shortcut “${choice.name}” ", "내 바로 하기 “${choice.name}”를 실행하는 루틴 만들어줘: ")
                         ConversationDrafts.state(null).value = TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
                         Toast.makeText(context, tr("Say when it should run, then send", "언제 실행할지 적고 보내세요"), Toast.LENGTH_LONG).show()
                     }
