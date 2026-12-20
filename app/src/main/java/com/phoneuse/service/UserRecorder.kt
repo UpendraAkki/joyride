@@ -1,0 +1,134 @@
+package com.phoneuse.service
+
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+
+/**
+ * "Show me once": records what the person does on the phone as a route the agent can replay (the same `batch` steps
+ * as [com.phoneuse.agent.RouteRecorder]). Taps and long presses are kept by the label of what was touched, typing by
+ * the field's hint and the final text, scrolls by direction, and the app it started in. Password fields are never
+ * kept: the route stops there and the replay hands that part back to the person.
+ */
+object UserRecorder {
+    data class Step(val tool: String, val args: JsonObject, val line: String)
+
+    private val _recording = MutableStateFlow(false)
+    val recording: StateFlow<Boolean> = _recording
+    private val _steps = MutableStateFlow<List<Step>>(emptyList())
+    val steps: StateFlow<List<Step>> = _steps
+
+    private var lastPackage: String? = null
+    private var lastScrollAt = 0L
+    private var secretSeen = false
+
+    fun start() {
+        _steps.value = emptyList()
+        lastPackage = null
+        secretSeen = false
+        _recording.value = true
+    }
+
+    /** Stops and returns the steps; null when nothing useful was done. */
+    fun stop(): List<Step>? {
+        _recording.value = false
+        val s = _steps.value
+        return s.takeIf { it.count { st -> st.tool != "open_app" } >= 1 }
+    }
+
+    /** Whether a password field was touched: the replay will hand that part to the person. */
+    val sawSecret: Boolean get() = secretSeen
+
+    fun onEvent(e: AccessibilityEvent, ownPackage: String) {
+        if (!_recording.value) return
+        val pkg = e.packageName?.toString() ?: return
+        if (pkg == ownPackage || pkg in IGNORED) return
+        when (e.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> if (pkg != lastPackage && !pkg.contains("launcher")) {
+                lastPackage = pkg
+                add("open_app", obj("package" to pkg), "open $pkg")
+            }
+            AccessibilityEvent.TYPE_VIEW_CLICKED, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
+                val node = e.source
+                val label = labelOf(node, e) ?: return
+                if (node?.isPassword == true) { secretSeen = true; return }
+                if (lastPackage == null) {
+                    lastPackage = pkg
+                    add("open_app", obj("package" to pkg), "open $pkg")
+                }
+                val tool = if (e.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) "long_press" else "tap"
+                add(tool, obj("target" to label), "$tool $label")
+            }
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                val node = e.source
+                if (e.isPassword || node?.isPassword == true) { secretSeen = true; return }
+                val field = node?.hintText?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: node?.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return
+                val text = e.text?.joinToString("")?.trim().orEmpty()
+                // Typing arrives letter by letter: keep one step per field with its latest text.
+                val prev = _steps.value.lastOrNull()
+                val step = Step("type_text", obj("target" to field, "text" to text), "type \"$text\" in $field")
+                _steps.value = if (prev?.tool == "type_text" && (prev.args["target"] as? JsonPrimitive)?.content == field) {
+                    _steps.value.dropLast(1) + step
+                } else {
+                    _steps.value + step
+                }
+            }
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                val dy = e.scrollDeltaY
+                val dx = e.scrollDeltaX
+                if (dy == 0 && dx == 0) return
+                val now = System.currentTimeMillis()
+                val dir = when {
+                    kotlin.math.abs(dy) >= kotlin.math.abs(dx) -> if (dy > 0) "down" else "up"
+                    else -> if (dx > 0) "right" else "left"
+                }
+                // One fling sends many scroll events: count it once.
+                val prev = _steps.value.lastOrNull()
+                if (prev?.tool == "scroll" && (prev.args["direction"] as? JsonPrimitive)?.content == dir && now - lastScrollAt < SCROLL_MERGE_MS) {
+                    lastScrollAt = now
+                    return
+                }
+                lastScrollAt = now
+                add("scroll", obj("direction" to dir), "scroll $dir")
+            }
+        }
+    }
+
+    /** The steps as a route: a JSON array of batch steps and a one-line outline. */
+    fun route(steps: List<Step>): Pair<JsonArray, String> =
+        JsonArray(steps.map { buildJsonObject { put("tool", JsonPrimitive(it.tool)); put("args", it.args) } }) to
+            steps.joinToString(" → ") { it.line }.take(300)
+
+    private fun add(tool: String, args: JsonObject, line: String) {
+        if (_steps.value.size >= MAX_STEPS) return
+        _steps.value = _steps.value + Step(tool, args, line)
+    }
+
+    private fun obj(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { it.first to JsonPrimitive(it.second) })
+
+    /** What the person touched, by its words: its text, its description, or the first child that has words. */
+    private fun labelOf(node: AccessibilityNodeInfo?, e: AccessibilityEvent): String? {
+        fun clean(s: CharSequence?) = s?.toString()?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() && it.length <= 60 }
+        clean(node?.text)?.let { return it }
+        clean(node?.contentDescription)?.let { return it }
+        e.text?.joinToString(" ")?.let(::clean)?.let { return it }
+        if (node != null) {
+            for (i in 0 until minOf(node.childCount, 6)) {
+                val child = node.getChild(i) ?: continue
+                (clean(child.text) ?: clean(child.contentDescription))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private const val MAX_STEPS = 40
+    private const val SCROLL_MERGE_MS = 1_200L
+    private val IGNORED = setOf("com.android.systemui")
+}

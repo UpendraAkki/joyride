@@ -586,6 +586,37 @@ private fun AppRoot(
             Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
         }
     }
+    // A task the person just showed ("Show me a task"): save it, repeat it now, or put it on a routine.
+    val taught by com.phoneuse.service.RecordingOverlay.finished.collectAsState()
+    val teachScope = rememberCoroutineScope()
+    taught?.let { steps ->
+        com.phoneuse.ui.chat.TeachSheet(steps, onDismiss = { com.phoneuse.service.RecordingOverlay.finished.value = null }) { choice ->
+            com.phoneuse.service.RecordingOverlay.finished.value = null
+            teachScope.launch {
+                val (actions, outline) = com.phoneuse.service.UserRecorder.route(steps)
+                val id = AppGraph.memories.addRoute(choice.name, actions.toString(), 0, outline)
+                val secret = if (com.phoneuse.service.UserRecorder.sawSecret) tr(" When a password is needed, hand that part to me.", " 비밀번호가 필요하면 나에게 넘겨줘.") else ""
+                screen = Screen.CHAT
+                when (choice) {
+                    is com.phoneuse.ui.chat.TeachChoice.Save ->
+                        Toast.makeText(context, tr("Saved. Say “${choice.name}” any time", "저장했어요. 언제든 “${choice.name}”라고 하세요"), Toast.LENGTH_LONG).show()
+                    is com.phoneuse.ui.chat.TeachChoice.Repeat -> {
+                        vm.newChat()
+                        vm.startTyped(tr(
+                            "Repeat my shortcut “${choice.name}” ${choice.times} times: replay it with run_route id $id each time, check the screen after each run, fix anything that drifted, and tell me how many worked.$secret",
+                            "내 바로 하기 “${choice.name}”를 ${choice.times}번 반복해줘: 매번 run_route id $id로 실행하고, 끝날 때마다 화면을 확인해 어긋난 건 고치고, 몇 번 성공했는지 알려줘.$secret",
+                        ))
+                    }
+                    is com.phoneuse.ui.chat.TeachChoice.Routine -> {
+                        vm.newChat()
+                        val text = tr("Make a routine that runs my shortcut “${choice.name}” (run_route id $id) ", "내 바로 하기 “${choice.name}”(run_route id $id)를 실행하는 루틴 만들어줘: ")
+                        ConversationDrafts.state(null).value = TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
+                        Toast.makeText(context, tr("Say when it should run, then send", "언제 실행할지 적고 보내세요"), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
     // A shared task link: into a new chat's composer, never run until the person taps Send.
     val sharedTask by com.phoneuse.share.TaskLinks.pending.collectAsState()
     LaunchedEffect(sharedTask) {

@@ -101,6 +101,8 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         }
         // IdleWaiter keeps only the event types that mean the app's screen changed.
         idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
+        // "Show me once": the person's own taps, typing and scrolls, while they record a task.
+        UserRecorder.onEvent(e, packageName)
     }
 
     /**

@@ -187,6 +187,18 @@ fun HomeContent(
                 if (editing) return@content
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SUGGESTIONS.forEachIndexed { i, qa -> SuggestionRow(qa, SUGGESTION_TILES[i % SUGGESTION_TILES.size]) { onQuickAction(qa) } }
+                    // "Show me once": the person does a task, the agent can then repeat it, many times or on a routine.
+                    val teachContext = androidx.compose.ui.platform.LocalContext.current
+                    SuggestionRow(
+                        QuickAction(tr("Show me a task, I'll repeat it", "한 번 보여 주면 반복할게요"), "", { PuIcons.Bolt }),
+                        Brush.verticalGradient(listOf(Color(0xFFFF4451), Color(0xFFED0055))),
+                    ) {
+                        if (com.phoneuse.service.PhoneUseAccessibilityService.instance == null) {
+                            android.widget.Toast.makeText(teachContext, tr("Turn on DoThis bot in Accessibility first", "먼저 접근성에서 DoThis bot을 켜 주세요"), android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            com.phoneuse.service.RecordingOverlay.start(teachContext)
+                        }
+                    }
                 }
                 if (layoutReady && !hasBoard) {
                     Text(
