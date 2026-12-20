@@ -522,6 +522,14 @@ class AgentLoop(
                 // A link's row shows its label and host, which different links share and one link can vary. The
                 // loop check and the journal name the link itself.
                 val journalAction = if (call.name == "open_uri") describe(call, current, chatLabel = false) else description
+                // Going round in circles (the same few steps again and again, even on changing screens): the third
+                // round is not run; the model has to ask the user or finish with an honest account.
+                if (call.name in TIP_ACTIONS && cycleRounds(trail + journalAction) >= 3) {
+                    recorder.loopSeen()
+                    input += call
+                    addOutput(InputItem.FunctionOutput(call.callId, CYCLE_REFUSAL), null)
+                    continue
+                }
                 if (call.name in LOOP_GUARDED) {
                     journal.loopRefusal(journalAction, current)?.let { refusal ->
                         recorder.loopSeen()
@@ -571,6 +579,8 @@ class AgentLoop(
                     recheck -> FINISH_CHECK
                     overridden -> NOT_FINISHED
                     else -> result.output
+                }.let { out ->
+                    if (call.name in TIP_ACTIONS && cycleRounds(trail) == 2) ScreenJournal.withNote(out, CYCLE_NOTE) else out
                 }
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
@@ -967,6 +977,31 @@ class AgentLoop(
          * batches apart, and waiting or reading the screen again may rightly repeat.
          */
         val LOOP_GUARDED = TIP_ACTIONS - "batch"
+
+        /**
+         * How many times the end of [trail] repeats one block of 1 to 4 steps back to back (1 when it does not).
+         * [A, B, A, B, A, B] is 3 rounds of [A, B].
+         */
+        fun cycleRounds(trail: List<String>): Int {
+            var best = 1
+            for (k in 1..4) {
+                if (trail.size < 2 * k) break
+                val block = trail.subList(trail.size - k, trail.size)
+                var rounds = 1
+                var end = trail.size - k
+                while (end - k >= 0 && trail.subList(end - k, end) == block) { rounds++; end -= k }
+                if (rounds > best) best = rounds
+            }
+            return best
+        }
+
+        const val CYCLE_NOTE = "# You are going round in circles\nYou have now repeated the same steps twice and the " +
+            "task is no closer. Do not repeat them again. Either call ask_user with a short question and 2 to 4 options " +
+            "that would unblock you (for example where the file is, or which one they mean), take a genuinely different " +
+            "route, or finish and say plainly what you could not do and why."
+        const val CYCLE_REFUSAL = "NOT RUN: going round in circles (the same steps a third time). Stop repeating. " +
+            "Call ask_user with a short question and 2 to 4 options that would unblock you, or finish and say plainly " +
+            "what you could not do and why (never claim it is done)."
 
         /** How many saved routes are listed at the start of a run. */
         const val ROUTES_OFFERED = 3
