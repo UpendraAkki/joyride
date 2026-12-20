@@ -54,7 +54,7 @@ fun moodOf(text: String): EyeMood? {
 }
 
 /**
- * Types [said] out letter by letter with a soft tick (only when the phone's ringer is on: never in silent or vibrate),
+ * Types [said] out letter by letter with a soft tick on the media volume (never when the phone is set to silent),
  * holds it long enough to read, then lets the pill go. Null when there is nothing to say.
  */
 @Composable
@@ -89,7 +89,7 @@ private class TypeTicks(context: Context) {
         .setMaxStreams(2)
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build(),
         )
@@ -98,9 +98,9 @@ private class TypeTicks(context: Context) {
     private var flip = false
 
     fun tick() {
-        if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        if (audio?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
         flip = !flip
-        pool.play(sound, 0.22f, 0.22f, 0, 0, if (flip) 1.0f else 1.08f)
+        pool.play(sound, 0.35f, 0.35f, 0, 0, if (flip) 1.0f else 1.08f)
     }
 
     companion object {

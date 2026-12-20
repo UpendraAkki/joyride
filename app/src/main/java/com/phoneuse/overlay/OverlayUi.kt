@@ -330,6 +330,20 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
         speaking -> heard
         else -> step
     }
+    // Most of a run the bar is just a small orb, out of the way: tap it for the controls (voice, type, stop), which
+    // fold back after a few seconds. It opens by itself only when there is something to read: what Live heard, or
+    // that the agent is waiting for the person's hands.
+    var open by remember { mutableStateOf(false) }
+    LaunchedEffect(open) {
+        if (open) {
+            delay(BAR_OPEN_MS)
+            open = false
+        }
+    }
+    if (!(open || speaking || handsOn || (liveOn && notice.isNotBlank()))) {
+        Orb(working, liveOn, onTap = { open = true })
+        return
+    }
     // Slides up once when the run starts.
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
@@ -401,6 +415,58 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFFF6B5E)))
+            }
+        }
+    }
+}
+
+private const val BAR_OPEN_MS = 6_000L
+
+/**
+ * The folded bar: a 48 dp dark orb at the bottom. While the agent works, three blue dots ripple inside it; with Live
+ * on, a blue ring shows it is listening. One tap opens the full bar.
+ */
+@Composable
+private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit) {
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val pop by animateFloatAsState(if (entered) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.55f), label = "orb")
+    val loop = androidx.compose.animation.core.rememberInfiniteTransition(label = "dots")
+    val t by loop.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "t",
+    )
+    Box(
+        Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(bottom = 16.dp)
+            .graphicsLayer {
+                scaleX = 0.6f + 0.4f * pop
+                scaleY = 0.6f + 0.4f * pop
+                alpha = pop.coerceIn(0f, 1f)
+            }
+            .size(48.dp)
+            .shadow(10.dp, CircleShape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+            .clip(CircleShape)
+            .background(com.phoneuse.ui.theme.BubbleInk)
+            .border(if (live) 2.dp else 1.dp, if (live) Color(0xFF347AFF) else Color(0x26FFFFFF), CircleShape)
+            .clickable(role = Role.Button, onClick = onTap)
+            .semantics { contentDescription = tr("Show controls: voice, type, stop", "조작 보기: 음성, 입력, 중단") },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (i in 0 until 3) {
+                // Each dot lifts and brightens a third of a beat after the one before it.
+                val phase = ((t - i / 3f) % 1f + 1f) % 1f
+                val lift = if (working) kotlin.math.sin(phase * Math.PI).toFloat().coerceAtLeast(0f) else 0f
+                Box(
+                    Modifier
+                        .graphicsLayer { translationY = -lift * 3.dp.toPx() }
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF67B3FF).copy(alpha = 0.45f + 0.55f * lift)),
+                )
             }
         }
     }
