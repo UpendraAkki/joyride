@@ -93,6 +93,8 @@ import kotlinx.coroutines.withContext
 object PointMode {
     private const val CURSOR_DP = 56
     private const val MAX_TURNS = 6
+    /** The narrowest the answer bubble may be and still read well. */
+    private const val MIN_READ_DP = 220
 
     val on = MutableStateFlow(false)
     private val mood = MutableStateFlow(EyeMood.ASK)
@@ -226,6 +228,18 @@ object PointMode {
             room.value = p.x + gap - margin
         }
         b.y = p.y + (18 * dm.density).toInt()
+        // Too little room beside the cursor to read comfortably: go below it (above when it is low), nearly full width.
+        if (room.value < (MIN_READ_DP * dm.density).toInt()) {
+            b.x = margin
+            room.value = dm.widthPixels - 2 * margin
+            if (p.y > dm.heightPixels * 0.62f) {
+                b.gravity = Gravity.BOTTOM or Gravity.START
+                b.y = dm.heightPixels - p.y + gap
+            } else {
+                b.gravity = Gravity.TOP or Gravity.START
+                b.y = p.y + px + gap
+            }
+        }
         runCatching { wm.updateViewLayout(v, b) }
     }
 
@@ -389,7 +403,7 @@ object PointMode {
         val space by room.collectAsState()
         val context = androidx.compose.ui.platform.LocalContext.current
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val maxW = with(density) { space.toDp() }.coerceIn(140.dp, 260.dp)
+        val maxW = with(density) { space.toDp() }.coerceIn(160.dp, 330.dp)
         // The sentence on screen types out letter by letter, then stays for as long as it takes to read.
         val full = list.getOrNull(index).orEmpty()
         var typed by remember(full, index) { mutableStateOf("") }
