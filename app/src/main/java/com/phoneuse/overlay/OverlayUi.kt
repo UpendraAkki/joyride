@@ -379,19 +379,7 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
                     )
                 }
             }
-            if (!speaking) {
-                Spacer(Modifier.width(6.dp))
-                // The cursor character shows the mood of the run: thinking, working or waiting on you.
-                com.phoneuse.ui.theme.MascotMood(
-                    when (state.phase) {
-                        AgentPhase.THINKING -> com.phoneuse.ui.theme.Mood.THINKING
-                        AgentPhase.ACTING -> com.phoneuse.ui.theme.Mood.WORKING
-                        AgentPhase.WAITING_USER -> com.phoneuse.ui.theme.Mood.ASK
-                        AgentPhase.IDLE -> com.phoneuse.ui.theme.Mood.YAY
-                    },
-                    Modifier.size(40.dp),
-                )
-            }
+            // No mascot here: the cursor on screen is the character and already shows the mood.
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
