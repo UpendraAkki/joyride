@@ -168,6 +168,7 @@ fun SettingsScreen(
     onOpenDigest: () -> Unit = {},
     /** Board NudgeSettings (알아서 챙기기). */
     onOpenNudges: () -> Unit = {},
+    onOpenStorage: () -> Unit = {},
     /** "대화 내보내기": writes the JSON to Downloads and returns the file name; throws when it could not. */
     onExport: suspend () -> String = { error("export unavailable") },
     /** How many conversations a retention of this many days would delete right now (asked before shortening). */
@@ -318,6 +319,11 @@ fun SettingsScreen(
                 SubRow(tr("Proactive help", "알아서 챙기기"), tr("Tells you before you ask · briefing, leaving, replies, anniversaries", "물어보기 전에 먼저 알려줘요 · 브리핑, 출발, 답장, 기념일"), onClick = onOpenNudges)
                 ValueRow(tr("Daily summary", "오늘 요약 받기"), summaryLabel(summaryMinute), onClick = { choice = Choice.SUMMARY }, mono = summaryMinute >= 0)
                 ValueRow(tr("Quiet hours", "방해하지 않는 시간"), quietLabel(quiet), onClick = { choice = Choice.QUIET }, mono = quiet.on)
+            }
+
+            Section(tr("Storage", "저장 공간"))
+            Group {
+                SubRow(tr("Storage and shortcuts", "저장 공간과 바로 하기"), tr("See what takes space, clear it, manage learned shortcuts", "무엇이 공간을 쓰는지 보고 비우기, 배운 바로 하기 관리"), onClick = onOpenStorage, first = true)
             }
 
             Section(tr("Display and voice", "화면과 음성"))

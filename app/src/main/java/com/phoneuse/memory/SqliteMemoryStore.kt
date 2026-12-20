@@ -189,6 +189,17 @@ class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppR
 
     // ---- app routes -------------------------------------------------------------------------------
 
+    /** Every saved shortcut, most recently used first (Settings › Storage). */
+    suspend fun allRoutes(): List<AppRoute> = withContext(Dispatchers.IO) { readRoutes(null).sortedByDescending { it.createdAt } }
+
+    suspend fun deleteRoute(id: Long) {
+        write { w -> w.delete("app_routes", "id = ?", arrayOf(id.toString())) }
+    }
+
+    suspend fun deleteAllRoutes() {
+        write { w -> w.delete("app_routes", null, null) }
+    }
+
     override suspend fun addRoute(task: String, actions: String, slots: Int, outline: String): Long = write { w ->
         val t = MemoryStore.clean(task).take(AppRouteStore.MAX_TASK)
         w.delete("app_routes", "lower(task) = lower(?)", arrayOf(t))

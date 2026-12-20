@@ -10,6 +10,8 @@ class PhoneUseApp : Application() {
     override fun onCreate() {
         super.onCreate()
         updateLanguage(resources.configuration)
+        // Old cache past its keep period, and leftovers of removed features (Settings › Storage).
+        com.phoneuse.ui.settings.StoragePrefs.cleanup(this)
         // OSM tile policy: identify the app; keep tiles in the cache dir (no storage permission needed).
         Configuration.getInstance().apply {
             userAgentValue = "PhoneUse/${BuildConfig.VERSION_NAME}"
