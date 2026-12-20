@@ -348,7 +348,9 @@ class AgentLoop(
             return true
         }
         fun needFinishCheck(): Boolean {
-            if (!finishCheck || finishChecked || !deviceUsed || step < FINISH_CHECK_MIN_STEPS) return false
+            // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
+            val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
+            if (!finishCheck || finishChecked || !deviceUsed || step < minSteps) return false
             finishChecked = true
             return true
         }
@@ -983,6 +985,12 @@ class AgentLoop(
         const val PILOT_STREAK = 3
         const val PILOT_NOTE = "[pilot] The fast pilot took this step for you: "
         const val FINISH_CHECK_MIN_STEPS = 3
+        /** Words that put a condition on the request: when, how often, from when. */
+        val CONDITION = Regex(
+            "\\b(at night|tonight|every (day|morning|night|evening|week)|daily|weekly|from now on|always|whenever|" +
+                "schedule|in the morning|in the evening|after \\d|before \\d|until)\\b",
+            RegexOption.IGNORE_CASE,
+        )
         /** Words that mean the request is something to do on the phone, not a question to answer from memory. */
         val PHONE_ACTION = Regex(
             "\\b(open|launch|go to|scroll|swipe|tap|click|like|comment|follow|play|watch|search|find|book|order|" +
@@ -994,7 +1002,7 @@ class AgentLoop(
             "'reels'), work out what they want, and start doing it on the phone now, step by step. Do not answer " +
             "with something unrelated."
         const val FINISH_CHECK = "Not finished yet. Before you finish, go through the user's request part by part: for each " +
-            "part, did you actually do it or see its answer on the phone in this run, with every detail it asked for (ratings, prices, names, times, titles)? If any part is still open, do it now " +
+            "part, did you actually do it or see its answer on the phone in this run, with every detail it asked for (ratings, prices, names, times, titles)? Conditions count as parts: "at night", "every morning" or "from now on" means a schedule or automation is set, not just switched on now. If any part is still open, do it now " +
             "(open the next app, search, read). Only report what you saw on the screen: never fill in names, numbers or " +
             "ratings from memory. Also ask yourself what this person wanted in the end, even if they did not spell it out: " +
             "does your answer hand them that (a clear recommendation or result, backed by what you found)? " +

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">DoThis bot</string>
-    <string name="accessibility_service_description">DoThis bot reads the screen and operates apps for you.</string>
+    <string name="accessibility_service_description">DoThis bot uses Accessibility to do the tasks you ask for: it reads what is on the screen and taps, types and scrolls in apps for you, only while a task you started is running (or a routine you set up). Screen content is sent to the AI you chose to decide each step; it is not sold or used for ads. Payments, sending, deleting and security steps always wait for your tap.</string>
     <!-- Home-screen widgets: picker label, description and preview text. -->
     <string name="widget_ask_label">Ask bar</string>
     <string name="widget_ask_description">Type or say a task; chips suggest what to ask right now</string>

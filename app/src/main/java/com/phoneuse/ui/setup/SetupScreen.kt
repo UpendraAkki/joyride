@@ -173,7 +173,10 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onOtherAi: () -> Un
                     ),
                     fontSize = 14.sp, color = c.text2,
                 )
-                SoftButton(tr("Open Accessibility settings", "접근성 설정 열기")) { openAccessibilitySettings(context) }
+                // Google Play's prominent disclosure: what is read, why, where it goes, and a clear yes before settings open.
+                var disclose by remember { mutableStateOf(false) }
+                SoftButton(tr("Open Accessibility settings", "접근성 설정 열기")) { disclose = true }
+                if (disclose) AccessibilityDisclosure(onAgree = { disclose = false; openAccessibilitySettings(context) }, onDecline = { disclose = false })
             }
         }
 
@@ -250,4 +253,35 @@ private fun SoftButton(label: String, onClick: () -> Unit) {
     ) {
         Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.accentText)
     }
+}
+
+/** The prominent disclosure Google Play asks for before an app's Accessibility service is turned on. */
+@Composable
+fun AccessibilityDisclosure(onAgree: () -> Unit, onDecline: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text(tr("How DoThis bot uses Accessibility", "DoThis bot의 접근성 사용 방법")) },
+        text = {
+            Text(
+                tr(
+                    "To do the tasks you ask for, DoThis bot uses the Accessibility service to:\n\n" +
+                        "• read what is on your screen (text, buttons, and a screenshot when needed)\n" +
+                        "• tap, type, scroll and open apps for you\n\n" +
+                        "It only does this while a task you started, or a routine you set up, is running. " +
+                        "What it reads is sent to the AI you chose (ours or your own key) to decide each step. " +
+                        "It is never sold or used for ads. Payments, sending, deleting and security steps always wait for your tap.\n\n" +
+                        "You can turn it off any time in Settings › Accessibility.",
+                    "요청하신 일을 하기 위해 DoThis bot은 접근성 서비스로:\n\n" +
+                        "• 화면 내용(글자, 버튼, 필요할 때 스크린샷)을 읽고\n" +
+                        "• 대신 탭하고 입력하고 스크롤하고 앱을 열어요\n\n" +
+                        "직접 시작한 작업이나 설정한 루틴이 실행 중일 때만 그래요. 읽은 내용은 각 단계를 정하기 위해 선택한 AI(우리 AI 또는 내 키)로 보내요. " +
+                        "판매하거나 광고에 쓰지 않아요. 결제, 전송, 삭제, 보안 단계는 항상 직접 눌러야 진행돼요.\n\n" +
+                        "설정 › 접근성에서 언제든 끌 수 있어요.",
+                    ),
+                fontSize = 14.sp,
+            )
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onAgree) { Text(tr("Agree and continue", "동의하고 계속")) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDecline) { Text(tr("No thanks", "괜찮아요")) } },
+    )
 }

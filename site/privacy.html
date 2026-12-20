@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy · DoThis bot</title>
+<meta name="description" content="How DoThis bot handles your data: what it reads on screen, where it goes, and what is never collected.">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #101014; color: #E6E6E6; font: 16px/1.65 "Google Sans Flex", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 48px 22px 80px; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 6px; font-weight: 600; }
+  h2 { font-size: 20px; margin: 36px 0 8px; font-weight: 600; }
+  p, li { color: #CFCFD4; }
+  .muted { color: #A1A1A6; font-size: 14px; }
+  a { color: #67B3FF; }
+  ul { padding-left: 22px; }
+  .card { background: #1A1A1E; border: 1px solid rgba(255,255,255,.12); border-radius: 20px; padding: 16px 20px; margin: 20px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Privacy Policy</h1>
+  <p class="muted">DoThis bot · thee.bot · Effective 20 December 2026</p>
+
+  <div class="card">
+    <strong>In short:</strong> DoThis bot reads your screen only to do the tasks you ask for, sends it to the AI you chose to decide each step,
+    and never sells it or uses it for ads. Payments, sending, deleting and security steps always wait for your tap.
+  </div>
+
+  <h2>1. What the app does</h2>
+  <p>DoThis bot is an assistant that operates your Android phone for you. You type or say a task; the app reads what is on the screen and taps, types and scrolls in apps to get it done, step by step, while you watch.</p>
+
+  <h2>2. Accessibility service</h2>
+  <p>The app uses Android's Accessibility service (AccessibilityService API) to:</p>
+  <ul>
+    <li>read the text, buttons and layout on screen, and take a screenshot when the text is not enough;</li>
+    <li>perform taps, typing, scrolling and app switching on your behalf;</li>
+    <li>record your own taps, typing and scrolls only when you start “Show me a task”, so it can repeat them.</li>
+  </ul>
+  <p>It does this only while a task you started, or a routine you set up, is running. It is never used to collect data in the background, for advertising, or to change settings you did not ask for. Before you turn it on, the app shows this disclosure and asks for your consent. You can turn it off at any time in Settings › Accessibility.</p>
+
+  <h2>3. Data sent off the phone</h2>
+  <ul>
+    <li><strong>To the AI model you choose.</strong> To decide each step, the screen content of the task in progress (text, and a screenshot when needed) and your request are sent to the model provider: our hosted AI (Google Gemini through our server at api.thee.bot), or your own provider and key (for example Google Gemini, OpenAI, Anthropic). Their own privacy policies apply to what they receive.</li>
+    <li><strong>To our server (hosted plans only).</strong> A random install ID, a token, and a count of tasks used, to enforce plan limits. Requests pass through to the model and are not stored; we keep only usage counts and timestamps.</li>
+    <li><strong>To Google Play (purchases).</strong> Subscriptions are handled by Google Play Billing. We receive a purchase token to confirm your plan; we never see your card or payment details.</li>
+  </ul>
+  <p>Password fields are never read or recorded. Shared task links (thee.bot/do) contain only the task text you chose to share, and never run by themselves.</p>
+
+  <h2>4. Data kept on the phone</h2>
+  <p>Chats, memories you ask it to keep, learned shortcuts, routines, and settings are stored on your device, with API keys encrypted by the Android Keystore. You can see and clear each of them in Settings › Storage, and uninstalling the app removes them.</p>
+
+  <h2>5. What we never do</h2>
+  <ul>
+    <li>Sell or rent your data, or use it for ads or profiling.</li>
+    <li>Pay, send messages, delete or change security settings without your tap on a confirmation.</li>
+    <li>Type your passwords or payment details.</li>
+  </ul>
+
+  <h2>6. Permissions</h2>
+  <p>Microphone (voice requests, only while you use voice), location (place-based routines and “near me” tasks, only if you allow it), notifications (task status and routine prompts). Each is optional and asked for when first needed.</p>
+
+  <h2>7. Children</h2>
+  <p>The app is not directed to children under 13 and we do not knowingly collect their data.</p>
+
+  <h2>8. Your choices and deletion</h2>
+  <p>Clear data in Settings › Storage, revoke permissions in Android Settings, or uninstall the app. To delete server-side usage records for a hosted plan, contact us with the install ID shown in Settings and we will delete them within 30 days.</p>
+
+  <h2>9. Changes and contact</h2>
+  <p>We will post changes here and update the date above. Questions: <a href="mailto:support@thee.bot">support@thee.bot</a>.</p>
+</main>
+</body>
+</html>
