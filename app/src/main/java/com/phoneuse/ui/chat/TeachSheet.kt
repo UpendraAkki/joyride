@@ -50,6 +50,8 @@ sealed interface TeachChoice {
 fun TeachSheet(steps: List<UserRecorder.Step>, onDismiss: () -> Unit, onChoice: (TeachChoice) -> Unit) {
     val c = pu
     val acted = steps.filter { it.tool != "open_app" }
+    // Every step as it will replay, "Open Clock" included; an app opened and left without doing anything is dropped.
+    val shown = steps.filterIndexed { i, st -> st.tool != "open_app" || steps.getOrNull(i + 1)?.let { it.tool != "open_app" } ?: false }
     var name by remember { mutableStateOf(defaultName(steps)) }
     var times by remember { mutableIntStateOf(3) }
     Dialog(onDismissRequest = onDismiss) {
@@ -69,12 +71,12 @@ fun TeachSheet(steps: List<UserRecorder.Step>, onDismiss: () -> Unit, onChoice: 
                 Pill(tr("OK", "확인"), primary = true, onClick = onDismiss)
                 return@Column
             }
-            Text(tr("Got it! ${acted.size} steps", "알겠어요! ${acted.size}단계"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(tr("Got it! ${acted.size} step${if (acted.size == 1) "" else "s"}", "알겠어요! ${acted.size}단계"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 150.dp).clip(RoundedCornerShape(16.dp)).background(c.sunken).verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                acted.forEachIndexed { i, s -> Text("${i + 1}. ${s.line}", fontSize = 13.sp, color = c.text2, maxLines = 2) }
+                shown.forEachIndexed { i, s -> Text("${i + 1}. ${s.line}", fontSize = 13.sp, color = c.text2, maxLines = 2) }
             }
             // The name: what the person will call it ("repeat my morning check").
             BasicTextField(
@@ -123,7 +125,7 @@ private fun Pill(text: String, modifier: Modifier = Modifier.fillMaxWidth(), pri
 }
 
 private fun defaultName(steps: List<UserRecorder.Step>): String {
-    val app = steps.firstOrNull { it.tool == "open_app" }?.line?.removePrefix("open ")?.substringAfterLast('.')?.replaceFirstChar { it.uppercase() }
-    val last = steps.lastOrNull { it.tool == "tap" }?.line?.removePrefix("tap ")
+    val app = steps.lastOrNull { it.tool == "open_app" }?.line?.removePrefix("Open ")
+    val last = steps.lastOrNull { it.tool == "tap" }?.let { (it.args["target"] as? kotlinx.serialization.json.JsonPrimitive)?.content }
     return listOfNotNull(app, last).joinToString(": ").ifEmpty { tr("My task", "내 작업") }.take(60)
 }

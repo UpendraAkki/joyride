@@ -62,7 +62,7 @@ object RecordingOverlay {
     fun start(context: Context) {
         val service = PhoneUseAccessibilityService.instance ?: return
         if (view != null) return
-        UserRecorder.start()
+        UserRecorder.start(service)
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val o = OverlayLifecycleOwner().also { it.resume() }
         val v = ComposeView(service).apply {
@@ -126,7 +126,7 @@ private fun Pill(onDone: () -> Unit, onCancel: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         val n = steps.count { it.tool != "open_app" }
         Text(
-            if (n == 0) tr("Show me. I'm watching", "보여 주세요. 보고 있어요") else tr("Watching · $n steps", "보는 중 · ${n}단계"),
+            if (n == 0) tr("Show me. I'm watching", "보여 주세요. 보고 있어요") else tr("Watching · $n step${if (n == 1) "" else "s"}", "보는 중 · ${n}단계"),
             color = Color.White, fontSize = 14.sp, fontFamily = PlexSans, fontWeight = FontWeight.Medium,
         )
         Spacer(Modifier.width(12.dp))

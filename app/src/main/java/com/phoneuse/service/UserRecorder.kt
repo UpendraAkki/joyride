@@ -26,13 +26,24 @@ object UserRecorder {
     private var lastPackage: String? = null
     private var lastScrollAt = 0L
     private var secretSeen = false
+    /** The home screen and its feed: what the person does there (swipes, opening folders) is not part of the task. */
+    private var home: Set<String> = emptySet()
+    private var labels: (String) -> String = { it }
 
-    fun start() {
+    fun start(context: android.content.Context) {
+        val pm = context.packageManager
+        home = pm.queryIntentActivities(
+            android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0,
+        ).map { it.activityInfo.packageName }.toSet() + HOME_FEEDS
+        labels = { pkg -> runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg) }
         _steps.value = emptyList()
         lastPackage = null
         secretSeen = false
         _recording.value = true
     }
+
+    /** The app's name as the person sees it ("Clock"), for the step list and the shortcut's name. */
+    fun appLabel(pkg: String): String = labels(pkg)
 
     /** Stops and returns the steps; null when nothing useful was done. */
     fun stop(): List<Step>? {
@@ -48,10 +59,15 @@ object UserRecorder {
         if (!_recording.value) return
         val pkg = e.packageName?.toString() ?: return
         if (pkg == ownPackage || pkg in IGNORED) return
+        // On the home screen: nothing counts, and the next app opened starts fresh.
+        if (pkg in home || pkg.contains("launcher")) {
+            if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastPackage = null
+            return
+        }
         when (e.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> if (pkg != lastPackage && !pkg.contains("launcher")) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> if (pkg != lastPackage) {
                 lastPackage = pkg
-                add("open_app", obj("package" to pkg), "open $pkg")
+                add("open_app", obj("package" to pkg), "Open ${labels(pkg)}")
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
                 val node = e.source
@@ -59,10 +75,10 @@ object UserRecorder {
                 if (node?.isPassword == true) { secretSeen = true; return }
                 if (lastPackage == null) {
                     lastPackage = pkg
-                    add("open_app", obj("package" to pkg), "open $pkg")
+                    add("open_app", obj("package" to pkg), "Open ${labels(pkg)}")
                 }
                 val tool = if (e.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) "long_press" else "tap"
-                add(tool, obj("target" to label), "$tool $label")
+                add(tool, obj("target" to label), (if (tool == "tap") "Tap “$label”" else "Long-press “$label”"))
             }
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
                 val node = e.source
@@ -73,7 +89,7 @@ object UserRecorder {
                 val text = e.text?.joinToString("")?.trim().orEmpty()
                 // Typing arrives letter by letter: keep one step per field with its latest text.
                 val prev = _steps.value.lastOrNull()
-                val step = Step("type_text", obj("target" to field, "text" to text), "type \"$text\" in $field")
+                val step = Step("type_text", obj("target" to field, "text" to text), "Type “$text” in $field")
                 _steps.value = if (prev?.tool == "type_text" && (prev.args["target"] as? JsonPrimitive)?.content == field) {
                     _steps.value.dropLast(1) + step
                 } else {
@@ -96,15 +112,18 @@ object UserRecorder {
                     return
                 }
                 lastScrollAt = now
-                add("scroll", obj("direction" to dir), "scroll $dir")
+                add("scroll", obj("direction" to dir), "Scroll $dir")
             }
         }
     }
 
     /** The steps as a route: a JSON array of batch steps and a one-line outline. */
-    fun route(steps: List<Step>): Pair<JsonArray, String> =
-        JsonArray(steps.map { buildJsonObject { put("tool", JsonPrimitive(it.tool)); put("args", it.args) } }) to
+    fun route(all: List<Step>): Pair<JsonArray, String> {
+        // An app opened and left at once is not part of the task.
+        val steps = all.filterIndexed { i, st -> st.tool != "open_app" || all.getOrNull(i + 1)?.let { it.tool != "open_app" } ?: false }
+        return JsonArray(steps.map { buildJsonObject { put("tool", JsonPrimitive(it.tool)); put("args", it.args) } }) to
             steps.joinToString(" → ") { it.line }.take(300)
+    }
 
     private fun add(tool: String, args: JsonObject, line: String) {
         if (_steps.value.size >= MAX_STEPS) return
@@ -131,4 +150,6 @@ object UserRecorder {
     private const val MAX_STEPS = 40
     private const val SCROLL_MERGE_MS = 1_200L
     private val IGNORED = setOf("com.android.systemui")
+    /** Feeds that sit on the home screen (swipe right), not apps the person opened. */
+    private val HOME_FEEDS = setOf("com.google.android.googlequicksearchbox")
 }
