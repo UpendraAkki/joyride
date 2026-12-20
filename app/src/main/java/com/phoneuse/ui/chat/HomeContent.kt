@@ -194,6 +194,44 @@ fun HomeContent(
                         Text(tr("Try these 3, on us", "이 3가지를 무료로 해 보세요"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
                     }
                     (if (trial) DEMOS else SUGGESTIONS).forEachIndexed { i, qa -> SuggestionRow(qa, SUGGESTION_TILES[i % SUGGESTION_TILES.size]) { onQuickAction(qa) } }
+                    // Point mode: the cursor floats over any app; drag it onto something and ask.
+                    val pointContext = androidx.compose.ui.platform.LocalContext.current
+                    var pointConsent by remember { mutableStateOf(false) }
+                    fun startPoint() {
+                        (pointContext as? android.app.Activity)?.moveTaskToBack(true)
+                        com.phoneuse.service.PointMode.start(pointContext)
+                    }
+                    SuggestionRow(
+                        QuickAction(tr("Point at anything and ask", "아무거나 가리키고 묻기"), "", { PuIcons.Question }),
+                        Brush.verticalGradient(listOf(Color(0xFF37ABFF), Color(0xFF206DF3))),
+                    ) {
+                        when {
+                            com.phoneuse.service.PhoneUseAccessibilityService.instance == null ->
+                                android.widget.Toast.makeText(pointContext, tr("Turn on DoThis bot in Accessibility first", "먼저 접근성에서 DoThis bot을 켜 주세요"), android.widget.Toast.LENGTH_LONG).show()
+                            com.phoneuse.service.PointPicker.allowed(pointContext) -> startPoint()
+                            else -> pointConsent = true
+                        }
+                    }
+                    if (pointConsent) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { pointConsent = false },
+                            title = { Text(tr("Allow point and ask?", "가리켜서 묻기를 허용할까요?")) },
+                            text = {
+                                Text(tr(
+                                    "My cursor floats over your apps. Use your phone as usual, drag me onto anything and ask. When you ask, the screen's text (and a picture when the thing has no words) goes to your AI with your question. Nothing is read until you ask. You can turn this off in Settings.",
+                                    "제 커서가 앱 위에 떠 있어요. 평소처럼 쓰다가 저를 끌어다 놓고 물어보세요. 물어볼 때만 화면 글자(글자가 없으면 사진)가 질문과 함께 AI로 가요. 묻기 전에는 아무것도 읽지 않아요. 설정에서 끌 수 있어요.",
+                                ))
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    pointConsent = false
+                                    com.phoneuse.service.PointPicker.allow(pointContext, true)
+                                    startPoint()
+                                }) { Text(tr("Allow", "허용")) }
+                            },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = { pointConsent = false }) { Text(tr("Not now", "나중에")) } },
+                        )
+                    }
                     // "Show me once": the person does a task, the agent can then repeat it, many times or on a routine.
                     val teachContext = androidx.compose.ui.platform.LocalContext.current
                     SuggestionRow(

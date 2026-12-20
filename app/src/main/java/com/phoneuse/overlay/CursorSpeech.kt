@@ -83,7 +83,7 @@ fun rememberSpeech(said: Said?, keep: Boolean = false): Speech? {
 }
 
 /** The typing tick: one tiny sample on a small sound pool, played quietly with a little pitch wobble. */
-private class TypeTicks(context: Context) {
+internal class TypeTicks(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val pool = SoundPool.Builder()
         .setMaxStreams(2)
