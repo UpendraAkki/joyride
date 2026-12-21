@@ -151,7 +151,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
      * Adds the overlay's windows. Throws when the system refuses them (BadTokenException while the service is
      * between connections); then nothing stays added and a later show() tries again.
      */
-    fun show(conversationId: Long? = null) = onMain {
+    fun show(conversationId: Long? = null): Unit = onMain {
         if (isClosed) return@onMain
         if (shown) {
             if (!lingering && !closing) return@onMain
@@ -332,7 +332,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         applyState()
     }
 
-    fun hide() = onMain {
+    fun hide(): Unit = onMain {
         if (!shown) return@onMain
         shown = false
         island = false
@@ -384,7 +384,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
      * overlay ([show] clears it and starts the run clean) or [hide] runs. A second call replaces the first question.
      * Main thread.
      */
-    fun holdForReply(question: String, onAnswer: (String) -> Unit, onClose: () -> Unit) =
+    fun holdForReply(question: String, onAnswer: (String) -> Unit, onClose: () -> Unit): Unit =
         holdForReply(question, onAnswer, onClose, onDropped = {})
 
     /**
@@ -392,7 +392,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
      * the dock out of the way, while the cursor's card keeps playing the reply. It ends like a reply hold: the next
      * run's [show] starts clean, or [hide]. Main thread.
      */
-    fun lingerAfterRun() = onMain {
+    fun lingerAfterRun(): Unit = onMain {
         if (!shown || isClosed) return@onMain
         lingering = true
         blocking = false
@@ -407,7 +407,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         onAnswer: (String) -> Unit,
         onClose: () -> Unit,
         onDropped: () -> Unit,
-    ) = onMain {
+    ): Unit = onMain {
         val q = plainText(question)
         if (isClosed || q.isEmpty()) {
             guardedCallback("reply hold refused", onDropped)

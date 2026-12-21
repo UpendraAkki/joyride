@@ -819,7 +819,7 @@ class AgentRunner(
         // user stays in the app, or the cursor stays with a question (see EndOfTask).
         val usedDevice = e.deviceUsed && !uiVisible.value
         val end = EndOfTask.resolve(
-            e.source, usedDevice, e.outcome, e.stayInApp, e.followUp, e.endChoice, e.overlay.playingOrInCall(),
+            e.source, usedDevice, e.outcome, e.stayInApp, e.followUp, e.endChoice, LiveDeviceController.playingOrInCall(),
         )
         Log.i(TAG, "run end: $end (decided ${e.endChoice})")
         val shouldReturn = end == TaskEnd.Back || (end as? TaskEnd.Usual)?.returnToChat == true
