@@ -114,9 +114,9 @@ class AccessibilityDeviceController(
     /** The last few reads handed out by [snapshot], newest first: the screens the model was shown. */
     private val shown = ArrayDeque<Read>()
 
-    /** The element the last [setText] was for and the live field that took the text, for [imeEnter] right after. */
+    /** The element the last [setText] was for, the live field that took the text and the text, for [imeEnter] right after. */
     @Volatile
-    private var typedInto: Pair<UiNode, AccessibilityNodeInfo>? = null
+    private var typedInto: Triple<UiNode, AccessibilityNodeInfo, String>? = null
 
     /** Place the handoff using the last screen we already showed, without reading the app during private input. */
     internal fun lastShownControls(windows: HandoffWindows, width: Int, height: Int): HandoffControls {
@@ -463,7 +463,7 @@ class AccessibilityDeviceController(
         overlay?.pointAt(node.bounds.centerX, node.bounds.centerY, if (node.password) CursorLabels.typing("") else CursorLabels.typing(text))
         typedInto = null
         if (live != null && live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-            typedInto = node to live
+            typedInto = Triple(node, live, text)
             return true
         }
         // Fallback: tap the field and type into whatever took input focus, if it is safe to. The tap goes to the
@@ -481,7 +481,7 @@ class AccessibilityDeviceController(
         focused.getBoundsInScreen(fr)
         if (!Bounds(fr.left, fr.top, fr.right, fr.bottom).intersects(node.bounds)) return false
         if (!focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
-        typedInto = node to focused
+        typedInto = Triple(node, focused, text)
         return true
     }
 
@@ -491,11 +491,24 @@ class AccessibilityDeviceController(
      * narrows for its clear button), so finding it again can miss although the text went in.
      */
     override suspend fun imeEnter(node: UiNode): Boolean {
-        val kept = typedInto?.takeIf { it.first === node }?.second
+        val typed = typedInto?.takeIf { it.first === node }
         typedInto = null
-        if (kept != null && kept.refresh() && kept.isEditable) {
-            return kept.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
+        val kept = typed?.second?.takeIf { it.refresh() && it.isEditable }
+        if (kept != null && kept.isFocused) return kept.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
+        // Some fields hand what is typed in them to another one (Chrome's start-page box to its address bar), where
+        // Enter on the first does nothing. The keyboard's Enter goes to the field with input focus: send it there
+        // when that field now holds the typed text, so it can never submit some other field.
+        if (typed != null) {
+            val focused = service().findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val holds = focused?.text?.toString()?.trim()?.startsWith(typed.third.trim(), ignoreCase = true) == true
+            if (focused != null && holds && typed.third.isNotBlank() && focused.isEditable && !focused.isPassword &&
+                focused.packageName == typed.second.packageName &&
+                focused.packageName?.toString() != AccessibilityTreeReader.OWN_PACKAGE
+            ) {
+                return focused.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
+            }
         }
+        if (kept != null) return kept.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
         val live = AccessibilityTreeReader(service()).resolve(node) ?: return false
         return live.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
     }

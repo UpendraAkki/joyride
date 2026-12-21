@@ -137,6 +137,11 @@ internal object FinishReview {
             append("The screen now (app ").append(it.packageName ?: "unknown").append("):\n")
             append(it.text.take(8_000)).append("\n\n")
         }
+        // The main model also reads screenshots: a web page, a map or a picture often has no text in the tree, so a fact
+        // the reply read off one is missing here without having been made up.
+        append("The assistant also looked at screenshots, which this text leaves out: web pages, maps and pictures often ")
+        append("show no text above. A fact missing from the screen text is not a sign it was made up when the actions ")
+        append("opened the page, app or search where it would appear.\n\n")
         append("The assistant's reply to the user:\n").append(answer.take(3_000))
     }
 
@@ -150,7 +155,8 @@ internal object FinishReview {
                     "checked, or a setting, schedule or condition not set",
                 "missing_detail" to "The reply leaves out a detail the user asked for, such as a rating, price, time, date, " +
                     "name, title, count or link",
-                "unsupported" to "The reply states facts that the actions and the screen do not show: guessed, remembered or made up",
+                "unsupported" to "The reply states facts that nothing in this run could have shown: no app, page or search " +
+                    "where they would appear was opened, so they were guessed, remembered or made up",
             ),
         ),
     )
@@ -169,6 +175,7 @@ internal object FinishReview {
         "missing_part" to "A quick review of your reply found a part of the request that was not done yet.",
         "missing_detail" to "A quick review of your reply found that it leaves out a detail the user asked for " +
             "(such as a rating, price, time or name).",
-        "unsupported" to "A quick review of your reply found facts in it that this run's actions and screens do not show.",
+        "unsupported" to "A quick review of your reply found facts in it that no app, page or search opened in this run " +
+            "would show.",
     )
 }
