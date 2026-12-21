@@ -18,7 +18,10 @@ class MapsIntentsTest {
         assertEquals("kakaomap://route?ep=37.5,127.0&by=PUBLICTRANSIT", kakao.uri)
         val web = MapsIntents.routeTarget(37.5, 127.0, "x") { false }
         assertEquals(null, web.packageName)
-        assertEquals("https://www.google.com/maps/dir/?api=1&destination=37.5,127.0", web.uri)
+        // Transit unless the person said to walk or drive, on the web too.
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=37.5,127.0&travelmode=transit", web.uri)
+        val walk = MapsIntents.routeTarget(37.5, 127.0, "x", MapsIntents.Mode.WALK) { false }
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=37.5,127.0&travelmode=walking", walk.uri)
     }
 
     @Test

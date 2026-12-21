@@ -20,9 +20,11 @@ class UnderstandTextTest {
     }
 
     @Test fun providersWithoutALightModelSayTheMainModelIsUsed() {
-        assertTrue(UnderstandText.subtitle(AuthMode.GEMINI).endsWith("기본 모델로 분석해요."))
+        assertTrue(UnderstandText.subtitle(AuthMode.GROK).endsWith("기본 모델로 분석해요."))
         assertTrue(UnderstandText.subtitle(AuthMode.COMPATIBLE).endsWith("기본 모델로 분석해요."))
         assertFalse(UnderstandText.subtitle(AuthMode.CHATGPT).contains("기본 모델"))
+        // Gemini has a light model (Flash-Lite), so it no longer says so.
+        assertFalse(UnderstandText.subtitle(AuthMode.GEMINI).contains("기본 모델"))
     }
 
     @Test fun noticeIsShownOnceWhileNotificationAccessIsOn() {

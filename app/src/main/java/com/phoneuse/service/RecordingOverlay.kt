@@ -88,6 +88,14 @@ object RecordingOverlay {
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
     }
 
+    /**
+     * [service]'s connection went away and the pill's window with it: the recording ends unsaved. Otherwise the pill
+     * would still count as up, and the next [start] would do nothing.
+     */
+    fun detach(service: PhoneUseAccessibilityService) {
+        if (view?.context === service) finish(service, save = false)
+    }
+
     private fun finish(service: PhoneUseAccessibilityService, save: Boolean) {
         val steps = UserRecorder.stop()
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager

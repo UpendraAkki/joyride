@@ -43,6 +43,10 @@ object AgentPrompt {
     const val WEB_SEARCH_HINT =
         "- You have a web search tool. For anything that changes (recent facts, prices, opening hours, news, weather), check with web search instead of guessing. For anything beyond a single quick fact, search more than once with different queries and cross-check the key facts."
 
+    /** Without the web search tool (Gemini has none), the rules that say "web search" mean the phone's browser. */
+    const val NO_WEB_SEARCH_HINT =
+        "- You have no web search tool here. Where these rules say web search, open Chrome or the Google app on the phone, search there and read the results on screen. Never answer something that changes (weather, prices, opening hours, news, scores) from memory."
+
     const val MEMORY_HEADER = "Memories (saved about the user, most relevant to this message first):"
 
     val INSTRUCTIONS: String = """
@@ -204,7 +208,7 @@ object AgentPrompt {
         append(personal(personalization)).append("\n\n")
         append(INSTRUCTIONS)
         // Only when the hosted web search tool is on (settings "웹 검색").
-        if (webSearch) append("\n\nWeb search:\n").append(WEB_SEARCH_HINT)
+        append("\n\nWeb search:\n").append(if (webSearch) WEB_SEARCH_HINT else NO_WEB_SEARCH_HINT)
         if (memoryOn) {
             append("\n\n").append(MEMORY_RULES)
             if (autoRemember) {

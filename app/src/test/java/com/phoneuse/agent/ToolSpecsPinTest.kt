@@ -117,7 +117,10 @@ class ToolSpecsPinTest {
             "note_outcome",
             "mcp__notion__search",
         )
-        const val BARE_HASH = "3ea7c2151ba99916aad21db49559cc3795a5a99e401cecc8f89c4a4e5aae0c25"
-        const val FULL_HASH = "149cec427244b3f10eb95d116808e4e68ba6db5ed16dad0a8ff33876497140eb"
+        // Re-pinned for: scroll's amount and x/y (7b43c87), open_route's mode (b2d8485), RiskJudge's effect asked
+        // for always as a question-ready phrase (55df447), finish's "DoThis bot chat" (73b6470); full list also
+        // make_routine's once and its language rule (dff1c12, 0d2874b).
+        const val BARE_HASH = "49917db25c03c88b4feaf625448a9164dcd5ac87c703d7a5e18ea321acc0f71a"
+        const val FULL_HASH = "534e8c25925bb407bc7c735c7abd169a79964a6642ff90d59ae4306aaea4f8e9"
     }
 }

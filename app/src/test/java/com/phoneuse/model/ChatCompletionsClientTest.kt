@@ -285,6 +285,118 @@ class ChatCompletionsClientTest {
             fail("expected ModelException")
         } catch (e: ModelException) {
             assertEquals(ModelFailure.STREAM_ENDED, e.failure)
+            // Text had arrived: a retry would pay for the whole turn again, so it is tried once at most.
+            assertTrue(e.afterOutput)
+        }
+    }
+
+    @Test fun aStreamThatEndsBeforeAnyOutputIsNotAfterOutput() = runBlocking {
+        server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody("""data: {"choices":[{"delta":{"role":"assistant"}}]}""" + "\n\n"))
+        try {
+            client().next("i", listOf(InputItem.UserText("go")), emptyList()) {}
+            fail("expected ModelException")
+        } catch (e: ModelException) {
+            assertEquals(ModelFailure.STREAM_ENDED, e.failure)
+            assertFalse(e.afterOutput)
+        }
+    }
+
+    @Test fun anErrorInTheStreamAfterOutputIsAfterOutput() = runBlocking {
+        server.enqueue(sse(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"tap","arguments":"{}"}}]}}]}""",
+            """{"error":{"message":"upstream reset"}}""",
+        ))
+        try {
+            client().next("i", listOf(InputItem.UserText("go")), listOf(tool)) {}
+            fail("expected ModelException")
+        } catch (e: ModelException) {
+            assertEquals("upstream reset", e.message)
+            assertTrue(e.afterOutput)
+        }
+    }
+
+    // Gemini's free tier: a per-day quota will not pass in a minute, unlike the per-minute one.
+
+    private fun quota(id: String) = MockResponse().setResponseCode(429).setBody(
+        """[{"error":{"code":429,"message":"You exceeded your current quota. Please retry in 33.6s.","status":"RESOURCE_EXHAUSTED",""" +
+            """"details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests",""" +
+            """"quotaId": "$id"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"33s"}]}}]""",
+    )
+
+    @Test fun aDailyQuotaIsAUsageLimitNotARateLimit() = runBlocking {
+        server.enqueue(quota("GenerateRequestsPerDayPerProjectPerModel-FreeTier"))
+        try {
+            client("gemini-test").next("i", listOf(InputItem.UserText("go")), emptyList()) {}
+            fail("expected ModelException")
+        } catch (e: ModelException) {
+            assertEquals(429, e.status)
+            assertEquals(ModelException.QUOTA, e.code)
+            assertTrue(e.message, e.message!!.startsWith("You exceeded your current quota"))
+        }
+    }
+
+    @Test fun aPerMinuteQuotaStaysARateLimit() = runBlocking {
+        server.enqueue(quota("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"))
+        try {
+            client("gemini-test").next("i", listOf(InputItem.UserText("go")), emptyList()) {}
+            fail("expected ModelException")
+        } catch (e: ModelException) {
+            assertEquals(429, e.status)
+            assertNull(e.code)
+            assertEquals(34_100L, e.retryAfterMs)
+        }
+    }
+
+    // Our hosted server: {"error": "<code>", "message": "..."}.
+
+    private fun hostedClient() =
+        ChatCompletionsClient(endpoint(), "install-token", ModelOptions("gemini-flash-lite-latest", fast = false, effort = "low"), http, hosted = true)
+
+    private fun hostedFailure(status: Int, body: String): ModelException {
+        server.enqueue(MockResponse().setResponseCode(status).setBody(body))
+        return try {
+            runBlocking { hostedClient().next("i", listOf(InputItem.UserText("go")), emptyList()) {} }
+            throw AssertionError("expected ModelException")
+        } catch (e: ModelException) {
+            e
+        }
+    }
+
+    @Test fun theHostedServersCodeAndMessageAreKept() {
+        val e = hostedFailure(429, """{"error":"task_too_long","message":"This task made too many model calls.","max_calls":400}""")
+        assertEquals(ModelException.HOSTED_TASK_TOO_LONG, e.code)
+        assertEquals("This task made too many model calls.", e.message)
+        assertEquals(com.phoneuse.app.HostedPlan.taskId, server.takeRequest().getHeader("X-Task-Id"))
+    }
+
+    @Test fun outOfHostedTasksOpensThePlans() {
+        com.phoneuse.app.HostedPlan.paywall.value = false
+        try {
+            val e = hostedFailure(402, """{"error":"limit","plan":"trial","used":3,"limit":3,"resets_at":null}""")
+            assertEquals(ModelException.HOSTED_LIMIT, e.code)
+            assertTrue(com.phoneuse.app.HostedPlan.paywall.value)
+        } finally {
+            com.phoneuse.app.HostedPlan.paywall.value = false
+        }
+    }
+
+    @Test fun theOwnKeyPlanDoesNotOpenThePlansAgain() {
+        com.phoneuse.app.HostedPlan.paywall.value = false
+        val e = hostedFailure(402, """{"error":"byok","message":"This plan uses your own Gemini key.","plan":"byok","used":0,"limit":0}""")
+        assertEquals(ModelException.HOSTED_BYOK, e.code)
+        assertEquals("This plan uses your own Gemini key.", e.message)
+        assertFalse(com.phoneuse.app.HostedPlan.paywall.value)
+    }
+
+    @Test fun anotherServersErrorTextIsNoCode() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(402).setBody("""{"error":"limit"}"""))
+        try {
+            client().next("i", listOf(InputItem.UserText("go")), emptyList()) {}
+            fail("expected ModelException")
+        } catch (e: ModelException) {
+            assertNull(e.code)
+            assertEquals("limit", e.message)
+            assertNull(server.takeRequest().getHeader("X-Task-Id"))
         }
     }
 

@@ -447,7 +447,10 @@ class AgentRunner(
             // Built from settings only (not from where the message came from): a card run's instructions and
             // tools match a typed run's, and remember is refused there instead. Toggling memory, web search
             // or a connector failing still changes them, and costs that message its cache hit.
-            val instructions = AgentPrompt.build(personalization, policy.inject, policy.offerRemember, settings.webSearch.first())
+            // Only a backend with a search tool is told it has one: the Chat backend (Gemini, our server) has none,
+            // and told otherwise the model says it "checked" prices or news it made up.
+            val webSearch = settings.webSearch.first() && ModelProviders.supportsWebSearch(backend.mode)
+            val instructions = AgentPrompt.build(personalization, policy.inject, policy.offerRemember, webSearch)
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
@@ -467,7 +470,7 @@ class AgentRunner(
                 if (source == Source.ROUTINE) settings.routineModel.first() else settings.model.first(),
                 settings.fastMode.first(),
                 settings.reasoningEffort.first().name.lowercase(),
-                webSearch = settings.webSearch.first(),
+                webSearch = webSearch,
                 promptCacheKey = "phoneuse-conversation-$id",
                 verbosity = personalization.length.verbosity,
             )
@@ -868,6 +871,14 @@ class AgentRunner(
 
     /** [resolveBackend] for what nobody asked for just now (side-button suggestions, briefs, proactive checks): also null during [planPaused]. */
     internal suspend fun automaticBackend(): ModelBackend? = if (planPaused()) null else resolveBackend()
+
+    /**
+     * [automaticBackend] for unattended background jobs (notification analysis, the widget's brief, the briefing's
+     * weather): never our hosted AI. It counts tasks by id and such a job has no run of its own, so every wake would
+     * count as a new trial or Pro task, and a 402 there would open the paywall over whatever the person is doing.
+     * On the person's own key they keep working.
+     */
+    internal suspend fun unattendedBackend(): ModelBackend? = automaticBackend()?.takeUnless { it.hosted }
 
     /** Ends collection when the device is needed but the accessibility service is off. */
     /** The run's user-facing failure texts, in the app language at the start of the run. */

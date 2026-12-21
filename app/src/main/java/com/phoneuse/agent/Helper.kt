@@ -124,8 +124,10 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
             }
             input += InputItem.FunctionOutput(call.callId, out)
             sendBackUnrun()
-            // A declined confirmation is the user's answer: the helper does not try again.
-            if (out.startsWith("CANCELLED") || out.contains(": CANCELLED")) {
+            // A declined confirmation is the user's answer: the helper does not try again. Only the result lines
+            // count, never the screen below them ("Flight status: CANCELLED" is not the user's answer).
+            val head = out.substringBefore("\n\n# Screen")
+            if (head.startsWith("CANCELLED") || head.contains(": CANCELLED by user")) {
                 return Result(false, "the user cancelled a step; stopped", current, scrolls, step)
             }
             if (!out.startsWith("ERROR")) scrolls += scrollsIn(call)

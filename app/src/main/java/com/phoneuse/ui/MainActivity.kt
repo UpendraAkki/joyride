@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.movableContentOf
@@ -496,8 +497,10 @@ private fun AppRoot(
     val personalization by settings.personalization.collectAsState(Personalization())
     // Null until the first read, so "기억했어요" lines do not flash as undone.
     val memories by remember { AppGraph.memories.observe() }.collectAsState(null)
-    val memoryIds = remember(memories) { memories?.mapTo(HashSet()) { it.id } }
-    val memoryTexts = remember(memories) { memories?.mapTo(HashSet()) { it.text } }
+    // Read through State: the chat pane below is remembered once, so a plain value would stay the first (empty)
+    // list and the Undo and Restore lines would never change after a tap.
+    val memoryIds by remember { derivedStateOf { memories?.mapTo(HashSet()) { it.id } } }
+    val memoryTexts by remember { derivedStateOf { memories?.mapTo(HashSet()) { it.text } } }
     // Settings "펼친 화면에서: 대화만" keeps the result pane (and flex mode's card) away.
     val unfoldedLayout by settings.unfoldedLayout.collectAsState(com.phoneuse.app.UnfoldedLayout.SIDE_BY_SIDE)
     val account by produceState(AccountInfo(), accountVersion, resumeTick, authMode) {
@@ -588,7 +591,12 @@ private fun AppRoot(
     }
     // The free tries are used up (or Pro's month): the two plans, over everything.
     val paywall by com.phoneuse.app.HostedPlan.paywall.collectAsState()
-    LaunchedEffect(Unit) { com.phoneuse.app.HostedPlan.refresh(context) }
+    LaunchedEffect(Unit) {
+        com.phoneuse.app.HostedPlan.refresh(context)
+        // Quietly: owned subscriptions go to our server again (a renewal extends the plan only then) and any not yet
+        // acknowledged is acknowledged, so a payment confirmed after the paywall closed is not refunded by Google.
+        com.phoneuse.app.PlayBilling.checkOnStart(context)
+    }
     if (paywall) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { com.phoneuse.app.HostedPlan.paywall.value = false },

@@ -18,6 +18,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import android.view.accessibility.AccessibilityWindowInfo
 import com.phoneuse.agent.QuickSettle
 import com.phoneuse.agent.AppInfo
 import com.phoneuse.agent.DeviceController
@@ -112,6 +113,10 @@ class AccessibilityDeviceController(
 
     /** The last few reads handed out by [snapshot], newest first: the screens the model was shown. */
     private val shown = ArrayDeque<Read>()
+
+    /** The element the last [setText] was for and the live field that took the text, for [imeEnter] right after. */
+    @Volatile
+    private var typedInto: Pair<UiNode, AccessibilityNodeInfo>? = null
 
     /** Place the handoff using the last screen we already showed, without reading the app during private input. */
     internal fun lastShownControls(windows: HandoffWindows, width: Int, height: Int): HandoffControls {
@@ -307,7 +312,10 @@ class AccessibilityDeviceController(
         var cur: AccessibilityNodeInfo? = live
         for (depth in 0..CLICK_PARENT_DEPTH) {
             val n = cur ?: return false
-            if (n.isEnabled && (if (long) n.isLongClickable else n.isClickable)) {
+            if (if (long) n.isLongClickable else n.isClickable) {
+                // A disabled button does nothing when a person taps it: its parent (a product card, a list row) must
+                // not get the click instead.
+                if (!n.isEnabled) return false
                 if (!n.isVisibleToUser) return false
                 overlay?.pointAt(node.bounds.centerX, node.bounds.centerY, CursorLabels.of(if (long) CursorLabels.HOLD else CursorLabels.TAP, node))
                 overlay?.showTouch(node.bounds.centerX, node.bounds.centerY, long = long)
@@ -453,10 +461,15 @@ class AccessibilityDeviceController(
         }
         val live = reader.resolve(node)
         overlay?.pointAt(node.bounds.centerX, node.bounds.centerY, if (node.password) CursorLabels.typing("") else CursorLabels.typing(text))
-        if (live != null && live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return true
-        // Fallback: tap the field and type into whatever took input focus, if it is safe to.
+        typedInto = null
+        if (live != null && live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+            typedInto = node to live
+            return true
+        }
+        // Fallback: tap the field and type into whatever took input focus, if it is safe to. The tap goes to the
+        // part of the field the keyboard leaves uncovered, or it would type a letter.
         val d = displayBounds(s)
-        val b = node.bounds.clippedTo(d.width(), d.height())
+        val b = (node.uncovered ?: node.bounds).clippedTo(d.width(), d.height())
         if (!tap(b.centerX, b.centerY)) return false
         delay(200)
         val focused = s.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
@@ -467,10 +480,22 @@ class AccessibilityDeviceController(
         val fr = Rect()
         focused.getBoundsInScreen(fr)
         if (!Bounds(fr.left, fr.top, fr.right, fr.bottom).intersects(node.bounds)) return false
-        return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        typedInto = node to focused
+        return true
     }
 
+    /**
+     * Enter on the field: the very node [setText] just typed into when it is for [node] and still on screen, else
+     * the field found again. Typing changes what the field reads as (the hint gives way to the text, a search bar
+     * narrows for its clear button), so finding it again can miss although the text went in.
+     */
     override suspend fun imeEnter(node: UiNode): Boolean {
+        val kept = typedInto?.takeIf { it.first === node }?.second
+        typedInto = null
+        if (kept != null && kept.refresh() && kept.isEditable) {
+            return kept.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
+        }
         val live = AccessibilityTreeReader(service()).resolve(node) ?: return false
         return live.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
     }
@@ -499,17 +524,11 @@ class AccessibilityDeviceController(
                 }
                 if (done) return true
             }
-            val b = node.bounds
-            val d = displayBounds(s)
-            val l = maxOf(b.left, 0)
-            val t = maxOf(b.top, 0)
-            val r = minOf(b.right, d.width())
-            val bt = minOf(b.bottom, d.height())
-            if (r <= l || bt <= t) return false
-            return swipeInside(l, t, r, bt, direction)
+            // The part of the list a window above (the keyboard) leaves uncovered.
+            return scrollIn(s, node.uncovered ?: node.bounds, direction)
         }
         val m = displayBounds(s)
-        return swipeInside(0, 0, m.width(), m.height(), direction)
+        return scrollIn(s, Bounds(0, 0, m.width(), m.height()), direction)
     }
 
     override suspend fun scrollBy(box: com.phoneuse.screen.Bounds?, direction: String, reach: Float): Boolean {
@@ -517,12 +536,33 @@ class AccessibilityDeviceController(
         if (direction !in DIRECTIONS) return false
         val d = displayBounds(s)
         val b = box ?: com.phoneuse.screen.Bounds(0, 0, d.width(), d.height())
-        val l = maxOf(b.left, 0)
-        val t = maxOf(b.top, 0)
-        val r = minOf(b.right, d.width())
-        val bt = minOf(b.bottom, d.height())
-        if (r <= l || bt <= t) return false
-        return swipeInside(l, t, r, bt, direction, reach.coerceIn(0.05f, 0.45f))
+        return scrollIn(s, b, direction, reach.coerceIn(0.05f, 0.45f))
+    }
+
+    /**
+     * A scroll stroke inside [box], cut to the display and to the part above the keyboard while one is up: a stroke
+     * that starts on the keys types (or swipe-types) instead of moving the page. False when too little is left.
+     */
+    private suspend fun scrollIn(s: PhoneUseAccessibilityService, box: Bounds, direction: String, reach: Float? = null): Boolean {
+        val d = displayBounds(s)
+        val onScreen = Bounds(maxOf(box.left, 0), maxOf(box.top, 0), minOf(box.right, d.width()), minOf(box.bottom, d.height()))
+        if (onScreen.isEmpty) return false
+        val minHeight = (MIN_SCROLL_DP * s.resources.displayMetrics.density).toInt()
+        val b = EdgeGuard.aboveKeyboard(onScreen, keyboardTop(s), minHeight) ?: return false
+        return swipeInside(b.left, b.top, b.right, b.bottom, direction, reach)
+    }
+
+    /** The top edge of the keyboard window while one is shown, else null. */
+    private fun keyboardTop(s: PhoneUseAccessibilityService): Int? {
+        val windows = try {
+            s.windows
+        } catch (_: RuntimeException) {
+            return null
+        }
+        val ime = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return null
+        val r = Rect()
+        ime.getBoundsInScreen(r)
+        return if (r.isEmpty) null else r.top
     }
 
     /**
@@ -743,6 +783,9 @@ class AccessibilityDeviceController(
         const val EDGE_SIDE_DP = 40
         const val EDGE_TOP_DP = 48
         const val EDGE_BOTTOM_DP = 56
+
+        /** The least of a scroll area that must be left above the keyboard: a shorter stroke lands as a tap. */
+        const val MIN_SCROLL_DP = 48
         val DIRECTIONS = setOf("up", "down", "left", "right")
         val SETTINGS_ACTION = Regex("""^android\.settings\.[A-Z_]+$""")
         val SETTLE = SettlePolicy()

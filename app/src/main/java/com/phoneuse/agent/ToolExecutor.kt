@@ -301,9 +301,10 @@ class ToolExecutor(
     /** The live screen's hash (see [DeviceController.screenHash]). */
     suspend fun liveScreenHash(): Int? = device.screenHash()
 
-    suspend fun observe(): ToolResult {
+    /** [picture]: the model asked to see a screenshot as well (get_screen's screenshot), so one is sent if allowed. */
+    suspend fun observe(picture: Boolean = false): ToolResult {
         markThirdParty()
-        return screenResult("", refresh())
+        return screenResult("", refresh(), asked = picture)
     }
 
     /**
@@ -399,7 +400,7 @@ class ToolExecutor(
             return when (name) {
                 "list_apps" -> listApps(args.str("query"))
                 "screenshot" -> screenshotTool()
-                "get_screen" -> observe()
+                "get_screen" -> observe(picture = args.bool("screenshot") == true)
                 "batch" -> batch(args, current ?: return error("no screen"), context)
                 in BATCH_TOOLS -> {
                     // The settle compares against the live screen the step acted on, when it read one.
@@ -537,7 +538,9 @@ class ToolExecutor(
                 // An element is clicked as itself first (works under the touch blocker); a point, or an element
                 // that cannot be clicked that way, gets a real touch.
                 val long = tool == "long_press"
-                val clicked = t.index?.let { now.elements[it] }?.let { device.click(it, long) } == true
+                // A point is never clicked as its element: the click goes to the nearest clickable parent, so a seek
+                // bar, a map or a game canvas would get the player's or row's click instead of a touch at that spot.
+                val clicked = !atPoint && t.index?.let { now.elements[it] }?.let { device.click(it, long) } == true
                 // Never a second touch on something the user confirmed: that could send or pay twice.
                 if (clicked && !long && gate == Gate.PASSED) clickFallback = t.x to t.y
                 val ok = clicked || if (long) device.longPress(t.x, t.y) else device.tap(t.x, t.y)
@@ -959,18 +962,21 @@ class ToolExecutor(
             else -> true
         }
         // Without the model's own words, the card still names what it acts on: the screen's headings.
-        val effect = judgment?.effect ?: screenTopic(screen, label)?.let { "“$name” · $it" }
+        val effect = judgment?.effect ?: screenTopic(screen, label, index?.let { screen.elements[it]?.windowId })?.let { "“$name” · $it" }
         return if (needsConfirm) Confirmation(cat, cardControl(tool, name, context, typed), effect) else null
     }
 
     /**
      * What the screen is about, for a card: its first two plain texts near the top (a title and the item, such as
-     * "App info · Offline Games"), never a control, a field or the touched label. Null when there is none.
+     * "App info · Offline Games"), never a control, a field or the touched label. With [windowId] (the touched
+     * control's window) only that window counts: a dialog's own text, never another window's or the status bar's.
+     * Null when there is none.
      */
-    private fun screenTopic(screen: CompressedScreen, touched: String?): String? {
+    private fun screenTopic(screen: CompressedScreen, touched: String?, windowId: Int?): String? {
         val limit = screen.displayHeight * 0.4
         val texts = screen.elements.entries.sortedBy { it.key }.mapNotNull { (i, n) ->
             if (n.clickable || n.editable || n.bounds.top > limit) return@mapNotNull null
+            if (windowId != null && n.windowId != windowId) return@mapNotNull null
             screen.fullLabels[i]?.trim()?.takeIf { it.length in 2..40 && it != touched && it.any(Char::isLetter) }
         }.distinct().take(2)
         return texts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
@@ -1027,6 +1033,8 @@ class ToolExecutor(
             return batch(JsonObject(mapOf("actions" to actions)), screen, CallContext(screen, onFact)).copy(deviceTool = true)
         } finally {
             replaying = false
+            // A replay skips execute(), which marks screen text as text the user did not write: mark it here.
+            markThirdParty()
         }
     }
 
@@ -1068,7 +1076,8 @@ class ToolExecutor(
             }
             var stepArgs = obj["args"] as? JsonObject ?: JsonObject(emptyMap())
             // The helper only sees the text tree. It cannot use the visual transform tools indirectly via batch.
-            if (tool !in BATCH_TOOLS || (helperCall && tool in TWO_FINGER_TOOLS)) {
+            // Nor can it leave the app through batch (open_app, open_uri), which its own tool list leaves out.
+            if (tool !in BATCH_TOOLS || (helperCall && (tool in TWO_FINGER_TOOLS || tool !in Helper.TOOLS))) {
                 stop = ActionFact.Failed
                 lines += "$n. $tool: ERROR: not allowed in batch"
                 break
@@ -1170,11 +1179,16 @@ class ToolExecutor(
         val session = seenInterruptions ?: device.interruptions()
         while (true) {
             if (device.interruptions() != session) throw ScreenInterruptedException()
-            val index = findLabel(label, screen, exact)
+            // While there is time, only the label itself counts: a dialog's "OK" still drawing must not be beaten by
+            // "Cookies" or "Bookmarks" underneath it. A label that only contains the target is taken on the last look.
+            val final = waited >= TARGET_WAIT_MS
+            fun find(on: CompressedScreen) = findLabel(label, on, exact)
+                ?.takeIf { exact || final || labelKey(on.fullLabels[it].orEmpty()) == labelKey(label) }
+            val index = find(screen)
             if (index != null) {
                 // Poll the tree locally. Check capture on the match, then use the index from that same tree.
                 val visible = requireVisible(screen, freshCapture = true)
-                val confirmedIndex = if (visible === screen) index else findLabel(label, visible, exact)
+                val confirmedIndex = if (visible === screen) index else find(visible)
                 if (confirmedIndex != null) return visible to confirmedIndex
                 screen = visible
             }
@@ -1291,10 +1305,11 @@ class ToolExecutor(
         return screenResult(head, screen, unchanged)
     }
 
-    private suspend fun screenResult(head: String, screen: CompressedScreen, unchanged: Boolean = false): ToolResult {
+    private suspend fun screenResult(head: String, screen: CompressedScreen, unchanged: Boolean = false, asked: Boolean = false): ToolResult {
         val prefix = if (head.isEmpty()) "# Screen\n" else "$head\n\n# Screen\n"
         return try {
-            val picture = screenshots && (!autoShots || unchanged || needsPicture(screen))
+            // Smart screenshots still send one when the model asked to look: it can name what the text misses.
+            val picture = screenshots && (asked || !autoShots || unchanged || needsPicture(screen))
             val (visible, image) = checkedScreen(screen, if (picture) Capture.MARKED else Capture.PROBE)
             ToolResult(prefix + visible.text, visible, image, null, fact = ActionFact.Read)
         } catch (e: WithheldScreen) {
@@ -1556,6 +1571,13 @@ class ToolExecutor(
         private val SENSITIVE_FIELD = Regex(
             """카드\s*번호|주민\s*(등록)?\s*번호|보안\s*코드|외국인\s*등록\s*번호|(?<![a-z])(cvc|cvv|card[\s_-]*(number|no)|security[\s_-]*code|ssn)(?![a-z])""",
         )
+        /**
+         * A field whose name (hint, description or view id) asks for a password, a PIN, a card or ID number or a
+         * security code. Screen recording uses it too: what is typed there is never kept.
+         */
+        internal fun isSecretFieldName(name: String): Boolean =
+            name.lowercase().let { PASSWORD_FIELD.containsMatchIn(it) || SENSITIVE_FIELD.containsMatchIn(it) }
+
         private val SEARCH_MARKERS = listOf("검색", "찾기", "search", "query", "url_bar", "location_bar", "omnibox")
         private const val MAX_WAIT_MS = 5000
         private const val DEFAULT_SWIPE_MS = 300

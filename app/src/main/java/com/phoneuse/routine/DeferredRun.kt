@@ -8,7 +8,8 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
- * A run waiting for the runner to become free (kept in routines.json so a process death does not lose it).
+ * A run waiting for the runner to become free, or behind a "잠금 해제 후 실행" notification ([queuedAt]: when the
+ * notice went up); kept in routines.json so a process death does not lose it.
  * [event] is what triggered it: the run keeps that event's limits (a notification-started run stays tainted).
  */
 data class DeferredRun(val routineId: Long, val event: RoutineEvent, val queuedAt: Long) {

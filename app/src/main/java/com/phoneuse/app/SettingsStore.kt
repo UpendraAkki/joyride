@@ -107,7 +107,8 @@ class SettingsStore internal constructor(
     /** The API key of [mode] (Claude, Grok, Gemini or OpenAI); empty when none is saved. */
     fun providerKey(mode: AuthMode): Flow<String> {
         val name = ModelProviders.secretName(mode) ?: return flowOf("")
-        return if (name == KEY_API) apiKey else store.data.map { prefs -> prefs[secretKey(name)]?.let { secrets.open(it) } ?: "" }
+        // openSecret: the Keystore work stays off the main thread, wherever the flow is collected.
+        return if (name == KEY_API) apiKey else store.data.map { prefs -> prefs[secretKey(name)]?.let { openSecret(it) } ?: "" }
     }
 
     /** [AuthMode.COMPATIBLE]'s server, a base URL ending with a slash; empty until one is saved. */
@@ -132,7 +133,7 @@ class SettingsStore internal constructor(
 
     internal suspend fun compatibleCredentials(): Pair<String, String> {
         val prefs = store.data.first()
-        val key = prefs[secretKey(ModelProviders.KEY_COMPATIBLE)]?.let { secrets.open(it) }
+        val key = prefs[secretKey(ModelProviders.KEY_COMPATIBLE)]?.let { openSecret(it) }
         return prefs[COMPATIBLE_BASE_URL].orEmpty() to key.orEmpty()
     }
 

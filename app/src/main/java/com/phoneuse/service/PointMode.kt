@@ -7,6 +7,7 @@ import android.util.Base64
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -22,8 +23,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -118,17 +122,27 @@ object PointMode {
         shown.value = start
     }
 
-    /** Saves a turn into the chat list (a "Pointing" conversation), so it can be read again in DoThis. */
+    /**
+     * Saves a turn into the chat list (a "Pointing" conversation), so it can be read again in DoThis. Saves run one
+     * after another ([saving]): the question and its answer are saved together, and the answer must see the chat the
+     * question just created, not create a second one while that is still being written.
+     */
     private fun save(role: com.phoneuse.chat.MessageRole, text: String) {
         scope?.launch {
-            runCatching {
-                val id = chatId ?: AppGraph.chats.createConversation(
-                    tr("Pointing: ", "가리키기: ") + text.substringAfter(") ").take(40),
-                ).also { chatId = it }
-                AppGraph.chats.addMessage(id, role, text, thirdParty = true)
+            saving.lock()
+            try {
+                runCatching {
+                    val id = chatId ?: AppGraph.chats.createConversation(
+                        tr("Pointing: ", "가리키기: ") + text.substringAfter(") ").take(40),
+                    ).also { chatId = it }
+                    AppGraph.chats.addMessage(id, role, text, thirdParty = true)
+                }
+            } finally {
+                saving.unlock()
             }
         }
     }
+    private val saving = kotlinx.coroutines.sync.Mutex()
     private val busy = MutableStateFlow(false)
 
     private var scope: CoroutineScope? = null
@@ -138,6 +152,7 @@ object PointMode {
     private var bubble: ComposeView? = null
     private var cursorParams: WindowManager.LayoutParams? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
+    private var barParams: WindowManager.LayoutParams? = null
     /** Room for the answer bubble beside the cursor, in pixels. */
     private val room = MutableStateFlow(600)
     private var owner: OverlayLifecycleOwner? = null
@@ -150,6 +165,9 @@ object PointMode {
         history.clear()
         sentences.value = emptyList()
         chatId = null
+        // On our hosted AI the session is one task of its own, not more calls on the last run's id. While a run is
+        // going its id stays: a new one now would count the rest of that run as another task.
+        if (!AppGraph.runner.running.value) com.phoneuse.app.HostedPlan.newTask()
         say(listOf(tr("Drag me onto anything, then ask.", "저를 아무 데나 끌어다 놓고 물어보세요.")))
         mood.value = EyeMood.ASK
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -188,8 +206,9 @@ object PointMode {
         val bp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            // Focusable for the keyboard, but touches outside the pill still reach the app underneath.
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            // Not focusable until its text field is (see setBarFocusable): Back, and the keyboard for fields in the
+            // app, belong to the app. Touches outside the pill still reach the app underneath.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM
@@ -198,16 +217,58 @@ object PointMode {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             title = "PhoneUse point bar"
         }
+        barParams = bp
         val b = view { AskBar(onAsk = ::ask, onClose = ::stop) }
+        // Each window is kept as soon as it is up, so a later one failing still takes the earlier ones down (stop).
         runCatching {
             wm.addView(bub, bubbleP)
+            bubble = bub
             wm.addView(c, cp)
+            cursor = c
             wm.addView(b, bp)
+            bar = b
         }.onFailure { stop(); return }
-        cursor = c
-        bar = b
-        bubble = bub
         placeBubble(wm)
+        // Any run (a routine, the assist sheet, a typed task, "Do it" here) taps and swipes by position: point mode's
+        // windows would take those touches while the gesture still reports success, so they step aside meanwhile.
+        scope?.launch { AppGraph.runner.running.collect { running -> if (running) hideForRun() else showViews() } }
+    }
+
+    /** Point mode's windows leave the screen (and the bar its key focus) while the agent acts. */
+    private fun hideForRun() {
+        bar?.clearFocus()
+        setBarFocusable(false)
+        listOfNotNull(cursor, bubble, bar).forEach { it.visibility = android.view.View.GONE }
+    }
+
+    /** Point mode's windows come back, unless a run is acting on the screen. */
+    private fun showViews() {
+        if (AppGraph.runner.running.value) return
+        listOfNotNull(cursor, bubble, bar).forEach { it.visibility = android.view.View.VISIBLE }
+    }
+
+    /**
+     * The bar takes key focus only while its text field is focused: otherwise Back (the person's and the agent's) and
+     * the keyboard for fields in the app underneath would go to it. The same as the dock (OverlayManager).
+     */
+    private fun setBarFocusable(focusable: Boolean) {
+        val v = bar ?: return
+        val p = barParams ?: return
+        val flags = if (focusable) {
+            p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (flags == p.flags) return
+        p.flags = flags
+        // The "windows changed" event this causes is ours, not the app's.
+        PhoneUseAccessibilityService.instance?.idleWaiter?.ownWindowsChanged()
+        runCatching { (v.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, p) }
+    }
+
+    /** [service]'s connection went away and point mode's windows with it: point mode ends, so it can start again. */
+    fun detach(service: PhoneUseAccessibilityService) {
+        if (on.value && listOfNotNull(cursor, bubble, bar).all { it.context === service }) stop()
     }
 
     fun stop() {
@@ -320,7 +381,7 @@ object PointMode {
             val shot = try {
                 service.controller.markedScreenshot(listOfNotNull(bounds?.let { ScreenMark(1, it) }))
             } finally {
-                withContext(Dispatchers.Main) { views.forEach { it.visibility = android.view.View.VISIBLE } }
+                withContext(Dispatchers.Main) { showViews() }
             }
             listOfNotNull(shot?.let { InputItem.UserImage(Base64.encodeToString(it, Base64.NO_WRAP)) })
         } else emptyList()
@@ -347,7 +408,9 @@ object PointMode {
 
     /** The smallest element with words under (x, y): its words, and its bounds for the picture's mark. */
     private fun pointedAt(service: PhoneUseAccessibilityService, x: Int, y: Int): Pair<String?, Bounds?> {
-        val root = service.rootInActiveWindow ?: return null to null
+        val root = windowUnder(service, x, y)
+            ?: service.rootInActiveWindow?.takeIf { it.packageName?.toString() != service.packageName }
+            ?: return null to null
         var best: AccessibilityNodeInfo? = null
         var bestArea = Long.MAX_VALUE
         var any: Rect? = null
@@ -370,6 +433,27 @@ object PointMode {
             "“$words” (${n.className?.toString()?.substringAfterLast('.')?.lowercase().orEmpty()})"
         }
         return label to bounds
+    }
+
+    /**
+     * The root of the topmost window under (x, y) that is not ours: the app (or a dialog or panel over it) the
+     * cursor points into. Not the active window: that may be our ask bar, or an app beside the one pointed at.
+     */
+    private fun windowUnder(service: PhoneUseAccessibilityService, x: Int, y: Int): AccessibilityNodeInfo? {
+        val windows = try {
+            service.windows
+        } catch (_: RuntimeException) {
+            return null
+        }
+        val r = Rect()
+        return windows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
+            .sortedByDescending { it.layer }
+            .firstNotNullOfOrNull { w ->
+                w.getBoundsInScreen(r)
+                if (!r.contains(x, y)) return@firstNotNullOfOrNull null
+                w.root?.takeIf { it.packageName?.toString() != service.packageName }
+            }
     }
 
     /** Sentences, each at most ~140 characters (a long one is cut at a comma or a space). */
@@ -461,7 +545,8 @@ object PointMode {
                     }.getOrNull()?.takeIf { it.isNotEmpty() }
                 }
             }
-            views.forEach { it.visibility = android.view.View.VISIBLE }
+            // Not while another run (one that started meanwhile, or the one that kept this from starting) acts.
+            showViews()
             mood.value = if (reply != null) EyeMood.HAPPY else EyeMood.ASK
             val lines = when {
                 !started -> listOf(tr("I couldn't start that just now.", "지금은 시작하지 못했어요."))
@@ -654,6 +739,7 @@ object PointMode {
         }
     }
 
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     @Composable
     private fun AskBar(onAsk: (String) -> Unit, onClose: () -> Unit) {
         var text by remember { mutableStateOf("") }
@@ -663,6 +749,21 @@ object PointMode {
         val list by sentences.collectAsState()
         val answered = history.isNotEmpty() && !thinking
         val shape = RoundedCornerShape(28.dp)
+        var wantKeyboard by remember { mutableStateOf(false) }
+        LaunchedEffect(wantKeyboard) {
+            if (wantKeyboard) {
+                delay(120) // the window must become focusable before the keyboard can attach
+                keyboard?.show()
+                wantKeyboard = false
+            }
+        }
+        // Back or closing the keyboard leaves the field focused: dropping focus gives key focus back to the app.
+        val imeVisible = WindowInsets.isImeVisible
+        var imeWasVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(imeVisible) {
+            if (imeWasVisible && !imeVisible) focus.clearFocus()
+            imeWasVisible = imeVisible
+        }
         fun send() {
             if (text.isBlank() || thinking) return
             onAsk(text)
@@ -713,7 +814,10 @@ object PointMode {
                     }
                     BasicTextField(
                         text, { text = it.take(300) },
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().onFocusChanged { f ->
+                            setBarFocusable(f.isFocused)
+                            if (f.isFocused) wantKeyboard = true
+                        },
                         textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = PlexSans),
                         cursorBrush = SolidColor(Color(0xFF67B3FF)),
                         singleLine = true,

@@ -14,11 +14,22 @@ internal object NodeMatch {
 
     /**
      * The node at the element's child path: the same class, and either the same bounds or (it moved: a keyboard
-     * resize, an animated sheet) the same id and text.
+     * resize, an animated sheet) the same id and text. A text field ([editable]) is still itself with other text and
+     * bounds: typing changes its text (an empty one reports its hint), and a search bar narrows when its clear button
+     * appears, so "type and submit" must find it again to press Enter. Its id must still agree.
      */
-    fun atPath(expected: UiNode, cls: String?, viewId: String?, text: String?, desc: String?, b: Bounds): Boolean {
+    fun atPath(
+        expected: UiNode,
+        cls: String?,
+        viewId: String?,
+        text: String?,
+        desc: String?,
+        b: Bounds,
+        editable: Boolean = false,
+    ): Boolean {
         if (expected.className != null && cls != expected.className) return false
         if (b == expected.bounds) return true
+        if (expected.editable && editable && viewId == expected.viewId) return true
         val keys = listOf(expected.viewId to viewId, expected.text to text, expected.contentDescription to desc)
         if (keys.all { it.first == null }) return false
         return keys.all { (want, got) -> want == null || want == got }

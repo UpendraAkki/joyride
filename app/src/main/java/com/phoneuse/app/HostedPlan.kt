@@ -66,21 +66,37 @@ object HostedPlan {
      * Returns null when it worked, or what went wrong, for the person.
      */
     suspend fun startTrial(context: Context, settings: SettingsStore): String? = withContext(Dispatchers.IO) {
-        val token = token(context) ?: runCatching {
-            val res = http.newCall(Request.Builder().url(BASE + "register").post("{}".toRequestBody(JSON_TYPE)).build()).execute()
-            res.use {
-                if (!it.isSuccessful) return@withContext com.phoneuse.i18n.tr("Our server didn't answer (${it.code}). Try again in a minute.", "서버가 응답하지 않아요 (${it.code}). 잠시 뒤 다시 해 주세요.")
-                val o = json.parseToJsonElement(it.body!!.string()).jsonObject
-                read(o)
-                o["token"]!!.jsonPrimitive.content
-            }
-        }.getOrElse { return@withContext com.phoneuse.i18n.tr("Can't reach our server. Check the internet and try again.", "서버에 연결할 수 없어요. 인터넷을 확인하고 다시 해 주세요.") }
-        prefs(context).edit().putString("token", token).apply()
+        val token = try {
+            register(context)
+        } catch (e: Refused) {
+            return@withContext com.phoneuse.i18n.tr("Our server didn't answer (${e.status}). Try again in a minute.", "서버가 응답하지 않아요 (${e.status}). 잠시 뒤 다시 해 주세요.")
+        } catch (e: Exception) {
+            return@withContext com.phoneuse.i18n.tr("Can't reach our server. Check the internet and try again.", "서버에 연결할 수 없어요. 인터넷을 확인하고 다시 해 주세요.")
+        }
         settings.saveCompatibleServer(OPENAI_BASE, token)
         settings.setAuthMode(AuthMode.COMPATIBLE)
         settings.setModel(MODEL)
         null
     }
+
+    /**
+     * This install's token, from the server the first time (then kept). Only the token: the provider and model stay
+     * as they are, so someone on their own Gemini key can buy a plan without being moved to our AI. Blocking; throws
+     * [Refused] or an IO/parse error.
+     */
+    private fun register(context: Context): String {
+        token(context)?.let { return it }
+        val token = http.newCall(Request.Builder().url(BASE + "register").post("{}".toRequestBody(JSON_TYPE)).build()).execute().use {
+            if (!it.isSuccessful) throw Refused(it.code)
+            val o = json.parseToJsonElement(it.body!!.string()).jsonObject
+            read(o)
+            o["token"]!!.jsonPrimitive.content
+        }
+        prefs(context).edit().putString("token", token).apply()
+        return token
+    }
+
+    private class Refused(val status: Int) : Exception("register refused: $status")
 
     /** Refreshes [usage] from the server; quietly does nothing offline. */
     suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
@@ -92,9 +108,13 @@ object HostedPlan {
         }
     }
 
-    /** Sends a Play purchase to the server, which checks it with Google. True when the plan is now active. */
+    /**
+     * Sends a Play purchase to the server, which checks it with Google. True when the plan is now active. An install
+     * that never started the trial (set up with its own Gemini key) registers first: without a token the purchase
+     * would never be confirmed nor acknowledged, and Google refunds it after 3 days.
+     */
     suspend fun confirmPurchase(context: Context, purchaseToken: String, productId: String): Boolean = withContext(Dispatchers.IO) {
-        val token = token(context) ?: return@withContext false
+        val token = runCatching { register(context) }.getOrNull() ?: return@withContext false
         val body = kotlinx.serialization.json.buildJsonObject {
             put("purchaseToken", kotlinx.serialization.json.JsonPrimitive(purchaseToken))
             put("productId", kotlinx.serialization.json.JsonPrimitive(productId))

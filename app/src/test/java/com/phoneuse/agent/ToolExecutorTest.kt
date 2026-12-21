@@ -1184,7 +1184,8 @@ class ToolExecutorTest {
         val r = ex.execute(call("tap", """{"index":3}"""), screenOf(dialog))
         assertEquals("CANCELLED by user", r.output)
         assertEquals(RiskCategory.DELETE, gate.confirms[0].first)
-        assertEquals("tap: 확인 — \"사진을 삭제할까요?\"", gate.confirms[0].second)
+        // Without the model's own words the card leads with the dialog's own text (never the other window's).
+        assertEquals("“확인” · 사진을 삭제할까요?\ntap: 확인 — \"사진을 삭제할까요?\"", gate.confirms[0].second)
         assertTrue(dev.calls.none { it.startsWith("tap") })
 
         val plain = ScreenSnapshot("com.app", 1080, 2400, listOf(text("설정이 저장됩니다", 100), button(" OK ", 200)))

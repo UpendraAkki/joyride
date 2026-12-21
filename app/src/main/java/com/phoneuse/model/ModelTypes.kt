@@ -80,6 +80,17 @@ class ModelException(
     companion object {
         /** The ChatGPT plan's usage limit ([code]); the chat offers "Manage usage" on a reply that failed with it. */
         const val PLAN_USAGE_LIMIT = "subscription_sharing_usage_limit_exceeded"
+
+        /** A quota that will not come back in minutes (Gemini's free tier per day): a usage limit, never retried. */
+        const val QUOTA = "insufficient_quota"
+
+        // Our hosted server's error codes ([com.phoneuse.app.HostedPlan]); none of them passes by trying again.
+        /** The trial's or the month's tasks are used up (402): the paywall opens. */
+        const val HOSTED_LIMIT = "limit"
+        /** The person is on the Own key plan (402): calls go to Google with their own Gemini key, not to us. */
+        const val HOSTED_BYOK = "byok"
+        /** One task made too many model calls (429). */
+        const val HOSTED_TASK_TOO_LONG = "task_too_long"
     }
 }
 

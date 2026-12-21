@@ -59,7 +59,9 @@ internal object RouteReplay {
     ): ToolResult {
         fun error(text: String) = ToolResult("ERROR: $text", null, null, null, fact = ActionFact.Failed)
         val args = runCatching { Json.parseToJsonElement(call.argumentsJson).jsonObject }.getOrNull() ?: return error("invalid arguments")
-        val id = (args["id"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: return error("id required")
+        // A whole number written as 3.0 counts too, as in ToolArgs.int.
+        val id = (args["id"] as? JsonPrimitive)?.contentOrNull?.trim()
+            ?.let { t -> t.toLongOrNull() ?: t.toDoubleOrNull()?.takeIf { it % 1.0 == 0.0 }?.toLong() } ?: return error("id required")
         val route = routes.route(id) ?: return error("no saved route $id")
         // A null stays in its place, so the texts after it still fill the right slots.
         val texts = (args["texts"] as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }.orEmpty()

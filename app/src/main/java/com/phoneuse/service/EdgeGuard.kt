@@ -1,6 +1,7 @@
 package com.phoneuse.service
 
 import com.phoneuse.agent.TwoFingerGesture
+import com.phoneuse.screen.Bounds
 import kotlin.math.abs
 
 /**
@@ -70,6 +71,17 @@ internal object EdgeGuard {
         val cy = y.coerceIn(top, maxOf(top, height - 1 - bottom))
         val (from, to) = if (zoomIn) near to far else far to near
         return Stroke(cx - from, cy, cx - to, cy) to Stroke(cx + from, cy, cx + to, cy)
+    }
+
+    /**
+     * The part of a scroll area [box] above the keyboard, whose top edge is at [keyboardTop] (null: no keyboard): a
+     * stroke that starts on the keys types or swipe-types instead of moving the page. Null when less than
+     * [minHeight] of it is above the keyboard.
+     */
+    fun aboveKeyboard(box: Bounds, keyboardTop: Int?, minHeight: Int): Bounds? {
+        if (keyboardTop == null || box.bottom <= keyboardTop) return box
+        val above = Bounds(box.left, box.top, box.right, keyboardTop)
+        return above.takeIf { it.bottom - it.top >= minHeight }
     }
 
     /** Each finger's distance from the center at the close and far ends of a pinch, as a share of the width. */

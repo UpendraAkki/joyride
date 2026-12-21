@@ -34,7 +34,7 @@ class UnderstandWorker(context: Context, params: WorkerParameters) : CoroutineWo
         if (!PhoneUseNotificationListener.enabled(app)) return@withContext Result.success()
         val result = try {
             // A provider without a light model answers with the chosen (larger) model: give it longer.
-            val mainModel = AppGraph.runner.automaticBackend()?.let { it.lightModel == null } ?: false
+            val mainModel = AppGraph.runner.unattendedBackend()?.let { it.lightModel == null } ?: false
             lock.withLock { UnderstandRun(AppDeps(app), if (mainModel) MAIN_MODEL_TIMEOUT_MS else UnderstandRun.TIMEOUT_MS).once() }
         } catch (e: Exception) {
             Log.w(TAG, "notification analysis failed: ${e.javaClass.simpleName}")
@@ -52,7 +52,8 @@ class UnderstandWorker(context: Context, params: WorkerParameters) : CoroutineWo
         override suspend fun enabled(): Boolean = AppGraph.settings.understandNotifications.first()
 
         override suspend fun client(): Pair<com.phoneuse.model.ModelClient, String>? {
-            val backend = AppGraph.runner.automaticBackend() ?: return null
+            // Unattended: never on our hosted AI, where each wake would count as a task (see unattendedBackend).
+            val backend = AppGraph.runner.unattendedBackend() ?: return null
             val model = backend.lightModel ?: AppGraph.settings.model.first()
             return backend.client(ModelOptions(model, fast = false, effort = "low"), AppGraph.http) to model
         }

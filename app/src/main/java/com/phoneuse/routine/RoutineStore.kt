@@ -44,6 +44,7 @@ class RoutineStore(private val file: File, private val clock: () -> Long = Syste
         val fires: List<EventFire> = emptyList(),
         val calendarAt: Long? = null,
         val deferred: List<DeferredRun> = emptyList(),
+        val locked: List<DeferredRun> = emptyList(),
         val fenceKey: String? = null,
         val fencesAt: Long? = null,
         val placesPaused: Boolean = false,
@@ -78,7 +79,12 @@ class RoutineStore(private val file: File, private val clock: () -> Long = Syste
 
     fun delete(id: Long) {
         edit { d ->
-            d.copy(routines = d.routines.filter { it.id != id }, inside = d.inside - id, fires = d.fires.filter { it.routineId != id }) to Unit
+            d.copy(
+                routines = d.routines.filter { it.id != id },
+                inside = d.inside - id,
+                fires = d.fires.filter { it.routineId != id },
+                locked = d.locked.filter { it.routineId != id },
+            ) to Unit
         }
     }
 
@@ -132,6 +138,19 @@ class RoutineStore(private val file: File, private val clock: () -> Long = Syste
     fun <T> editDeferred(change: (List<DeferredRun>) -> Pair<List<DeferredRun>, T>): T = edit { d ->
         val (next, result) = change(d.deferred)
         d.copy(deferred = next) to result
+    }
+
+    /**
+     * Runs waiting behind a "잠금 해제 후 실행" notification, one per routine, with what triggered them: kept here so
+     * a tap after a process death still runs as that trigger (a one-time routine switches off, the cooldown starts).
+     */
+    val locked: List<DeferredRun>
+        get() = synchronized(lock) { data.locked }
+
+    /** Changes the [locked] list atomically; returns what [change] returns. */
+    fun <T> editLocked(change: (List<DeferredRun>) -> Pair<List<DeferredRun>, T>): T = edit { d ->
+        val (next, result) = change(d.locked)
+        d.copy(locked = next) to result
     }
 
     /** What the registered geofences are (see RoutineGeofences.key); null = must register again. */
@@ -225,6 +244,7 @@ class RoutineStore(private val file: File, private val clock: () -> Long = Syste
             fires = fires,
             calendarAt = o.long("calendar_at"),
             deferred = (o["deferred"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(DeferredRun::read) },
+            locked = (o["locked"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(DeferredRun::read) },
             fenceKey = o.str("fence_key"),
             fencesAt = o.long("fences_at"),
             placesPaused = (o["places_paused"] as? JsonPrimitive)?.contentOrNull == "true",
@@ -277,6 +297,7 @@ class RoutineStore(private val file: File, private val clock: () -> Long = Syste
             )
             d.calendarAt?.let { put("calendar_at", it) }
             put("deferred", JsonArray(d.deferred.map { it.json() }))
+            put("locked", JsonArray(d.locked.map { it.json() }))
             d.fenceKey?.let { put("fence_key", it) }
             d.fencesAt?.let { put("fences_at", it) }
             put("places_paused", d.placesPaused)

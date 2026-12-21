@@ -1,5 +1,6 @@
 package com.phoneuse.service
 
+import com.phoneuse.screen.Bounds
 import com.phoneuse.service.EdgeGuard.Stroke
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -50,6 +51,22 @@ class EdgeGuardTest {
     @Test fun aPinchNearAnEdgeMovesInwardAndKeepsItsReach() {
         // Center 100 + 324 = 424 keeps the left finger at the strip; the bottom start leaves the home strip.
         assertEquals(Stroke(370, 2249, 100, 2249) to Stroke(478, 2249, 748, 2249), pinch(150, 2390, zoomIn = true))
+    }
+
+    @Test fun aScrollWithTheKeyboardUpStaysAboveIt() {
+        val screen = Bounds(0, 0, 1080, 2400)
+        // No keyboard, or a list that ends above it: unchanged.
+        assertEquals(screen, EdgeGuard.aboveKeyboard(screen, null, 144))
+        assertEquals(Bounds(0, 300, 1080, 1200), EdgeGuard.aboveKeyboard(Bounds(0, 300, 1080, 1200), 1500, 144))
+        // The whole screen with the keyboard from 1500 down: the stroke stays in 0..1500, off the keys.
+        assertEquals(Bounds(0, 0, 1080, 1500), EdgeGuard.aboveKeyboard(screen, 1500, 144))
+        assertEquals(Bounds(0, 900, 1080, 1500), EdgeGuard.aboveKeyboard(Bounds(0, 900, 1080, 2300), 1500, 144))
+    }
+
+    @Test fun aScrollAreaUnderTheKeyboardHasNoStroke() {
+        assertNull(EdgeGuard.aboveKeyboard(Bounds(0, 1600, 1080, 2300), 1500, 144))
+        // A sliver above the keys: a stroke that short would land as a tap.
+        assertNull(EdgeGuard.aboveKeyboard(Bounds(0, 1450, 1080, 2300), 1500, 144))
     }
 
     private val portrait = EdgeGuard.Edges(1080, 2400, 100, 120, 150)

@@ -14,6 +14,7 @@ import android.os.Build
 import android.util.Log
 import com.phoneuse.R
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.ModelProviders
 import com.phoneuse.cards.LatLng
 import com.phoneuse.i18n.tr
 import com.phoneuse.memory.Memory
@@ -327,6 +328,10 @@ class ProactiveSystem private constructor(private val app: Context) {
     private suspend fun weather(now: ZonedDateTime): String? {
         val settings = AppGraph.settings
         if (!settings.webSearch.first()) return null
+        // A background job: never on our hosted AI (see unattendedBackend). And only a backend with a web search
+        // tool can look the weather up; any other (Gemini) would answer with a forecast it made up.
+        val backend = AppGraph.runner.unattendedBackend() ?: return null
+        if (!ModelProviders.supportsWebSearch(backend.mode)) return null
         val location = AndroidLocationSource(app)
         if (!location.hasPermission() || !location.isEnabled()) return null
         val here = withTimeoutOrNull(LOCATION_TIMEOUT_MS) { location.current() } ?: return null
@@ -334,7 +339,6 @@ class ProactiveSystem private constructor(private val app: Context) {
         // Korean on purpose: the area only feeds the weather model call, and BriefingText.area cuts Korean 구/군/시/도 suffixes.
         val area = BriefingText.area(AndroidPhone.geocoder(AppGraph.http).reverse(BriefingText.coarse(here.lat), BriefingText.coarse(here.lng), lang = "ko"))
             ?: return null
-        val backend = AppGraph.runner.automaticBackend() ?: return null
         val options = ModelOptions(settings.routineModel.first(), settings.fastMode.first(), "low", webSearch = true)
         val model = backend.client(options, AppGraph.http)
         // No function tools: the answer can only be text, and it is only shown.

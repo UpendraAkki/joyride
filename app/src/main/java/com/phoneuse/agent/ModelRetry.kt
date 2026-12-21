@@ -13,8 +13,9 @@ import kotlin.random.Random
  *   output (a long turn that broke midway would run, and bill, all over again).
  * - A 429 or 5xx is retried [RATE_RETRIES] times with exponential backoff and jitter, waiting at least what the server
  *   asked for (Retry-After or a rate-limit reset header), never more than [MAX_WAIT_MS] at a time.
- * - A usage cap (the subscription is exhausted for hours), any other 4xx, a context overflow and a response the
- *   model ended early are never retried: the same request cannot succeed now.
+ * - A usage cap (the subscription is exhausted for hours, or Gemini's free quota for the day), our server's task
+ *   limits, any other 4xx, a context overflow and a response the model ended early are never retried: the same
+ *   request cannot succeed now.
  */
 internal object ModelRetry {
     const val NETWORK_RETRIES = 2
@@ -37,7 +38,8 @@ internal object ModelRetry {
 
     /** Whether attempt number [attempt] (0 = the first retry) may go after [e]. */
     fun shouldRetry(e: ModelException, attempt: Int): Boolean {
-        if (!e.retryable || usageLimit(e) || contextOverflow(e)) return false
+        // Our server's task limits are 402 and 429 too, but the same request cannot pass a minute later.
+        if (!e.retryable || usageLimit(e) || contextOverflow(e) || e.code in HOSTED_FINAL) return false
         val status = e.status
         return when {
             status == null -> attempt < (if (e.afterOutput) 1 else NETWORK_RETRIES)
@@ -72,6 +74,20 @@ internal object ModelRetry {
     fun message(e: ModelException): String = when {
         // Already said in full by the plan route (planFailure), and it must not promise a reset or a quick retry.
         e.code == ModelException.PLAN_USAGE_LIMIT -> e.message.orEmpty()
+        // Before the 429 below: on our server a task too long is a 429 too, and waiting does not help.
+        e.code == ModelException.HOSTED_TASK_TOO_LONG -> tr(
+            "This task got too long, so it stopped. Start it again in a new message.",
+            "작업이 너무 길어져서 멈췄어요. 새 메시지로 다시 시작해 주세요.",
+        )
+        // They bought the Own key plan: it runs on their own Gemini key, which is not pasted yet.
+        e.code == ModelException.HOSTED_BYOK -> tr(
+            "Your Own key plan runs on your own Gemini key. Paste it in Settings > AI model.",
+            "내 키 요금제는 내 Gemini 키로 실행돼요. 설정 > AI 모델에서 키를 붙여 넣어 주세요.",
+        )
+        e.code == ModelException.HOSTED_LIMIT -> tr(
+            "You've used all the tasks your plan includes for now. See Plans in Settings to keep going.",
+            "지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.",
+        )
         usageLimit(e) -> tr(
             "You've reached your model usage limit. Try again after it resets, or switch the model or sign-in in Settings.",
             "모델 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 시도하거나 설정에서 모델이나 로그인 방식을 바꿔 주세요.",
@@ -88,5 +104,6 @@ internal object ModelRetry {
         else -> tr("Model call failed: ${e.message}", "모델 호출 실패: ${e.message}")
     }
 
-    private val USAGE_CODES = setOf("usage_limit_reached", "usage_not_included", "insufficient_quota")
+    private val USAGE_CODES = setOf("usage_limit_reached", "usage_not_included", ModelException.QUOTA)
+    private val HOSTED_FINAL = setOf(ModelException.HOSTED_LIMIT, ModelException.HOSTED_BYOK, ModelException.HOSTED_TASK_TOO_LONG)
 }

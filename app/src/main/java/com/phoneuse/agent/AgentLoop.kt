@@ -256,10 +256,17 @@ class AgentLoop(
         val journal = ScreenJournal()
         // This run's steps as a route to replay next time (see RouteRecorder).
         val recorder = RouteRecorder()
-        fun annotate(output: String, step: Int, action: String, screen: CompressedScreen?, from: CompressedScreen? = null): String {
-            val seen = screen?.let { journal.revisit(step, action, it, from) } ?: return output
-            if ("\nLoop: " in seen) recorder.loopSeen()
-            return ScreenJournal.withNote(output, seen)
+        /** [circling]: the step just repeated the same steps a second time (see CYCLE_NOTE). */
+        fun annotate(
+            output: String, step: Int, action: String, screen: CompressedScreen?, from: CompressedScreen? = null,
+            circling: Boolean = false,
+        ): String {
+            val seen = screen?.let { journal.revisit(step, action, it, from) }
+            val loop = seen != null && "\nLoop: " in seen
+            if (loop) recorder.loopSeen()
+            val noted = if (seen == null) output else ScreenJournal.withNote(output, seen)
+            // The journal's own loop note already says it, more precisely, for the same step on the same screen.
+            return if (circling && !loop) ScreenJournal.withNote(noted, CYCLE_NOTE) else noted
         }
         // The latest screen the model has seen; null until it has seen one.
         var current: CompressedScreen? = null
@@ -343,50 +350,95 @@ class AgentLoop(
         var pilotStreak = 0
         var pilotCalls = 0
         var pilotDown = false
+        // Failed pilot requests in a row; a passing fault only skips a step, a run of them ends the pilot.
+        var pilotFaults = 0
+        // The pilot only acts right after a screen action: after a question, an answer, a data lookup, a finish check
+        // or a new instruction, the main model holds information the pilot cannot see, so it moves first.
+        var pilotMayAct = false
+        // The request as the pilot reads it: the message and every instruction the user added since.
+        val asked = StringBuilder(message)
+        /** One decision request; null when the pilot is down or the request failed (see pilotFaults). */
+        suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply? {
+            val p = pilot ?: return null
+            if (pilotDown) return null
+            return try {
+                p.decide(input, questions).also {
+                    pilotFaults = 0
+                    emit(AgentEvent.Usage(step, it.inputTokens, 0, it.millis, 0))
+                    TRACE.info("pilot step=$step answers=${it.answers} in=${it.inputTokens} ms=${it.millis}")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A refusal (no access to the model, a bad request) will not pass on a retry: the main model does
+                // everything from here. A rate limit, a dropped connection or a server error only skips this request,
+                // unless they keep coming (the daily limit is used up, or the network is gone).
+                val status = (e as? ModelException)?.status
+                pilotFaults++
+                if ((status != null && status in 400..499 && status != 408 && status != 429) || pilotFaults >= PILOT_MAX_FAULTS) {
+                    pilotDown = true
+                }
+                TRACE.info("pilot skipped (down=$pilotDown): ${e.message?.take(300)}")
+                null
+            }
+        }
         var finishChecked = false
         // Asked to do something on the phone but finishing before touching it: a light model sometimes answers a
         // loosely worded (often spoken) request with an unrelated reply. Send it back to the phone once.
         var idleFinishChecked = false
+        // A tool other than finish and the plan ran: an alarm, the volume, a message, a lookup. The request was acted
+        // on even when the screen was never touched, so the idle check must not say nothing was done (the model
+        // would set a second alarm or send a second message).
+        var toolActed = false
         fun needIdleFinishCheck(): Boolean {
-            if (idleFinishChecked || deviceUsed || !PHONE_ACTION.containsMatchIn(message)) return false
+            if (idleFinishChecked || deviceUsed || toolActed || !PHONE_ACTION.containsMatchIn(message)) return false
             idleFinishChecked = true
             return true
         }
-        fun needFinishCheck(): Boolean {
+        /**
+         * The finish check to send back for [answer], or null to accept the finish. It is sent at most once a run and
+         * only where it always was; with the pilot, the decision model reads the finish first (see [FinishReview]):
+         * sure it is complete, no check (one main-model call saved); sure something is missing, the check names it.
+         */
+        suspend fun finishCheckFor(answer: String): String? {
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
-            if (!finishCheck || finishChecked || !deviceUsed || step < minSteps) return false
+            if (!finishCheck || finishChecked || !deviceUsed || step < minSteps) return null
+            val verdict = decide(FinishReview.input(asked.toString(), trail, answer, current), FinishReview.questions)
+                ?.let(FinishReview::verdict)
+            if (verdict == FinishVerdict.Complete) return null
             finishChecked = true
-            return true
+            return (verdict as? FinishVerdict.Incomplete)?.let { "$FINISH_CHECK\n${it.note}" } ?: FINISH_CHECK
         }
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
         var overflowRetried = false
+        /** Keeps [call] (run on [screen], in [pkg]'s app) as a step of that app's tip, unless it failed or says nothing. */
+        fun recordTip(call: InputItem.FunctionCall, screen: CompressedScreen?, description: String, output: String, pkg: String?) {
+            if (appTips == null || call.name !in TIP_ACTIONS || output.startsWith("ERROR") || output.startsWith("CANCELLED")) return
+            val tipDescription = if (Lang.korean) description else describe(call, screen, korean = true)
+            val stepText = tipStep(call, screen, tipDescription)
+            if (pkg != null && pkg !in NO_TIP_PACKAGES && stepText != null) actions.getOrPut(pkg) { ArrayList() } += stepText
+        }
         while (true) {
-            addSteering(input)
+            val instructed = addSteering(input)
+            if (instructed.isNotEmpty()) {
+                instructed.forEach { asked.append("\n\nLater instruction from the user: ").append(it) }
+                pilotMayAct = false
+            }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             val pilotScreen = current
-            if (pilot != null && !pilotDown && pilotScreen != null && deviceUsed && step >= 1 &&
+            if (pilot != null && !pilotDown && pilotMayAct && pilotScreen != null && deviceUsed && step >= 1 &&
                 pilotStreak < PILOT_STREAK && !pilotScreen.captureBlocked && !steering.pending()
             ) {
-                val move = try {
-                    val reply = pilot.decide(PilotMoves.input(message, trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen))
-                    emit(AgentEvent.Usage(step, reply.inputTokens, 0, reply.millis, 0))
-                    TRACE.info("pilot step=$step answers=${reply.answers} in=${reply.inputTokens} ms=${reply.millis}")
-                    PilotMoves.move(reply, ++pilotCalls)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // No pilot for this key or project, or the network is gone: the main model does everything.
-                    // A rate limit only skips this step; anything else ends the pilot for this run.
-                    if ((e as? ModelException)?.status != 429) pilotDown = true
-                    TRACE.info("pilot skipped (down=$pilotDown): ${e.message?.take(300)}")
-                    null
-                }
+                val move = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen))
+                    ?.let { PilotMoves.move(it, ++pilotCalls) }
                 val call = move?.call
                 val pilotAction = call?.let { describe(it, pilotScreen) }
+                // The pilot is held to the same loop checks as the main model: never a third round of the same steps.
                 if (call != null && pilotAction != null &&
-                    (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotAction, pilotScreen) == null)
+                    (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotAction, pilotScreen) == null) &&
+                    (repeatsAsked || call.name !in TIP_ACTIONS || cycleRounds(cycleTrail + cycleKey(pilotAction, pilotScreen)) < 3)
                 ) {
                     step++
                     pilotStreak++
@@ -397,13 +449,14 @@ class AgentLoop(
                         .also { recorder.step(call, pilotScreen, it.output) }
                     progress.complete(actionId, call.name, result, observations)
                     trail += pilotAction
+                    if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(pilotAction, pilotScreen)
+                    recordTip(call, pilotScreen, pilotAction, result.output, pilotScreen.packageName)
                     // A step that failed or was refused goes to the main model, which sees why.
                     if (result.output.startsWith("ERROR") || result.output.startsWith("CANCELLED")) pilotStreak = PILOT_STREAK
                     val from = pilotScreen.takeIf { call.name in LOOP_GUARDED }
-                    addOutput(
-                        InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotate(result.output, step, pilotAction, result.screen, from)),
-                        result.screen,
-                    )
+                    val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
+                    val annotated = annotate(result.output, step, pilotAction, result.screen, from, circling)
+                    addOutput(InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotated), result.screen)
                     result.screenshot?.let { addImage(input, it) }
                     result.screen?.let { current = it }
                     addTips(input, result.screen, tipped)
@@ -412,6 +465,8 @@ class AgentLoop(
                 }
             }
             pilotStreak = 0
+            // Set again below from what this turn runs.
+            pilotMayAct = false
             step++
             emit(AgentEvent.Thinking)
             trimToBudget()
@@ -481,10 +536,11 @@ class AgentLoop(
                 reportTimings()
                 // An empty reply is a fault (a response we failed to read), never a silent success.
                 val text = turn.text ?: throw Fail(tr("Error: the model's reply was empty. Please try again", "오류: 모델 답이 비어 있어요. 다시 시도해 주세요"))
-                if (needIdleFinishCheck() || needFinishCheck()) {
+                val check = if (needIdleFinishCheck()) IDLE_FINISH_CHECK else finishCheckFor(text)
+                if (check != null) {
                     input += turn.reasoning
                     input += InputItem.AssistantText(text)
-                    input += InputItem.UserText(if (idleFinishChecked && !deviceUsed) IDLE_FINISH_CHECK else FINISH_CHECK)
+                    input += InputItem.UserText(check)
                     continue
                 }
                 // The user wrote while this answer was being written: it goes on with the new instruction.
@@ -505,11 +561,15 @@ class AgentLoop(
                 lastThought = turn.text
             }
             var ended = false
+            // Whether this turn ran a screen action, and whether anything in it keeps the pilot out of the next step.
+            var screenActed = false
+            var pilotBlocked = false
             for (call in turn.calls) {
                 // Parallel calls exist so a plan update or data lookups can ride along with the action; any other
                 // screen action after the first is sent back unrun, since it was chosen on a screen that is gone.
                 // After a finish that the user's new instruction overrode, the rest of the turn is not run either.
                 if (ended || runs.none { it === call }) {
+                    pilotBlocked = true
                     input += call
                     addOutput(InputItem.FunctionOutput(call.callId, if (ended) AFTER_FINISH else ONE_ACTION), null)
                     continue
@@ -522,26 +582,29 @@ class AgentLoop(
                 if (call.name in WORK_TOOLS) worked = true
                 // finish is reported once, by the Finished event below; a card shows itself.
                 val description = describe(call, current)
-                val tipDescription = if (Lang.korean) description else describe(call, current, korean = true)
                 // The same step on the same screen that already went round twice is not run a third time.
                 // A link's row shows its label and host, which different links share and one link can vary. The
                 // loop check and the journal name the link itself.
                 val journalAction = if (call.name == "open_uri") describe(call, current, chatLabel = false) else description
-                // Going round in circles (the same few steps again and again, even on changing screens): the third
-                // round is not run; the model has to ask the user or finish with an honest account.
-                if (!repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail + cycleKey(journalAction, current)) >= 3) {
-                    recorder.loopSeen()
-                    input += call
-                    addOutput(InputItem.FunctionOutput(call.callId, CYCLE_REFUSAL), null)
-                    continue
-                }
+                // The same step on the very same screen, which led to the same screen each time, is refused with
+                // its own, more precise account first.
                 if (call.name in LOOP_GUARDED) {
                     journal.loopRefusal(journalAction, current)?.let { refusal ->
                         recorder.loopSeen()
+                        pilotBlocked = true
                         input += call
                         addOutput(InputItem.FunctionOutput(call.callId, refusal), null)
                         continue
                     }
+                }
+                // Going round in circles (the same few steps again and again, even on changing screens): the third
+                // round is not run; the model has to ask the user or finish with an honest account.
+                if (!repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail + cycleKey(journalAction, current)) >= 3) {
+                    recorder.loopSeen()
+                    pilotBlocked = true
+                    input += call
+                    addOutput(InputItem.FunctionOutput(call.callId, CYCLE_REFUSAL), null)
+                    continue
                 }
                 // A refused call did nothing, so it gets no row.
                 val actionId = if (call.name !in QUIET_TOOLS) progress.start(description, call) else null
@@ -552,6 +615,7 @@ class AgentLoop(
                 if (call.name !in QUIET_TOOLS) trail += journalAction
                 if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(journalAction, current)
                 if (call.name == "delegate" && helper != null) {
+                    pilotBlocked = true
                     input += call
                     if (!helper.available) {
                         addOutput(InputItem.FunctionOutput(call.callId, HELPER_DOWN), null)
@@ -571,6 +635,7 @@ class AgentLoop(
                         .also { recorder.step(call, screenBefore, it.output) }
                 }
                 progress.complete(actionId, call.name, result, observations)
+                if (call.name !in IDLE_TOOLS) toolActed = true
                 result.plan?.let { emit(AgentEvent.PlanUpdated(it)) }
                 // Debug builds only: arguments and outputs carry typed text, messages and screen contents.
                 if (BuildConfig.DEBUG) {
@@ -578,31 +643,31 @@ class AgentLoop(
                 }
                 // The user wrote while the run was finishing: it goes on with the new instruction instead.
                 val idleRecheck = result.finishedSummary != null && needIdleFinishCheck()
-                val recheck = !idleRecheck && result.finishedSummary != null && needFinishCheck()
-                val overridden = result.finishedSummary != null && (idleRecheck || recheck || !steering.closeIfEmpty())
+                val recheck = if (!idleRecheck && result.finishedSummary != null) finishCheckFor(result.finishedSummary) else null
+                val overridden = result.finishedSummary != null && (idleRecheck || recheck != null || !steering.closeIfEmpty())
                 val output = when {
                     idleRecheck -> IDLE_FINISH_CHECK
-                    recheck -> FINISH_CHECK
+                    recheck != null -> recheck
                     overridden -> NOT_FINISHED
                     else -> result.output
-                }.let { out ->
-                    if (!repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2) ScreenJournal.withNote(out, CYCLE_NOTE) else out
                 }
+                val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
-                addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, journalAction, result.screen, from)), result.screen)
+                addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, journalAction, result.screen, from, circling)), result.screen)
                 result.screenshot?.let { addImage(input, it) }
                 result.screen?.let { current = it }
                 result.card?.let { emit(AgentEvent.Card(it)) }
                 result.remembered?.let { emit(AgentEvent.Remembered(it)) }
                 result.forgotten?.let { emit(AgentEvent.Forgot(it)) }
-                if (appTips != null && call.name in TIP_ACTIONS &&
-                    !result.output.startsWith("ERROR") && !result.output.startsWith("CANCELLED")
-                ) {
-                    // Opening an app counts for the app it opened; other actions for the app they acted in.
-                    val pkg = if (call.name == "open_app" || call.name == "open_uri") current?.packageName else before
-                    val stepText = tipStep(call, screenBefore, tipDescription)
-                    if (pkg != null && pkg !in NO_TIP_PACKAGES && stepText != null) actions.getOrPut(pkg) { ArrayList() } += stepText
+                // Opening an app counts for the app it opened; other actions for the app they acted in.
+                recordTip(call, screenBefore, description, result.output,
+                    if (call.name == "open_app" || call.name == "open_uri") current?.packageName else before)
+                // The pilot may take the next step only after screen actions that ran (see pilotMayAct).
+                if (call.name !in PILOT_AFTER || result.finishedSummary != null || NOT_DONE.any { result.output.startsWith(it) }) {
+                    pilotBlocked = true
+                } else if (call.name in PILOT_SCREEN_ACTIONS) {
+                    screenActed = true
                 }
                 addTips(input, result.screen, tipped)
                 if (appTips != null && result.finishedSummary != null && result.finishedOk && !overridden) {
@@ -625,17 +690,23 @@ class AgentLoop(
                     return
                 }
             }
+            pilotMayAct = screenActed && !pilotBlocked
             watch = executor.takeWatch()
             reportTimings()
         }
     }
 
-    /** Adds the user's instructions sent while the run works, as user messages; they count as the user's words. */
-    private fun addSteering(input: MutableList<InputItem>) {
-        for (text in steering.drain()) {
+    /**
+     * Adds the user's instructions sent while the run works, as user messages; they count as the user's words.
+     * Returns the instructions added.
+     */
+    private fun addSteering(input: MutableList<InputItem>): List<String> {
+        val texts = steering.drain()
+        for (text in texts) {
             executor.userSaid(text)
             input += InputItem.UserText(STEERING_PREFIX + text)
         }
+        return texts
     }
 
     /** Characters of text and reasoning in [input] (images not counted), for the trim budget. */
@@ -1031,6 +1102,16 @@ class AgentLoop(
         /** The pilot hands back to the main model after this many steps in a row, so its work is looked over. */
         const val PILOT_STREAK = 3
         const val PILOT_NOTE = "[pilot] The fast pilot took this step for you: "
+        /** Failed pilot requests in a row (rate limits, network, server errors) after which it rests for the run. */
+        const val PILOT_MAX_FAULTS = 3
+        /** Steps that move the screen on; after one of them, with nothing else new, the pilot may take the next. */
+        val PILOT_SCREEN_ACTIONS = TIP_ACTIONS + "wait"
+        /** Calls a turn may make alongside such a step that still leave the pilot nothing it cannot see. */
+        val PILOT_AFTER = PILOT_SCREEN_ACTIONS + setOf("get_screen", "screenshot", PlanModule.NAME, StepNoteModule.NAME)
+        /** Calls that do nothing on the phone or for the user: a run with only these has not acted on the request. */
+        val IDLE_TOOLS = setOf("finish", PlanModule.NAME, StepNoteModule.NAME)
+        /** Outputs of a step that did not do what was asked: the main model reads why and moves next. */
+        val NOT_DONE = listOf("ERROR", "CANCELLED", "NOT RUN", "STOPPED")
         const val FINISH_CHECK_MIN_STEPS = 3
         /** Words that put a condition on the request: when, how often, from when. */
         val CONDITION = Regex(

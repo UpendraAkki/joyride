@@ -52,6 +52,30 @@ object RoutinePlan {
         }
     }.sortedBy { it.at }
 
+    /**
+     * The fires after a calendar read: [fresh] (only ahead of [now], see [eventFires]) plus the [old] ones already due
+     * that no tick has handled yet. A read that takes the lock just before the tick (a cold start's resync, a calendar
+     * change) must not drop a run that is due; the tick removes every fire it handles, so none runs twice.
+     */
+    fun refreshedFires(old: List<EventFire>, fresh: List<EventFire>, now: Long): List<EventFire> =
+        (old.filter { it.at <= now } + fresh).sortedBy { it.at }
+
+    /**
+     * One-time time routines among [due] that came too late (phone off or asleep): they are switched off and the
+     * user told, instead of staying on and running at the same time the next day.
+     */
+    fun missedOnce(routines: List<Routine>, due: List<Due>): List<Long> {
+        val late = due.filter { it.late }.mapTo(HashSet()) { it.routineId }
+        return routines.filter { it.once && it.id in late }.map { it.id }
+    }
+
+    /**
+     * [r] once a run actually went out. A run the user started by hand is a try, not a trigger: it starts no
+     * cooldown. A one-time "later" task switches itself off once its trigger has fired.
+     */
+    fun afterRun(r: Routine, triggered: Boolean, now: Long): Routine =
+        if (triggered) r.copy(lastRunAt = now, cooldownFrom = now, enabled = r.enabled && !r.once) else r.copy(lastRunAt = now)
+
     /** Whether any routine needs the calendar read. */
     fun needsCalendar(routines: List<Routine>): Boolean = routines.any { it.enabled && it.trigger is Trigger.BeforeEvent }
 
@@ -73,7 +97,14 @@ object RoutinePlan {
     /** When to look again while place routines are paused; null when they are not. */
     fun placesRetryAt(paused: Boolean, now: Long): Long? = if (paused) now + PLACES_RETRY_MS else null
 
-    /** The earliest of the next time runs, reminders, event fires and the calendar read; null when nothing is pending. */
+    /** How long due reminders that could not be shown (notifications off) wait before the next try. */
+    const val REMINDER_RETRY_MS = 15 * 60_000L
+
+    /**
+     * The earliest of the next time runs, reminders, event fires and the calendar read; null when nothing is pending.
+     * [reminderRetryAt]: set when the last tick could not show a due reminder; due reminders then wake at it, not at
+     * their own past time (which would ring the alarm again at once, over and over, for a day).
+     */
     fun nextWake(
         routines: List<Routine>,
         reminders: List<Reminder>,
@@ -81,10 +112,12 @@ object RoutinePlan {
         calendarRefreshAt: Long?,
         now: ZonedDateTime,
         placesRetryAt: Long? = null,
+        reminderRetryAt: Long? = null,
     ): Instant? {
+        val nowMs = now.toInstant().toEpochMilli()
         val times = buildList {
             routines.forEach { r -> NextRun.compute(r, now)?.let { add(it.toInstant().toEpochMilli()) } }
-            reminders.forEach { add(it.at) }
+            reminders.forEach { add(if (it.at <= nowMs && reminderRetryAt != null) reminderRetryAt else it.at) }
             fires.forEach { add(it.at) }
             calendarRefreshAt?.let { add(it) }
             placesRetryAt?.let { add(it) }
@@ -118,4 +151,20 @@ object RoutinePlan {
 
     /** [queue] with [run] at the end, replacing an earlier run of the same routine. */
     fun enqueue(queue: List<DeferredRun>, run: DeferredRun): List<DeferredRun> = queue.filter { it.routineId != run.routineId } + run
+
+    /**
+     * The runs waiting behind a "잠금 해제 후 실행" notification after [run] needed one ([DeferredRun.queuedAt]: when).
+     * True when the notice must be posted: none waits for that routine, or the waiting one is at least [repeatMs] old
+     * (the user may have swiped it away, which must not silence the routine for good). Otherwise nothing changes:
+     * later events while it is up neither replace it nor alert again.
+     */
+    fun noticeLocked(waiting: List<DeferredRun>, run: DeferredRun, repeatMs: Long): Pair<List<DeferredRun>, Boolean> {
+        val old = waiting.firstOrNull { it.routineId == run.routineId }
+        if (old != null && run.queuedAt - old.queuedAt < repeatMs) return waiting to false
+        return enqueue(waiting, run) to true
+    }
+
+    /** [routineId]'s run taken off the waiting list (null when none waits: its notice was already used). */
+    fun takeLocked(waiting: List<DeferredRun>, routineId: Long): Pair<List<DeferredRun>, DeferredRun?> =
+        waiting.filter { it.routineId != routineId } to waiting.firstOrNull { it.routineId == routineId }
 }

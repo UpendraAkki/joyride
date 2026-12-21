@@ -154,6 +154,10 @@ class PhoneUseAccessibilityService : AccessibilityService() {
 
     private fun clear() {
         com.phoneuse.live.LiveVoice.turnOff()
+        // Point mode and the recording pill live in this connection's windows, which go with it: they end too, so
+        // they do not stay "on" with nothing on screen (and a later start is not a no-op).
+        PointMode.detach(this)
+        RecordingOverlay.detach(this)
         overlay?.destroy()
         overlay = null
         controller.overlay = null

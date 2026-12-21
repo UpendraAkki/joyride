@@ -57,7 +57,8 @@ internal object PilotMoves {
         val options = LinkedHashMap<String, String>()
         for ((i, node) in screen.elements) {
             if (options.size >= MAX_OPTIONS) break
-            if (!node.clickable || node.editable) continue
+            // A disabled button does nothing when tapped: offering it only wastes a step.
+            if (!node.clickable || node.editable || !node.enabled) continue
             val label = screen.labels[i]?.trim().orEmpty()
             if (label.isEmpty()) continue
             options["e$i"] = "Tap element [$i]: ${label.take(80)}"
@@ -104,4 +105,70 @@ internal object PilotMoves {
     }
 
     private fun call(n: Int, name: String, args: String) = InputItem.FunctionCall("pilot_$n", name, args)
+}
+
+/** What the decision model made of a finish: sure it is complete, or sure a part is missing (and which kind). */
+internal sealed interface FinishVerdict {
+    data object Complete : FinishVerdict
+    data class Incomplete(val note: String) : FinishVerdict
+}
+
+/**
+ * The finish check for light models, read by the decision model first. It costs one decision request (input only,
+ * a few thousand tokens) and never adds a main-model call: when the decision model is sure the reply covers the
+ * whole request, the check is skipped (one main-model call saved); when it is sure something is missing, the check
+ * says what kind of thing, so the main model fixes that instead of repeating its finish.
+ */
+internal object FinishReview {
+    const val NAME = "review"
+    /** How sure the decision model must be that all is done to skip the check, and that something is missing to name it. */
+    const val COMPLETE_CONFIDENCE = 0.90
+    const val MISSING_CONFIDENCE = 0.70
+
+    fun input(task: String, trail: List<String>, answer: String, screen: CompressedScreen?): String = buildString {
+        append("An assistant operated an Android phone for its user and now wants to stop with the reply below.\n\n")
+        append("The user's request:\n").append(task.take(1500)).append("\n\n")
+        if (trail.isNotEmpty()) {
+            append("Actions taken, oldest first:\n")
+            trail.takeLast(20).forEach { append("- ").append(it.take(160)).append('\n') }
+            append('\n')
+        }
+        screen?.let {
+            append("The screen now (app ").append(it.packageName ?: "unknown").append("):\n")
+            append(it.text.take(8_000)).append("\n\n")
+        }
+        append("The assistant's reply to the user:\n").append(answer.take(3_000))
+    }
+
+    val questions: Map<String, PilotQuestion> = mapOf(
+        NAME to PilotQuestion(
+            "Judge the reply against the user's request, part by part. Is the request fully handled?",
+            mapOf(
+                "complete" to "Every part of the request was done on the phone or its answer was looked up there, and the " +
+                    "reply gives every detail the user asked for",
+                "missing_part" to "A part of the request was not done: an app not opened, a search not made, an item not " +
+                    "checked, or a setting, schedule or condition not set",
+                "missing_detail" to "The reply leaves out a detail the user asked for, such as a rating, price, time, date, " +
+                    "name, title, count or link",
+                "unsupported" to "The reply states facts that the actions and the screen do not show: guessed, remembered or made up",
+            ),
+        ),
+    )
+
+    /** Null when the decision model is not sure either way (the usual finish check rule then applies). */
+    fun verdict(reply: PilotReply): FinishVerdict? {
+        val a = reply.answers[NAME] ?: return null
+        return when {
+            a.choice == "complete" -> FinishVerdict.Complete.takeIf { a.confidence >= COMPLETE_CONFIDENCE }
+            a.confidence >= MISSING_CONFIDENCE -> NOTES[a.choice]?.let { FinishVerdict.Incomplete(it) }
+            else -> null
+        }
+    }
+
+    private val NOTES = mapOf(
+        "missing_part" to "A quick review of your reply found a part of the request that was not done yet.",
+        "missing_detail" to "A quick review of your reply found that it leaves out a detail the user asked for " +
+            "(such as a rating, price, time or name).",
+        "unsupported" to "A quick review of your reply found facts in it that this run's actions and screens do not show.",
+    )
 }

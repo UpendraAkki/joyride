@@ -79,15 +79,30 @@ class RoutineStoreTest {
     }
 
     @Test
+    fun runsWaitingBehindTheUnlockNoticeSurviveReopening() {
+        // The process may die before the user unlocks and taps the notice: the tap must still run it as triggered.
+        val file = tmp.root.resolve("routines.json")
+        val store = RoutineStore(file)
+        val waiting = listOf(
+            DeferredRun(1, RoutineEvent.NotificationPosted("com.x", "CJ", "택배", 5), 10),
+            DeferredRun(2, RoutineEvent.TimeDue(2), 11),
+        )
+        assertEquals(Unit, store.editLocked { waiting to Unit })
+        assertEquals(waiting, RoutineStore(file).locked)
+    }
+
+    @Test
     fun deleteDropsItsState() {
         val store = RoutineStore(tmp.root.resolve("r.json"))
         val a = store.save(routine("회사", Trigger.Place("회사", 37.5, 127.0)))
         store.inside = setOf(a.id)
         store.fires = listOf(EventFire(a.id, 1, "", "", 2))
+        store.editLocked { listOf(DeferredRun(a.id, RoutineEvent.PlaceCrossed(a.id, PlaceEdge.ENTER), 3)) to Unit }
         store.delete(a.id)
         assertNull(store.get(a.id))
         assertEquals(emptySet<Long>(), store.inside)
         assertEquals(emptyList<EventFire>(), store.fires)
+        assertEquals(emptyList<DeferredRun>(), store.locked)
         assertEquals(emptyList<Routine>(), store.routines.value)
     }
 

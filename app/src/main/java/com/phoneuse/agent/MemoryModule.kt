@@ -164,7 +164,9 @@ internal class MemoryModule(
 
     private fun JsonObject.long(key: String): Long? = when (val v = this[key]) {
         null, is JsonNull -> null
-        is JsonPrimitive -> v.longOrNull ?: v.content.trim().trim('[', ']').toLongOrNull() ?: throw IllegalArgumentException("$key must be an integer")
+        // A whole number written as 3.0 counts too, as in ToolArgs.int.
+        is JsonPrimitive -> v.longOrNull ?: v.content.trim().trim('[', ']').let { t -> t.toLongOrNull() ?: t.toDoubleOrNull()?.takeIf { it % 1.0 == 0.0 }?.toLong() }
+            ?: throw IllegalArgumentException("$key must be an integer")
         else -> throw IllegalArgumentException("$key must be an integer")
     }
 

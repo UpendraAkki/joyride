@@ -209,6 +209,7 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
             live.text?.toString(),
             live.contentDescription?.toString(),
             boundsOf(live),
+            live.isEditable,
         )
 
     /** The deepest match under [n] and its depth; only subtrees containing the element's centre are searched. */

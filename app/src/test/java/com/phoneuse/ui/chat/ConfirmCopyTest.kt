@@ -9,6 +9,7 @@ import com.phoneuse.phone.SmsTool
 import com.phoneuse.risk.RiskCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -66,10 +67,12 @@ class ConfirmCopyTest {
     }
 
     @Test
-    fun otherSummariesShownVerbatim() {
+    fun otherSummariesShowTheTouchedControlInPlainWords() {
         val copy = confirmCopy(RiskCategory.MONEY, "tap: 결제하기")
         assertEquals("결제 확인", copy.kicker)
-        assertEquals(listOf("tap: 결제하기"), copy.details)
+        // No effect line: the category's own question, and the control as a person would say it.
+        assertEquals("결제로 이어지는 동작이에요. 진행할까요?", copy.question)
+        assertEquals(listOf("누르기: “결제하기”"), copy.details)
         assertFalse(copy.monoDetails)
         assertEquals("결제 허용", copy.allowLabel)
         assertEquals("보내기", confirmCopy(RiskCategory.SEND, "입력 후 전송: \"hi\"").allowLabel)
@@ -87,8 +90,15 @@ class ConfirmCopyTest {
 
     @Test
     fun onlyTheSmsToolsMarkedSummaryIsAnSmsCard() {
+        // The same words without the SMS tool's private marker are the generic send card (its first line is the
+        // effect, asked as the question), never the SMS card with its recipient line.
         val plain = confirmCopy(RiskCategory.SEND, "문자 보내기 → 01099998888\n안녕")
-        assertEquals("이대로 보낼까요?", plain.question)
+        assertEquals("전송 확인", plain.kicker)
+        assertEquals("문자 보내기 → 01099998888?", plain.question)
+        assertEquals(listOf("안녕"), plain.details)
+        assertNull(plain.note)
+        // Without a first line the card has no effect to ask, so it keeps the plain question.
+        assertEquals("이대로 보낼까요?", confirmCopy(RiskCategory.SEND, "tap: 보내기").question)
     }
 
     @Test

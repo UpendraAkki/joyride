@@ -21,6 +21,9 @@ sealed interface ModelBackend {
     /** The quick model for side calls (helper, suggestions, briefs); null = this provider has none, use the chosen one. */
     val lightModel: String?
 
+    /** Our own server ([HostedPlan]), which counts each task the calls carry the id of. */
+    val hosted: Boolean get() = false
+
     class OpenAi(
         override val mode: AuthMode,
         val auth: ModelAuth,
@@ -40,6 +43,8 @@ sealed interface ModelBackend {
 
     class Chat(override val mode: AuthMode, private val endpoint: ChatCompletionsClient.Endpoint, private val apiKey: String) : ModelBackend {
         override val lightModel: String? get() = ModelProviders.lightModel(mode)
+
+        override val hosted: Boolean get() = HostedPlan.isHosted(endpoint.baseUrl)
 
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
             ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http)

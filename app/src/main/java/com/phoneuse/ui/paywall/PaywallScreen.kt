@@ -1,7 +1,6 @@
 package com.phoneuse.ui.paywall
 
 import android.app.Activity
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,22 +48,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.android.billingclient.api.AcknowledgePurchaseParams
-import com.android.billingclient.api.BillingClient
-import com.android.billingclient.api.BillingClientStateListener
-import com.android.billingclient.api.BillingFlowParams
-import com.android.billingclient.api.BillingResult
-import com.android.billingclient.api.PendingPurchasesParams
-import com.android.billingclient.api.ProductDetails
-import com.android.billingclient.api.Purchase
-import com.android.billingclient.api.QueryProductDetailsParams
 import com.phoneuse.app.HostedPlan
+import com.phoneuse.app.PlayBilling
 import com.phoneuse.i18n.tr
 import com.phoneuse.ui.theme.CursorBubble
 import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 private val Bg = Color(0xFF101014)
 private val Card = Color(0xFF1A1A1E)
@@ -84,8 +74,15 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
     val scope = rememberCoroutineScope()
     var plan by remember { mutableStateOf(Plan.PRO) }
     var busy by remember { mutableStateOf(false) }
-    val billing = remember { Billing(context, scope) { product -> if (product == HostedPlan.PRODUCT_BYOK) onOwnKey() else onClose() } }
-    LaunchedEffect(Unit) { billing.connect() }
+    val billing = remember { PlayBilling(context, scope) }
+    // The Play connection ends with the paywall; owned plans are confirmed again on each app start (PlayBilling).
+    DisposableEffect(billing) { onDispose { billing.close() } }
+    LaunchedEffect(billing) { billing.loadProducts() }
+    // Active now: the Own key plan needs the person's key next; Pro is ready to use.
+    fun finished(outcome: PlayBilling.Outcome) {
+        outcome.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        outcome.product?.let { if (it == HostedPlan.PRODUCT_BYOK) onOwnKey() else onClose() }
+    }
     val usage by HostedPlan.usage.collectAsState()
 
     Column(
@@ -141,9 +138,9 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
                 .clickable(enabled = !busy, role = Role.Button) {
                     val activity = context as? Activity ?: return@clickable
                     busy = true
-                    billing.buy(activity, plan.product) { msg ->
+                    billing.buy(activity, plan.product) { outcome ->
                         busy = false
-                        msg?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                        finished(outcome)
                     }
                 }
                 .padding(top = 18.dp),
@@ -151,7 +148,7 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text(tr("Restore purchase", "구매 복원"), Modifier.clickable { billing.restore() }.padding(8.dp), color = Muted, fontSize = 13.sp)
+            Text(tr("Restore purchase", "구매 복원"), Modifier.clickable { billing.restore(::finished) }.padding(8.dp), color = Muted, fontSize = 13.sp)
             Text(tr("Not now", "나중에"), Modifier.clickable(onClick = onClose).padding(8.dp), color = Muted, fontSize = 13.sp)
         }
         Spacer(Modifier.height(18.dp))
@@ -187,78 +184,5 @@ private fun PlanCard(selected: Boolean, badge: String, title: String, price: Str
         }
         Spacer(Modifier.height(10.dp))
         lines.forEach { Text("✓  $it", color = Color(0xFFCFCFD4), fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp)) }
-    }
-}
-
-/** Google Play Billing for the two subscriptions; each purchase is checked by our server, then acknowledged. */
-private class Billing(private val context: Context, private val scope: CoroutineScope, private val onActive: (String) -> Unit) {
-    private var products: Map<String, ProductDetails> = emptyMap()
-    private var done: ((String?) -> Unit)? = null
-
-    private val client: BillingClient = BillingClient.newBuilder(context)
-        .setListener { result, purchases -> onPurchases(result, purchases) }
-        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
-        .enableAutoServiceReconnection()
-        .build()
-
-    fun connect() {
-        client.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(result: BillingResult) {
-                if (result.responseCode != BillingClient.BillingResponseCode.OK) return
-                val params = QueryProductDetailsParams.newBuilder().setProductList(
-                    listOf(HostedPlan.PRODUCT_PRO, HostedPlan.PRODUCT_BYOK).map {
-                        QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.SUBS).build()
-                    },
-                ).build()
-                client.queryProductDetailsAsync(params) { _, found -> products = found.productDetailsList.associateBy { it.productId } }
-            }
-            override fun onBillingServiceDisconnected() = Unit
-        })
-    }
-
-    fun buy(activity: Activity, productId: String, onDone: (String?) -> Unit) {
-        val details = products[productId]
-        val offer = details?.subscriptionOfferDetails?.firstOrNull()?.offerToken
-        if (details == null || offer == null) {
-            onDone(tr("Plans aren't available in Google Play yet. Try again soon.", "아직 Google Play에서 요금제를 열 수 없어요. 잠시 뒤 다시 해 주세요."))
-            return
-        }
-        done = onDone
-        val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(
-            listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details).setOfferToken(offer).build()),
-        ).build()
-        val r = client.launchBillingFlow(activity, params)
-        if (r.responseCode != BillingClient.BillingResponseCode.OK) {
-            done = null
-            onDone(tr("Google Play couldn't open the purchase.", "Google Play에서 결제를 열지 못했어요."))
-        }
-    }
-
-    fun restore() {
-        client.queryPurchasesAsync(
-            com.android.billingclient.api.QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build(),
-        ) { result, purchases ->
-            if (purchases.isEmpty()) {
-                scope.launch { Toast.makeText(context, tr("No subscription found on this Google account", "이 Google 계정에 구독이 없어요"), Toast.LENGTH_LONG).show() }
-            }
-            onPurchases(result, purchases)
-        }
-    }
-
-    private fun onPurchases(result: BillingResult, purchases: List<Purchase>?) {
-        val finish = done
-        done = null
-        if (result.responseCode == BillingClient.BillingResponseCode.USER_CANCELED) { scope.launch { finish?.invoke(null) }; return }
-        val bought = purchases?.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-        if (bought == null) { scope.launch { finish?.invoke(null) }; return }
-        val product = bought.products.firstOrNull() ?: return
-        scope.launch {
-            val ok = HostedPlan.confirmPurchase(context, bought.purchaseToken, product)
-            if (ok && !bought.isAcknowledged) {
-                client.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(bought.purchaseToken).build()) { }
-            }
-            finish?.invoke(if (ok) null else tr("We couldn't confirm the purchase yet. Tap Restore in a minute.", "아직 구매를 확인하지 못했어요. 잠시 뒤 복원을 눌러 주세요."))
-            if (ok) onActive(product)
-        }
     }
 }

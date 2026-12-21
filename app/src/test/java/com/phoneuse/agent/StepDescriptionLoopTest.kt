@@ -106,8 +106,9 @@ class StepDescriptionLoopTest {
         try {
             for (korean in listOf(false, true)) {
                 Lang.korean = korean
-                // Each open lands on a new screen: the same link going nowhere would be a loop.
-                val device = FakeDeviceController((1..40).map { screen("Results $it") })
+                // Each open lands on a new screen: the same link going nowhere would be a loop. The screens differ in
+                // words, not only digits (the circle guard reads "Results 1" and "Results 2" as the same screen).
+                val device = FakeDeviceController((1..40).map { screen("Results " + "x".repeat(it)) })
                 val model = Script { n, _ ->
                     if (n > labels.size) turn(call("finish"))
                     else turn(InputItem.FunctionCall("open$n", "open_uri", buildJsonObject {

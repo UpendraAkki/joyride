@@ -117,9 +117,12 @@ class BriefWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         )
     }
 
-    /** The model's paragraph, or null (not signed in, paused after a usage limit, timed out, failed, empty). */
+    /**
+     * The model's paragraph, or null (not signed in, on our hosted AI, paused after a usage limit, timed out, failed,
+     * empty). A background job never spends the hosted plan's tasks (see unattendedBackend).
+     */
     private suspend fun write(facts: BriefFacts): String? {
-        val backend = AppGraph.runner.automaticBackend() ?: return null
+        val backend = AppGraph.runner.unattendedBackend() ?: return null
         val model = backend.client(
             ModelOptions(backend.lightModel ?: AppGraph.settings.model.first(), fast = false, effort = "low"),
             AppGraph.http,

@@ -44,6 +44,8 @@ class ChatCompletionsClient(
     private val http: OkHttpClient,
     /** The conversation's `x-opencode-session`; null = not an OpenCode gateway, or no id to send. */
     private val session: String? = OpenCodeGateway.sessionId(endpoint.baseUrl, options.promptCacheKey),
+    /** Our own server ([com.phoneuse.app.HostedPlan]): it counts tasks and answers with its own error codes. */
+    private val hosted: Boolean = com.phoneuse.app.HostedPlan.isHosted(endpoint.baseUrl),
 ) : ModelClient {
 
     /** [baseUrl] ends with a slash; `chat/completions` and `models` are relative to it. */
@@ -206,7 +208,7 @@ class ChatCompletionsClient(
                 // Without it OpenCode's gateways refuse the request (400), whatever the key or the model.
                 session?.let { header("x-opencode-session", it) }
                 // Our own server counts tasks, not calls: one id per run.
-                if (com.phoneuse.app.HostedPlan.isHosted(endpoint.baseUrl)) header("X-Task-Id", com.phoneuse.app.HostedPlan.taskId)
+                if (hosted) header("X-Task-Id", com.phoneuse.app.HostedPlan.taskId)
             }
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
             .build()
@@ -248,10 +250,13 @@ class ChatCompletionsClient(
                 acc.firstByteNs = System.nanoTime()
                 if (!response.isSuccessful) {
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
-                    if (response.code == 402 && com.phoneuse.app.HostedPlan.isHosted(endpoint.baseUrl)) com.phoneuse.app.HostedPlan.limitReached()
-                    throw ModelException(response.code, errorMessage(text), retryAfterMs = retryAfterMs(response.header("Retry-After"), text))
+                    val (code, message) = errorOf(response.code, text)
+                    // Out of tasks: the plans. Not on the Own key plan, which they already bought (they need their key).
+                    if (response.code == 402 && hosted && code != ModelException.HOSTED_BYOK) com.phoneuse.app.HostedPlan.limitReached()
+                    throw ModelException(response.code, message, retryAfterMs = retryAfterMs(response.header("Retry-After"), text), code = code)
                 }
-                val source = response.body?.source() ?: throw ModelException(null, "stream ended early", failure = ModelFailure.STREAM_ENDED)
+                val source = response.body?.source()
+                    ?: throw ModelException(null, "stream ended early", afterOutput = acc.outputStarted, failure = ModelFailure.STREAM_ENDED)
                 val parser = SseParser()
                 var done = false
                 while (!done) {
@@ -261,12 +266,13 @@ class ChatCompletionsClient(
                     if (event != null) done = acc.chunk(event.data)
                     if (line == null) break
                 }
-                if (!acc.finished) throw ModelException(null, "stream ended early", failure = ModelFailure.STREAM_ENDED)
+                // A stream that already sent output is retried once at most (ModelRetry): each try is billed in full.
+                if (!acc.finished) throw ModelException(null, "stream ended early", afterOutput = acc.outputStarted, failure = ModelFailure.STREAM_ENDED)
                 return acc.turn()
             }
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive() // a cancelled call surfaces as IOException
-            throw ModelException(null, "Network error: ${e.message}", failure = ModelFailure.NETWORK)
+            throw ModelException(null, "Network error: ${e.message}", afterOutput = acc.outputStarted, failure = ModelFailure.NETWORK)
         }
     }
 
@@ -280,13 +286,22 @@ class ChatCompletionsClient(
         return (match.groupValues[1].toDouble() * 1000).toLong() + 500
     }
 
-    private fun errorMessage(body: String): String {
+    /**
+     * A failed response's [ModelException.code] and message. Google answers with a list of errors, xAI and OpenAI
+     * with one object; others with `{"error": "<text>"}`, or `{"error": "<code>", "message": "..."}` like our own
+     * server, whose code the app acts on (out of tasks, Own key plan, task too long). A 429 over a per-day quota
+     * (Gemini's free tier) is [ModelException.QUOTA]: it lasts until tomorrow, so it is a usage limit, not a short
+     * rate limit to wait out.
+     */
+    internal fun errorOf(status: Int, body: String): Pair<String?, String> {
         val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
-        // Google answers with a list of errors, xAI and OpenAI with one object.
         val root = (parsed as? JsonArray)?.firstOrNull() as? JsonObject ?: parsed as? JsonObject
         val error = root?.get("error")
-        val message = (error as? JsonObject)?.string("message") ?: (error as? JsonPrimitive)?.contentOrNull
-        return (message ?: body).take(ERROR_BODY_LIMIT)
+        val said = (error as? JsonPrimitive)?.contentOrNull
+        val message = (error as? JsonObject)?.string("message") ?: said?.let { root?.string("message") ?: it }
+        // Only our server's codes are trusted: another server's "limit" means nothing to the app.
+        val code = said?.takeIf { hosted } ?: ModelException.QUOTA.takeIf { status == 429 && PER_DAY_QUOTA.containsMatchIn(body) }
+        return code to (message ?: body).take(ERROR_BODY_LIMIT)
     }
 
     /** One streamed response: text, calls accumulated by index, usage, timings. */
@@ -302,6 +317,9 @@ class ChatCompletionsClient(
         var finished = false
             private set
 
+        /** Text or a call has arrived: a failure now would cost a whole new turn to retry. */
+        val outputStarted: Boolean get() = firstOutputNs != 0L
+
         /** Returns true on `[DONE]`. */
         fun chunk(data: String): Boolean {
             if (data.trim() == "[DONE]") {
@@ -309,7 +327,9 @@ class ChatCompletionsClient(
                 return true
             }
             val obj = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return false
-            (obj["error"] as? JsonObject)?.let { throw ModelException(null, it.string("message") ?: data.take(ERROR_BODY_LIMIT)) }
+            (obj["error"] as? JsonObject)?.let {
+                throw ModelException(null, it.string("message") ?: data.take(ERROR_BODY_LIMIT), afterOutput = outputStarted)
+            }
             (obj["usage"] as? JsonObject)?.let { u ->
                 val inTok = u.int("prompt_tokens")
                 val outTok = u.int("completion_tokens")
@@ -385,6 +405,8 @@ class ChatCompletionsClient(
 
     companion object {
         private val RETRY_IN_BODY = Regex("""retry(?:Delay"?\s*:\s*"| in )(\d+(?:\.\d+)?)\s*s""", RegexOption.IGNORE_CASE)
+        /** Google's QuotaFailure naming a daily quota, e.g. "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier". */
+        private val PER_DAY_QUOTA = Regex(""""quotaId"\s*:\s*"[^"]*PerDay""")
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private const val ERROR_BODY_LIMIT = 500
 

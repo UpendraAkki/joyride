@@ -73,8 +73,8 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
     private val tickLock = Mutex()
     private val drainLock = Mutex()
 
-    /** What triggered each routine waiting behind a "잠금 해제 후 실행" notification. */
-    private val lockedEvents = HashMap<Long, Pair<RoutineEvent, Long>>()
+    /** Set by [tick] when a due reminder could not be shown: when it is tried again (see [RoutinePlan.nextWake]). */
+    @Volatile private var reminderRetryAt: Long? = null
 
     /** Settings "방해하지 않는 시간": inside it, routine notifications arrive silently (QuietChannel). */
     @Volatile private var quietHours = QuietHours()
@@ -200,11 +200,15 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         val last = store.checkedAt?.let { Instant.ofEpochMilli(it).atZone(now.zone) } ?: now
         // Reminders: delivered even when late (the phone was off).
         val dueReminders = store.reminders().filter { it.at <= nowMs }
-        // A reminder that could not be shown (notifications off) stays for the next tick until it is a day old.
+        // A reminder that could not be shown (notifications off) stays until it is a day old, tried again every
+        // REMINDER_RETRY_MS rather than at its own past time (which would ring the alarm again at once, over and over).
         val shown = dueReminders.filter { postReminder(app, it.id.toInt(), it.text) || nowMs - it.at > REMINDER_KEEP_MS }
         if (shown.isNotEmpty()) store.removeReminders(shown.mapTo(HashSet()) { it.id })
+        reminderRetryAt = if (shown.size < dueReminders.size) nowMs + RoutinePlan.REMINDER_RETRY_MS else null
         // Time routines: run on time, or skip when too late.
         val due = RoutinePlan.dueTimes(store.all(), last, now)
+        // A one-time routine that came too late is not run at a wrong time, and must not stay on to run tomorrow.
+        val missed = RoutinePlan.missedOnce(store.all(), due).mapNotNull { id -> store.update(id) { it.copy(enabled = false) } }
         // Before-event runs: only while the event is still ahead.
         val (dueFires, rest) = store.fires.partition { it.at <= nowMs }
         if (dueFires.isNotEmpty()) store.fires = rest
@@ -214,6 +218,14 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         if (RoutinePlan.retryPlaces(store.placesPaused, locationOn())) syncFences(force = true)
         setNextAlarm()
         for (d in due) if (d.late) Log.i(TAG, "skipped late time run of ${d.routineId}") else handle(RoutineEvent.TimeDue(d.routineId))
+        for (r in missed) {
+            val text = tr(
+                "Didn't run at its time because the phone was off or asleep. It was a one-time routine, so I turned it off",
+                "폰이 꺼져 있거나 절전 중이라 정한 시간에 실행하지 못했어요. 한 번만 하는 루틴이라 꺼 뒀어요",
+            )
+            post(r, text)
+            record(r, text)
+        }
         for (f in dueFires) {
             if (nowMs - f.at <= RoutinePlan.LATE_MAX_MS && f.startsAt > nowMs) handle(RoutineEvent.EventSoon(f.routineId, f.title, f.location, f.startsAt))
         }
@@ -222,7 +234,7 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
     private fun setNextAlarm() {
         val now = ZonedDateTime.now()
         val retry = RoutinePlan.placesRetryAt(store.placesPaused, now.toInstant().toEpochMilli())
-        alarms.set(RoutinePlan.nextWake(store.all(), store.reminders(), store.fires, store.calendarAt, now, retry))
+        alarms.set(RoutinePlan.nextWake(store.all(), store.reminders(), store.fires, store.calendarAt, now, retry, reminderRetryAt))
     }
 
     /** Reads the calendar for BeforeEvent routines (daily, on calendar changes and on resync). */
@@ -249,7 +261,8 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
             Log.w(TAG, "calendar read failed: ${e.javaClass.simpleName}")
             null
         }
-        store.fires = if (events == null) emptyList() else RoutinePlan.eventFires(routines, events, nowMs)
+        // Fires already due stay for the tick: a read just before it (a cold start's resync) must not drop them.
+        store.fires = RoutinePlan.refreshedFires(store.fires, if (events == null) emptyList() else RoutinePlan.eventFires(routines, events, nowMs), nowMs)
         store.calendarAt = RoutinePlan.nextCalendarRefresh(now).toInstant().toEpochMilli()
         setNextAlarm()
     }
@@ -280,9 +293,13 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         scope.launch {
             eventLock.withLock {
                 val r = store.get(routineId) ?: return@withLock
-                val locked = synchronized(lockedEvents) { lockedEvents.remove(routineId) }?.first
-                if (fromLockedNotice && !r.enabled) return@withLock
-                val event = if (fromLockedNotice) locked ?: RoutineEvent.Manual else RoutineEvent.Manual
+                // Taken off the list either way: a run by hand covers the one waiting too.
+                val waiting = store.editLocked { q -> RoutinePlan.takeLocked(q, routineId) }
+                // The notice's Run button does not close it by itself: once used (or covered by a run by hand) it goes,
+                // so it cannot start the routine a second time. Before the run, which may post in the same slot.
+                if (waiting != null || fromLockedNotice) Notifier.cancel(app, TAG_ROUTINE, routineId.toInt())
+                // Nothing waiting: this notice was already used (a second tap), so it does not run again.
+                val event = if (fromLockedNotice) waiting?.event?.takeIf { r.enabled } ?: return@withLock else RoutineEvent.Manual
                 decide(r, event, checkAs = RoutineEvent.Manual)
             }
         }
@@ -315,18 +332,10 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
                 // The tap runs it with what triggered it, so a notification-started run keeps its limits. One
                 // notice per routine: later events while it is up neither replace it nor alert again.
                 if (r.id == 0L) return
-                // A notice the user swiped away must not silence the routine for good: after NOTICE_REPEAT_MS a new event
-                // replaces the entry and notifies again.
-                val nowMs = System.currentTimeMillis()
-                val first = synchronized(lockedEvents) {
-                    val old = lockedEvents[r.id]
-                    if (old == null || nowMs - old.second >= NOTICE_REPEAT_MS) {
-                        lockedEvents[r.id] = event to nowMs
-                        true
-                    } else {
-                        false
-                    }
-                }
+                // Kept in routines.json, so a tap after a process death still runs as this trigger. A notice the user
+                // swiped away must not silence the routine for good: after NOTICE_REPEAT_MS a new event replaces the
+                // entry and notifies again.
+                val first = store.editLocked { q -> RoutinePlan.noticeLocked(q, DeferredRun(r.id, event, System.currentTimeMillis()), NOTICE_REPEAT_MS) }
                 if (first) notifyLocked(r)
             }
             Decision.SKIP_COOLDOWN, Decision.SKIP_CONDITION -> Unit
@@ -373,19 +382,14 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
             skipPaused(r)
             return
         }
-        val now = System.currentTimeMillis()
-        // A run the user started by hand is a try, not a trigger: it starts no cooldown.
-        val triggered = event != RoutineEvent.Manual
-        // A one-time "later" task switches itself off once its trigger has fired.
-        if (r.id != 0L) store.update(r.id) {
-            if (triggered) it.copy(lastRunAt = now, cooldownFrom = now, enabled = it.enabled && !it.once) else it.copy(lastRunAt = now)
-        }
         when (val a = r.action) {
             is RoutineAction.Notify -> {
+                ran(r, event)
                 post(r, a.text)
                 record(r, a.text)
             }
             is RoutineAction.OpenApp -> {
+                ran(r, event)
                 val launch = app.packageManager.getLaunchIntentForPackage(a.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val opened = launch != null && try {
                     // The bound accessibility service lets the app start an activity from the background.
@@ -410,8 +414,16 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         if (r.id != 0L && existing == null) store.update(r.id) { it.copy(conversationId = conversation) }
         val run = RoutineRun.of(r, event) { reply -> record(r, reply ?: tr("No result", "결과 없음")) }
         val text = RoutinePrompt.build(r, a.prompt, event, fixedSend = run.fixedSend)
-        // Lost a race with a run the user just started: wait for it like any busy runner.
-        if (!AppGraph.runner.send(conversation, text, Source.ROUTINE, routine = run)) defer(r, event)
+        // Lost a race with a run the user just started: wait for it like any busy runner. Marked as run only once it
+        // went out: a one-time routine switched off here would have its deferred run dropped by the drain.
+        if (AppGraph.runner.send(conversation, text, Source.ROUTINE, routine = run)) ran(r, event) else defer(r, event)
+    }
+
+    /** Last run, cooldown and a one-time routine's switch-off ([RoutinePlan.afterRun]), once a run went out. */
+    private fun ran(r: Routine, event: RoutineEvent) {
+        if (r.id == 0L) return
+        val now = System.currentTimeMillis()
+        store.update(r.id) { RoutinePlan.afterRun(it, triggered = event != RoutineEvent.Manual, now = now) }
     }
 
     /** Skipped while the plan is paused after a usage limit. Told once: a routine that keeps firing doesn't keep notifying. */
