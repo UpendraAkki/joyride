@@ -10,6 +10,9 @@ import com.phoneuse.cards.ResultsCard
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.phone.PlacesDistance
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -62,13 +65,39 @@ internal class ReplyModule(
         if (card.items.all { sawCoordinates(it.lat, it.lng) }) {
             return if (card.center?.let { sawCoordinates(it.lat, it.lng) } == false) card.copy(center = null) else card
         }
-        return ResultsCard(
-            card.title,
-            card.items.take(ResultsCard.MAX_RESULTS).map { p ->
-                val query = listOfNotNull(p.name, p.address?.takeIf { it.isNotBlank() }).joinToString(", ")
-                ResultItem(p.name, p.address?.takeIf { it.isNotBlank() }, p.statusText, MAPS_SEARCH + java.net.URLEncoder.encode(query, "UTF-8"))
-            },
-        )
+        return mapList(card.title, card.items.map { PlaceLine(it.name, it.address?.takeIf(String::isNotBlank), it.statusText) })
+    }
+
+    /** One place in [mapList]: what the user reads, and what Maps is searched by. */
+    private class PlaceLine(val name: String, val address: String?, val meta: String?)
+
+    /** Places as a list, each a Maps search for its name and address: no pins on a map. */
+    private fun mapList(title: String, places: List<PlaceLine>): ResultsCard = ResultsCard(
+        title,
+        places.take(ResultsCard.MAX_RESULTS).map { p ->
+            val query = listOfNotNull(p.name, p.address).joinToString(", ")
+            ResultItem(p.name, p.address, p.meta, MAPS_SEARCH + java.net.URLEncoder.encode(query, "UTF-8"))
+        },
+    )
+
+    /**
+     * A places card sent without coordinates (the model had none to give) is shown as the same places in a list with
+     * map links, instead of an error that costs a model call or leaves the reply without its card. Null for anything
+     * else, which [CardJson] parses as usual.
+     */
+    private fun placesWithoutPins(element: JsonElement): CardSpec? {
+        fun JsonObject.text(key: String): String? =
+            (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content?.trim()?.takeIf { it.isNotEmpty() }
+        val card = element as? JsonObject ?: return null
+        if (card.text("kind") != "places") return null
+        val items = (card["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.takeIf { it.isNotEmpty() } ?: return null
+        if (items.all { it.text("lat") != null && it.text("lng") != null }) return null
+        val title = card.text("title") ?: return null
+        val places = items.map { o ->
+            val meta = listOfNotNull(o.text("rating")?.let { "$it★" }, o.text("status_text")).joinToString(" · ")
+            PlaceLine(o.text("name") ?: return null, o.text("address"), meta.ifEmpty { null })
+        }
+        return mapList(title, places).takeIf { it.validate() == null }
     }
 
     /** Accepts the card as an object, or as a JSON string of one (some models stringify nested objects). */
@@ -81,15 +110,15 @@ internal class ReplyModule(
                 null
             }
         } ?: raw
+        placesWithoutPins(element)?.let { list ->
+            return ToolResult("OK: the card is showing as a list with map links (it had no coordinates). $REPLY_HINT", null, null, null, card = list)
+        }
         return when (val parsed = CardJson.parse(element)) {
             is CardParse.Ok -> {
                 val card = grounded(parsed.card)
                 val shown = if (card === parsed.card || card is PlacesCard) "OK: the card is showing." else
                     "OK: the card is showing as a list with map links: no tool result gave those coordinates."
-                ToolResult(
-                    "$shown In your reply give the key point and one recommendation with its reason in 2-4 sentences; don't list the card's items again.",
-                    null, null, null, card = measured(card),
-                )
+                ToolResult("$shown $REPLY_HINT", null, null, null, card = measured(card))
             }
             is CardParse.Error -> ToolResult(CardJson.ERROR_PREFIX + parsed.reason, null, null, null)
         }
@@ -98,6 +127,9 @@ internal class ReplyModule(
     private companion object {
         /** A follow-up question is one short sentence on the cursor card. */
         const val FOLLOW_UP_CHARS = 200
+
+        const val REPLY_HINT =
+            "In your reply give the key point and one recommendation with its reason in 2-4 sentences; don't list the card's items again."
 
         /** Opens Maps (or the browser) searching for a place by name and address. */
         const val MAPS_SEARCH = "https://www.google.com/maps/search/?api=1&query="
@@ -128,8 +160,8 @@ internal class ReplyModule(
                         "success" to prop("boolean", "False when the task could not be done (default true)."),
                         "follow_up" to prop(
                             "string",
-                            "One short question to the user, only when something is left for them to answer, decide, " +
-                                "change or do next. Leave it out when nothing is left.",
+                            "One short question to the user: the natural next step you could do for them, or what " +
+                                "they must answer or decide. The app decides whether to show it. Leave it out when there is none.",
                         ),
                         "stay_in_app" to prop(
                             "boolean",

@@ -126,6 +126,17 @@ class PhoneToolsTest {
     }
 
     @Test
+    fun placesWithoutCoordinatesShowAsAList() {
+        // The model had no coordinates: the card still shows, as a list with map links, without another model call.
+        val r = run("show_card", """{"card":{"kind":"places","title":"Italian","items":[{"name":"Mondo Pizza","address":"Bengaluru","rating":4.7,"status_text":"₹200–400"}]}}""")
+        val card = r.card as ResultsCard
+        assertEquals("Mondo Pizza", card.items[0].title)
+        assertEquals("4.7★ · ₹200–400", card.items[0].meta)
+        assertEquals("https://www.google.com/maps/search/?api=1&query=Mondo+Pizza%2C+Bengaluru", card.items[0].url)
+        assertTrue(r.output, r.output.startsWith("OK"))
+    }
+
+    @Test
     fun geocodeReturnsJson() {
         val r = run("geocode", """{"query":"역삼역","near_lat":37.5,"near_lng":127.0}""")
         assertEquals(listOf("역삼역@37.5,127.0"), search.queries)
