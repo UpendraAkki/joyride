@@ -1,0 +1,43 @@
+name = "dothis-api"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+workers_dev = true
+
+# Custom domain: uncomment once thee.bot is a zone in your Cloudflare account (README step 8).
+# routes = [{ pattern = "api.thee.bot", custom_domain = true }]
+
+[vars]
+PLAY_PACKAGE_NAME = "com.phoneuse"
+# Models the hosted plan may call. The decision model is used by POST /v1/decisions.
+CHAT_MODELS = "gemini-flash-lite-latest,gemini-flash-latest"
+DECISION_MODELS = "gemini-decision-2"
+TRIAL_TASKS = "3"
+PRO_TASKS_PER_MONTH = "300"
+RATE_PER_MINUTE = "60"
+# One task may make at most this many model calls (stops a runaway loop from burning the key).
+MAX_CALLS_PER_TASK = "400"
+# The same cap for a free trial task (a demo task needs far fewer calls).
+MAX_CALLS_PER_TRIAL_TASK = "150"
+# New installs per IP (IPv6: per /64) per UTC day; past it POST /v1/register answers 429.
+REGISTRATIONS_PER_IP_PER_DAY = "10"
+# New free trials per hour across everyone; past it new installs start with the trial used up (they can still subscribe).
+TRIALS_PER_HOUR = "100"
+# Most tokens one chat answer may use (thinking included); added to requests that set none.
+MAX_OUTPUT_TOKENS = "16384"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dothis"
+# Paste the id that `npx wrangler d1 create dothis` prints (README step 4).
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+# Schema changes: npm run db:init:remote applies the files in migrations/ not applied yet.
+migrations_dir = "migrations"
+
+# Clears rate-limit rows of windows that are over.
+[triggers]
+crons = ["*/30 * * * *"]
+
+# Secrets (set with `npx wrangler secret put NAME`, never written here):
+#   GEMINI_API_KEY        our Google AI Studio key
+#   TOKEN_SECRET          long random string that signs install tokens
+#   PLAY_SERVICE_ACCOUNT  the Play service-account JSON (whole file contents)

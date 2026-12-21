@@ -1,0 +1,5 @@
+# Copy to .dev.vars for `npm run dev` (never commit .dev.vars).
+GEMINI_API_KEY=your-gemini-key-for-local-testing
+TOKEN_SECRET=any-long-random-string-for-local-testing
+# One line of JSON, optional locally (purchase verification answers 503 without it).
+PLAY_SERVICE_ACCOUNT=
