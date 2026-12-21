@@ -617,7 +617,10 @@ class AccessibilityDeviceController(
 
     override fun playingOrInCall(): Boolean {
         val audio = PhoneUseAccessibilityService.instance?.getSystemService(AudioManager::class.java) ?: return false
-        return audio.isMusicActive || audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+        if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) return true
+        // Not isMusicActive: that also counts our own typing tick, which plays while the cursor types the reply at the
+        // end of a run. Apps see only the streams that are playing, so a paused video does not count.
+        return audio.activePlaybackConfigurations.any { MediaPlayback.isMedia(it.audioAttributes.usage, it.audioAttributes.contentType) }
     }
 
     override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean {

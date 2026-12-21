@@ -1458,6 +1458,21 @@ class AgentLoopTest {
         assertTrue(pilot.asked.last().containsAll(listOf(FinishReview.NAME, EndQuestion.NAME)))
     }
 
+    @Test fun anUnsureReviewKeepsItsEndChoiceForTheSameReply() = runTest {
+        val pilot = FakePilot { q ->
+            if (FinishReview.NAME in q) {
+                mapOf(FinishReview.NAME to PilotAnswer("complete", 0.79), EndQuestion.NAME to PilotAnswer("back", 0.85))
+            } else {
+                emptyMap()
+            }
+        }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        // Unsure review: the finish check goes back once, the same reply returns, and the first end choice stands.
+        assertEquals(AgentEvent.Finished("완료", end = EndChoice.BACK), events.last())
+        assertEquals(1, pilot.asked.count { EndQuestion.NAME in it })
+    }
+
     @Test fun anUnsureEndChoiceIsLeftToTheApp() = runTest {
         val pilot = FakePilot { q -> if (EndQuestion.NAME in q) mapOf(EndQuestion.NAME to PilotAnswer("back", 0.4)) else emptyMap() }
         val model = FakeModelClient(listOf(tap(), finish()))

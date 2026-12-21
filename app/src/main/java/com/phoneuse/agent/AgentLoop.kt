@@ -473,11 +473,11 @@ class AgentLoop(
                 FinishReview.input(asked.toString(), trail, answer, current, followUp),
                 FinishReview.questions + EndQuestion.questions(followUp != null),
             )
+            // The end choice holds for this reply even when the review is unsure: the model often sends the same
+            // reply back after the check, and then the end needs no second request.
+            if (reply != null) reviewedEnd = answer to EndQuestion.choice(reply)
             val verdict = reply?.let(FinishReview::verdict)
-            if (verdict == FinishVerdict.Complete) {
-                reviewedEnd = answer to EndQuestion.choice(reply)
-                return null
-            }
+            if (verdict == FinishVerdict.Complete) return null
             finishChecked = true
             return (verdict as? FinishVerdict.Incomplete)?.let { "$FINISH_CHECK\n${it.note}" } ?: FINISH_CHECK
         }
