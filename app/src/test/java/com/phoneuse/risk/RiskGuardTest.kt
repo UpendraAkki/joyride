@@ -119,6 +119,11 @@ class RiskGuardTest {
     @Test fun clearingSearchFieldIsNotDelete() {
         assertNull(RiskGuard.classify("검색어 지우기", null))
         assertNull(RiskGuard.classify("Clear search", null))
+        // A calculator's clear key wipes only its display; its history, or "Clear" in another app, is still a deletion.
+        assertNull(RiskGuard.classify("Clear", "com.oneplus.calculator"))
+        assertNull(RiskGuard.classify("Delete", "com.google.android.calculator"))
+        assertEquals(RiskCategory.DELETE, RiskGuard.classify("Clear history", "com.google.android.calculator"))
+        assertEquals(RiskCategory.DELETE, RiskGuard.classify("Clear", "com.whatsapp"))
         assertNull(RiskGuard.classify("Clear text", null))
         assertNull(RiskGuard.classify("입력 내용 지우기", null))
     }

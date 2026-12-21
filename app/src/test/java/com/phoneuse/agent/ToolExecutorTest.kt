@@ -1917,6 +1917,17 @@ class ToolExecutorTest {
         assertTrue(gate.confirms.isEmpty())
     }
 
+    @Test fun typeTextFollowsAFieldTheAppRelabelledByItsViewId() = runTest {
+        // A browser's address bar while the page loads: same id, a new hint and a new place.
+        val seen = ScreenSnapshot("com.app", 1080, 2400, listOf(editable("", 100, hint = "Search").copy(viewId = "com.app:id/url_bar")))
+        val bar = editable("", 160, hint = "Search or type web address").copy(viewId = "com.app:id/url_bar")
+        val (dev, gate, ex) = setup(ScreenSnapshot("com.app", 1080, 2400, listOf(bar)))
+        val r = ex.execute(call("type_text", """{"index":1,"text":"cats","submit":true}"""), screenOf(seen))
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertEquals(bar.bounds, dev.setTextNodes.single().bounds)
+        assertTrue(gate.confirms.isEmpty())
+    }
+
     @Test fun scrollByIndexOnAChangedScreenStops() = runTest {
         val (dev, _, ex) = setup(snap("X", "Y"))
         val r = ex.execute(call("scroll", """{"index":1,"direction":"down"}"""), screenOf(base))

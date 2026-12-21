@@ -466,8 +466,9 @@ class AgentLoop(
          * only where it always was; with the pilot, the decision model reads the finish first (see [FinishReview]):
          * sure it is complete, no check (one main-model call saved); sure something is missing, the check names it.
          */
-        // The end question asked with the review, for the reply it was asked about (see endFor).
-        var reviewedEnd: Pair<String, EndChoice?>? = null
+        // The end question asked with the review: the actions so far, whether a follow-up was offered, the choice
+        // (see endFor).
+        var reviewedEnd: Triple<Int, Boolean, EndChoice?>? = null
         suspend fun finishCheckFor(answer: String, followUp: String? = null): String? {
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
@@ -478,9 +479,9 @@ class AgentLoop(
                 FinishReview.input(asked.toString(), trail, answer, current, followUp),
                 FinishReview.questions + EndQuestion.questions(followUp != null),
             )
-            // The end choice holds for this reply even when the review is unsure: the model often sends the same
-            // reply back after the check, and then the end needs no second request.
-            if (reply != null) reviewedEnd = answer to EndQuestion.choice(reply)
+            // The end choice holds even when the review is unsure: the model often sends its reply back after the
+            // check, the same or reworded, with nothing done in between, and then the end needs no second request.
+            if (reply != null) reviewedEnd = Triple(trail.size, followUp != null, EndQuestion.choice(reply))
             val verdict = reply?.let(FinishReview::verdict)
             if (verdict == FinishVerdict.Complete) return null
             finishChecked = true
@@ -491,7 +492,9 @@ class AgentLoop(
          * request when it ran, else one free decision request. Null without the pilot or when it is not sure.
          */
         suspend fun endFor(answer: String, followUp: String?): EndChoice? {
-            reviewedEnd?.let { (reviewed, choice) -> if (reviewed == answer) return choice }
+            // Asked with the review and nothing done since: the same screen, the same choice. A follow-up that is new
+            // (or gone) changes the options, so that one is asked again.
+            reviewedEnd?.let { (actions, offered, choice) -> if (actions == trail.size && offered == (followUp != null)) return choice }
             if (!deviceUsed) return null
             return EndQuestion.choice(
                 decide(FinishReview.input(asked.toString(), trail, answer, current, followUp), EndQuestion.questions(followUp != null)),

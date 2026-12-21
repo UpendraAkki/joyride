@@ -89,6 +89,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     /** After a hold is let go, the page read stays this long before the card goes back to its live line. */
     private val endBrowse = Runnable { if (!pager.touching) pager.browsing = false }
 
+    /** A finger is on the cursor's card, or the page it let go on is still up to be read (see [pinBrowse]). Main thread. */
+    val cardInUse: Boolean get() = pager.touching || pager.browsing
+
     /** The bot's follow-up question after its run ended, waiting for a typed reply (see [holdForReply]). */
     private class ReplyHold(
         val question: String,

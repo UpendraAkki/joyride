@@ -3,6 +3,7 @@ package com.phoneuse.agent
 import com.phoneuse.cards.LatLng
 import com.phoneuse.cards.PermissionCard
 import com.phoneuse.cards.PlacesCard
+import com.phoneuse.cards.ResultsCard
 import com.phoneuse.model.InputItem
 import com.phoneuse.phone.GeoPlace
 import com.phoneuse.phone.LocationFix
@@ -85,7 +86,8 @@ class PhoneToolsTest {
         val card = r.card as PermissionCard
         assertTrue(card.permissions.contains("android.permission.ACCESS_FINE_LOCATION"))
         assertNull(card.validate())
-        // No location: a places card keeps no centre and the model's distances.
+        // No location: a places card keeps no centre and the model's distances (its pin came from geocode).
+        run("geocode", """{"query":"역삼역"}""")
         val shown = run("show_card", places).card as PlacesCard
         assertNull(shown.center)
         assertEquals(1.0, shown.items[0].distanceM!!, 0.0)
@@ -96,6 +98,7 @@ class PhoneToolsTest {
         val r = run("get_location", "{}")
         assertTrue(r.output, r.output.contains("37.4979"))
         assertNull(r.card)
+        run("geocode", """{"query":"역삼역"}""")
         val card = run("show_card", places).card as PlacesCard
         assertEquals(LatLng(37.4979, 127.0276), card.center)
         val d = PlacesDistance.haversineMeters(LatLng(37.4979, 127.0276), LatLng(37.5006, 127.0364))
@@ -104,6 +107,22 @@ class PhoneToolsTest {
         // A centre the model gave wins over the last location.
         val given = run("show_card", places.replace("\"title\":\"카페\"", "\"title\":\"카페\",\"center\":{\"lat\":37.5006,\"lng\":127.0364}")).card as PlacesCard
         assertEquals(0.0, given.items[0].distanceM!!, 0.0)
+    }
+
+    @Test
+    fun placesNoToolShowedBecomeAListWithMapLinks() {
+        // No get_location, geocode or page gave these points: a light model made them up.
+        val r = run("show_card", """{"card":{"kind":"places","title":"Coffee","center":{"lat":12.9,"lng":77.6},"items":[{"name":"Raja Rani cafe","address":"9th Main","lat":12.899,"lng":77.625,"status_text":"Open 24 hours"}]}}""")
+        val card = r.card as ResultsCard
+        assertEquals("Raja Rani cafe", card.items[0].title)
+        assertEquals("9th Main", card.items[0].subtitle)
+        assertEquals("Open 24 hours", card.items[0].meta)
+        assertEquals("https://www.google.com/maps/search/?api=1&query=Raja+Rani+cafe%2C+9th+Main", card.items[0].url)
+        assertTrue(r.output, r.output.contains("as a list"))
+        // Close to what geocode gave (rounded by the model): the map stays.
+        run("geocode", """{"query":"역삼역"}""")
+        val rounded = run("show_card", places.replace("37.5006", "37.5007").replace("127.0364", "127.036")).card
+        assertTrue(rounded.toString(), rounded is PlacesCard)
     }
 
     @Test

@@ -121,8 +121,12 @@ internal sealed interface FinishVerdict {
  */
 internal object FinishReview {
     const val NAME = "review"
-    /** How sure the decision model must be that all is done to skip the check, and that something is missing to name it. */
-    const val COMPLETE_CONFIDENCE = 0.90
+    /**
+     * How sure the decision model must be that all is done to skip the check, and that something is missing to name
+     * it. "complete" as its leading answer is enough: on the phone, a check sent back on a merely unsure review
+     * (0.5-0.8) got the same reply repeated every time, one main-model call for nothing.
+     */
+    const val COMPLETE_CONFIDENCE = 0.45
     const val MISSING_CONFIDENCE = 0.70
 
     fun input(task: String, trail: List<String>, answer: String, screen: CompressedScreen?, followUp: String? = null): String = buildString {

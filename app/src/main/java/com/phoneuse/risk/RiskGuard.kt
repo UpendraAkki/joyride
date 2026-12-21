@@ -138,6 +138,11 @@ object RiskGuard {
         listOf("지우기", "삭제", "지움", "消去", "清除", "清空"),
         listOf("clear"),
     )
+    /** A calculator's own clear, AC or backspace key wipes only the sum on its display; its history is still data. */
+    private val calculatorHistory = Keywords(
+        listOf("기록", "내역", "履歴", "記録", "记录", "記錄", "历史", "歷史"),
+        listOf("history"),
+    )
     private val history = Keywords(
         listOf(
             "기록", "내역", "모두", "전체", "메시지", "대화", "문자",
@@ -281,7 +286,8 @@ object RiskGuard {
             grant.matches(text) && !refuseGrant.matches(text) &&
                 (pkg != null && grantPackage(pkg) || accessGrant.matches(text)) -> RiskMatch(RiskCategory.SECURITY, false)
             protection && protectionSwitch.matches(text) && !refuseGrant.matches(text) -> RiskMatch(RiskCategory.SECURITY, true)
-            delete.matches(text) && !(allowFieldClear && isFieldClear(text)) -> RiskMatch(RiskCategory.DELETE, strongDelete.matches(text))
+            delete.matches(text) && !(allowFieldClear && (isFieldClear(text) || isCalculatorKey(text, pkg))) ->
+                RiskMatch(RiskCategory.DELETE, strongDelete.matches(text))
             send.matches(sendText) ->
                 // A send in a pay or bank app, or of an amount, moves money.
                 if (pay || amount.containsMatchIn(sendText)) {
@@ -296,4 +302,7 @@ object RiskGuard {
 
     private fun isFieldClear(text: String): Boolean =
         inputField.matches(text) && fieldClear.matches(text) && !history.matches(text)
+
+    private fun isCalculatorKey(text: String, pkg: String?): Boolean =
+        pkg != null && "calculator" in pkg && !calculatorHistory.matches(text)
 }

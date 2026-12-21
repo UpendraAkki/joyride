@@ -84,4 +84,6 @@ class ToolDeps internal constructor(
     val userAskedTimer: () -> Boolean = { false },
     /** Whether the user's own words this run give this contact's number, name and email (see ToolExecutor.userGaveContact). */
     val userGaveContact: (name: String, number: String, email: String?) -> Boolean = { _, _, _ -> false },
+    /** Whether a tool result this run gave this point (see ToolExecutor.sawCoordinates); a places card's pins need one. */
+    val sawCoordinates: (lat: Double, lng: Double) -> Boolean = { _, _ -> true },
 )

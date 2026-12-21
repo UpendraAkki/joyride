@@ -1453,8 +1453,16 @@ class AgentLoopTest {
         assertTrue(check, check.startsWith("Not finished yet.") && check.contains("leaves out a detail"))
     }
 
-    @Test fun anUnsureReviewKeepsTheUsualCheck() = runTest {
+    @Test fun aReviewLeaningCompleteSkipsTheCheck() = runTest {
         val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.6)) else emptyMap() }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(AgentEvent.Finished("완료"), events.last())
+        assertEquals(4, model.calls)
+    }
+
+    @Test fun anUnsureReviewKeepsTheUsualCheck() = runTest {
+        val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.4)) else emptyMap() }
         val model = FakeModelClient(listOf(tap(), tap(), tap(), finish(), finish()))
         pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
         assertEquals(5, model.calls)
@@ -1503,7 +1511,7 @@ class AgentLoopTest {
     @Test fun anUnsureReviewKeepsItsEndChoiceForTheSameReply() = runTest {
         val pilot = FakePilot { q ->
             if (FinishReview.NAME in q) {
-                mapOf(FinishReview.NAME to PilotAnswer("complete", 0.79), EndQuestion.NAME to PilotAnswer("back", 0.85))
+                mapOf(FinishReview.NAME to PilotAnswer("complete", 0.4), EndQuestion.NAME to PilotAnswer("back", 0.85))
             } else {
                 emptyMap()
             }
@@ -1513,6 +1521,36 @@ class AgentLoopTest {
         // Unsure review: the finish check goes back once, the same reply returns, and the first end choice stands.
         assertEquals(AgentEvent.Finished("완료", end = EndChoice.BACK), events.last())
         assertEquals(1, pilot.asked.count { EndQuestion.NAME in it })
+    }
+
+    @Test fun aRewordedReplyAfterTheCheckKeepsTheEndChoice() = runTest {
+        val pilot = FakePilot { q ->
+            if (FinishReview.NAME in q) {
+                mapOf(FinishReview.NAME to PilotAnswer("complete", 0.4), EndQuestion.NAME to PilotAnswer("stay", 0.66))
+            } else {
+                mapOf(EndQuestion.NAME to PilotAnswer("back", 0.59))
+            }
+        }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish(), turn(call("finish", """{"summary":"All done, it is set."}"""))))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        // Nothing was done between the two finishes: the choice made with the review stands, no second end request.
+        assertEquals(AgentEvent.Finished("All done, it is set.", end = EndChoice.STAY), events.last())
+        assertEquals(1, pilot.asked.count { EndQuestion.NAME in it })
+    }
+
+    @Test fun anActionAfterTheCheckAsksTheEndAgain() = runTest {
+        val pilot = FakePilot { q ->
+            if (FinishReview.NAME in q) {
+                mapOf(FinishReview.NAME to PilotAnswer("complete", 0.4), EndQuestion.NAME to PilotAnswer("stay", 0.9))
+            } else {
+                mapOf(EndQuestion.NAME to PilotAnswer("back", 0.9))
+            }
+        }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish(), tap(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        // A tap after the check changed the screen: the end is decided again for it.
+        assertEquals(AgentEvent.Finished("완료", end = EndChoice.BACK), events.last())
+        assertEquals(2, pilot.asked.count { EndQuestion.NAME in it })
     }
 
     @Test fun anUnsureEndChoiceIsLeftToTheApp() = runTest {

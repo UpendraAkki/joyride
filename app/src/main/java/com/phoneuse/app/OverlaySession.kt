@@ -161,6 +161,8 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
                 guarded("linger") { manager.lingerAfterRun() }
                 keepScope.launch {
                     delay(showMs)
+                    // A card the user holds or pages through stays until they let go and have read that page.
+                    while (engagements == generation && manager.cardInUse) delay(KEEP_POLL_MS)
                     hideIfStillOurs()
                 }
             } else {
@@ -202,6 +204,9 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         /** How long a retry waits for a live connection (a toggled service reconnects within about 2 s). */
         const val ENGAGE_WAIT_MS = 2000L
         const val ENGAGE_POLL_MS = 100L
+
+        /** How often a kept card that is being held is checked for being let go. */
+        const val KEEP_POLL_MS = 200L
     }
 
     private inline fun guarded(what: String, block: () -> Unit) {

@@ -301,6 +301,7 @@ class ToolExecutor(
             userAskedAlarm = { userAskedAlarm() && covers(RiskCategory.CHANGE) },
             userAskedTimer = { userAskedTimer() && covers(RiskCategory.CHANGE) },
             userGaveContact = { name, number, email -> userGaveContact(name, number, email) && covers(RiskCategory.CHANGE) },
+            sawCoordinates = { lat, lng -> sawCoordinates(lat, lng) },
         ),
     )
 
@@ -320,6 +321,23 @@ class ToolExecutor(
 
     /** Settle and screen-read time of the calls since the loop last reset it (step timing log). */
     val clock = ToolClock()
+
+    /** Decimal numbers this run's tool results and screens showed, newest last (see [sawCoordinates]). */
+    private val seenDecimals = ArrayDeque<Double>()
+
+    private fun noteDecimals(text: String) {
+        for (m in DECIMAL.findAll(text)) {
+            seenDecimals.addLast(m.value.toDoubleOrNull() ?: continue)
+            if (seenDecimals.size > MAX_SEEN_DECIMALS) seenDecimals.removeFirst()
+        }
+    }
+
+    /**
+     * Whether a tool result or screen this run showed [lat] and [lng] (each within [COORD_SLACK], about 50 m): from
+     * get_location, geocode or a page. A places card's pins nothing showed were made up (see ReplyModule).
+     */
+    fun sawCoordinates(lat: Double, lng: Double): Boolean =
+        seenDecimals.any { kotlin.math.abs(it - lat) <= COORD_SLACK } && seenDecimals.any { kotlin.math.abs(it - lng) <= COORD_SLACK }
 
     /** Set by a quick settle (see [Speculation]); the loop takes it after each step. */
     private var watch: ScreenWatch? = null
@@ -345,7 +363,7 @@ class ToolExecutor(
     /** [picture]: the model asked to see a screenshot as well (get_screen's screenshot), so one is sent if allowed. */
     suspend fun observe(picture: Boolean = false): ToolResult {
         markThirdParty()
-        return screenResult("", refresh(), asked = picture)
+        return screenResult("", refresh(), asked = picture).also { noteDecimals(it.output) }
     }
 
     /**
@@ -363,6 +381,7 @@ class ToolExecutor(
             val result = withActionFacts(onFact) { record -> executeInner(call, current, record) }
             // Any output but the user's own answer, a memory tool's echo or the user's own contacts and alarms is text the user did not write.
             if (call.name !in userText) markThirdParty()
+            noteDecimals(result.output)
             result.copy(deviceTool = call.name in DEVICE_TOOLS)
         } finally {
             helperCall = false
@@ -594,7 +613,9 @@ class ToolExecutor(
                 val seen = need(screenOrNull)
                 val asked = args.requireInt("index")
                 val now = liveScreen(live)
-                val index = liveIndex(asked, seen, now)
+                element(asked, seen)
+                val index = sameElement(asked, seen, now) ?: sameField(asked, seen, now)
+                    ?: throw StaleTarget(now, ActionFact.TargetMissing)
                 val node = element(index, now)
                 if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
                 if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
@@ -909,6 +930,19 @@ class ToolExecutor(
             b.bottom - b.top == node.bounds.bottom - node.bounds.top
         val visible = !b.isEmpty && b.right > 0 && b.bottom > 0 && b.left < now.displayWidth && b.top < now.displayHeight
         return moved.takeIf { sameSize && visible }
+    }
+
+    /**
+     * For typing: the text field the model chose on [seen], found on [now] by its view id when that id is on exactly
+     * one element of each screen of the same app and it is still a text field. A field the app relabelled or moved as
+     * it settled (a browser's address bar while the page loads) keeps its id; a different field (a search box that
+     * became a message box) does not. Null without an id.
+     */
+    private fun sameField(index: Int, seen: CompressedScreen, now: CompressedScreen): Int? {
+        val node = seen.elements[index] ?: return null
+        val id = node.viewId?.takeIf { node.editable && it.isNotBlank() } ?: return null
+        if (seen.packageName != now.packageName || seen.elements.values.count { it.viewId == id } != 1) return null
+        return now.elements.entries.singleOrNull { it.value.viewId == id }?.takeIf { it.value.editable }?.key
     }
 
     private data class Identity(val packageName: String?, val className: String?, val label: String?, val bounds: Bounds)
@@ -1695,6 +1729,11 @@ class ToolExecutor(
             "quick_settings" to GlobalAction.QUICK_SETTINGS,
         )
         private const val STALE = "the screen changed since you read it, so element numbers are stale; choose again on the screen below."
+
+        /** A number with two or more decimals, as coordinates are written. */
+        private val DECIMAL = Regex("""-?\d{1,3}\.\d{2,}""")
+        private const val MAX_SEEN_DECIMALS = 4000
+        private const val COORD_SLACK = 0.0005
         private val TWO_FINGER_TOOLS = setOf("rotate", "two_finger_swipe")
         private val COORDINATE_GESTURES = setOf("swipe", "pinch") + TWO_FINGER_TOOLS
         private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "scroll", "batch") + COORDINATE_GESTURES

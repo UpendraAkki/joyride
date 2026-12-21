@@ -22,8 +22,8 @@ internal object ToolRegistry {
             MemoryModule(d.memory, d.confirming) { d.historyTainted || d.runTainted() },
             phone,
             RoutineModule(d.routines),
-            // show_card measures a places card from this run's get_location fix.
-            ReplyModule { phone.lastLocation },
+            // show_card measures a places card from this run's get_location fix; its pins need a tool result.
+            ReplyModule(lastLocation = { phone.lastLocation }, sawCoordinates = d.sawCoordinates),
             MessagingModule(d.messaging, d.confirming, d.userFixedSend, d.userAskedDelete),
             PlanModule(),
             ControlsModule(d.phone?.controls),

@@ -5,6 +5,8 @@ import com.phoneuse.cards.CardParse
 import com.phoneuse.cards.CardSpec
 import com.phoneuse.cards.LatLng
 import com.phoneuse.cards.PlacesCard
+import com.phoneuse.cards.ResultItem
+import com.phoneuse.cards.ResultsCard
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.phone.PlacesDistance
 import kotlinx.serialization.json.Json
@@ -17,9 +19,13 @@ import kotlinx.serialization.json.putJsonObject
 
 /**
  * show_card and finish: what the user reads at the end of a run. [lastLocation] is this run's get_location fix,
- * which measures a places card that has no center of its own.
+ * which measures a places card that has no center of its own. [sawCoordinates]: whether a tool result this run gave
+ * a point (see ToolExecutor.sawCoordinates).
  */
-internal class ReplyModule(private val lastLocation: () -> LatLng? = { null }) : ToolModule {
+internal class ReplyModule(
+    private val lastLocation: () -> LatLng? = { null },
+    private val sawCoordinates: (Double, Double) -> Boolean = { _, _ -> true },
+) : ToolModule {
     override val specs: List<ToolSpec> get() = SPECS
 
     /** The model's own reply, not text from outside. */
@@ -46,6 +52,25 @@ internal class ReplyModule(private val lastLocation: () -> LatLng? = { null }) :
         return card.copy(center = center, items = PlacesDistance.fill(center, card.items))
     }
 
+    /**
+     * A places card puts pins on a map, so each must come from a tool result (get_location, geocode, a page). With
+     * any pin nothing showed (a light model fills in plausible numbers), it is shown as a list instead, each place a
+     * Maps search for its name and address: no made-up point, no extra model call. A center nothing showed is dropped.
+     */
+    private fun grounded(card: CardSpec): CardSpec {
+        if (card !is PlacesCard) return card
+        if (card.items.all { sawCoordinates(it.lat, it.lng) }) {
+            return if (card.center?.let { sawCoordinates(it.lat, it.lng) } == false) card.copy(center = null) else card
+        }
+        return ResultsCard(
+            card.title,
+            card.items.take(ResultsCard.MAX_RESULTS).map { p ->
+                val query = listOfNotNull(p.name, p.address?.takeIf { it.isNotBlank() }).joinToString(", ")
+                ResultItem(p.name, p.address?.takeIf { it.isNotBlank() }, p.statusText, MAPS_SEARCH + java.net.URLEncoder.encode(query, "UTF-8"))
+            },
+        )
+    }
+
     /** Accepts the card as an object, or as a JSON string of one (some models stringify nested objects). */
     private fun showCard(args: JsonObject): ToolResult {
         val raw = args["card"] ?: throw ArgException("card required")
@@ -57,10 +82,15 @@ internal class ReplyModule(private val lastLocation: () -> LatLng? = { null }) :
             }
         } ?: raw
         return when (val parsed = CardJson.parse(element)) {
-            is CardParse.Ok -> ToolResult(
-                "OK: the card is showing. In your reply give the key point and one recommendation with its reason in 2-4 sentences; don't list the card's items again.",
-                null, null, null, card = measured(parsed.card),
-            )
+            is CardParse.Ok -> {
+                val card = grounded(parsed.card)
+                val shown = if (card === parsed.card || card is PlacesCard) "OK: the card is showing." else
+                    "OK: the card is showing as a list with map links: no tool result gave those coordinates."
+                ToolResult(
+                    "$shown In your reply give the key point and one recommendation with its reason in 2-4 sentences; don't list the card's items again.",
+                    null, null, null, card = measured(card),
+                )
+            }
             is CardParse.Error -> ToolResult(CardJson.ERROR_PREFIX + parsed.reason, null, null, null)
         }
     }
@@ -68,6 +98,9 @@ internal class ReplyModule(private val lastLocation: () -> LatLng? = { null }) :
     private companion object {
         /** A follow-up question is one short sentence on the cursor card. */
         const val FOLLOW_UP_CHARS = 200
+
+        /** Opens Maps (or the browser) searching for a place by name and address. */
+        const val MAPS_SEARCH = "https://www.google.com/maps/search/?api=1&query="
         private val USER_TEXT = setOf("show_card", "finish")
 
         val SPECS: List<ToolSpec> = listOf(
