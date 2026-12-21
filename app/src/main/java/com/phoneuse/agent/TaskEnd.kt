@@ -60,6 +60,26 @@ internal object EndQuestion {
 }
 
 /**
+ * finish's follow-up question as the user will see it. The model offers one with nearly every reply (finish requires
+ * the field) and the decision model chooses whether the card asks it. A generic offer ("Anything else?", "Let me know
+ * if you need more help") invites nothing a chat does not already, so it is dropped: only a real next step is asked.
+ */
+internal object FollowUp {
+    const val MAX_CHARS = 200
+
+    fun clean(text: String?): String? {
+        val q = text?.replace(Regex("\\s+"), " ")?.trim()?.take(MAX_CHARS)?.ifBlank { null } ?: return null
+        return q.takeUnless { FILLER.containsMatchIn(it.lowercase()) }
+    }
+
+    private val FILLER = Regex(
+        """\banything else\b|^anything more\b|^let me know if|^how (?:else )?can i (?:help|assist)""" +
+            """|^(?:do you )?need (?:any )?(?:more |further |other )?help\b|^(?:can|may|could|shall) i help (?:you )?with anything""" +
+            """|더 (?:도와|필요)|다른 (?:도움|건)""",
+    )
+}
+
+/**
  * A reply that slipped into Korean although the user wrote in another language: tool results, app text and old
  * notes can pull a light model into Korean. Code catches it, so it costs a call only when it happens.
  */

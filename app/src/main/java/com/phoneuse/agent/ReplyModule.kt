@@ -40,7 +40,7 @@ internal class ReplyModule(
             "OK", null, null, args.requireStr("summary"),
             stayInApp = args.bool("stay_in_app") == true,
             finishedOk = args.bool("success") != false,
-            followUp = args.str("follow_up")?.replace(Regex("\\s+"), " ")?.trim()?.take(FOLLOW_UP_CHARS)?.ifBlank { null },
+            followUp = FollowUp.clean(args.str("follow_up")),
         )
         else -> ToolResult("ERROR: unknown tool $name", null, null, null)
     }
@@ -125,9 +125,6 @@ internal class ReplyModule(
     }
 
     private companion object {
-        /** A follow-up question is one short sentence on the cursor card. */
-        const val FOLLOW_UP_CHARS = 200
-
         const val REPLY_HINT =
             "In your reply give the key point and one recommendation with its reason in 2-4 sentences; don't list the card's items again."
 
@@ -148,7 +145,7 @@ internal class ReplyModule(
                 "finish",
                 "End the task. The summary is the reply the user reads: the actual result in one or two short sentences, not just 'done'.",
                 schema(
-                    required = listOf("summary"),
+                    required = listOf("summary", "follow_up"),
                     props = mapOf(
                         "summary" to prop(
                             "string",
@@ -161,7 +158,7 @@ internal class ReplyModule(
                         "follow_up" to prop(
                             "string",
                             "One short question to the user: the natural next step you could do for them, or what " +
-                                "they must answer or decide. The app decides whether to show it. Leave it out when there is none.",
+                                "they must answer or decide. The app decides whether to show it. \"\" only when nothing follows.",
                         ),
                         "stay_in_app" to prop(
                             "boolean",

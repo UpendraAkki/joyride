@@ -19,6 +19,18 @@ class TaskEndTest {
         assertFalse(ReplyLanguage.slippedIntoKorean("pon un temporizador", "Tu temporizador está en marcha."))
     }
 
+    @Test fun aGenericOfferIsNoFollowUp() {
+        assertEquals("Want directions to Mondo Pizza?", FollowUp.clean("  Want directions\n to Mondo Pizza? "))
+        assertEquals("Should I set it for tomorrow too?", FollowUp.clean("Should I set it for tomorrow too?"))
+        assertNull(FollowUp.clean(""))
+        assertNull(FollowUp.clean("Anything else?"))
+        assertNull(FollowUp.clean("Is there anything else I can help you with?"))
+        assertNull(FollowUp.clean("Let me know if you need more help."))
+        assertNull(FollowUp.clean("Need any more help?"))
+        assertNull(FollowUp.clean("How else can I help?"))
+        assertNull(FollowUp.clean("더 필요한 거 있으세요?"))
+    }
+
     @Test fun theEndChoiceNeedsConfidence() {
         fun reply(choice: String, confidence: Double) =
             PilotReply(mapOf(EndQuestion.NAME to PilotAnswer(choice, confidence)), 10, 1)
