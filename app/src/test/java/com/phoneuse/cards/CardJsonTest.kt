@@ -158,6 +158,14 @@ class CardJsonTest {
         assertTrue(error("""{"kind":"places","title":"t","items":[$many]}""").contains("items"))
     }
 
+    @Test fun placesWithoutCoordinatesPointToAResultsCard() {
+        val noCoords = error("""{"kind":"places","title":"t","items":[{"name":"a","address":"Main St"}]}""")
+        assertTrue(noCoords, noCoords.startsWith("missing required fields: lat, lng"))
+        assertTrue(noCoords, noCoords.contains("kind results"))
+        val noName = error("""{"kind":"places","title":"t","items":[{"lat":37,"lng":127}]}""")
+        assertTrue(noName, !noName.contains("kind results"))
+    }
+
     @Test fun photosRequiresUris() {
         assertTrue(error("""{"kind":"photos","title":"t","uris":[]}""").contains("uris"))
         assertTrue(error("""{"kind":"photos","title":"t"}""").contains("uris"))

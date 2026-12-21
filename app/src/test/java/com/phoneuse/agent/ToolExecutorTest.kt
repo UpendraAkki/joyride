@@ -482,7 +482,7 @@ class ToolExecutorTest {
         assertTrue(r.output.startsWith("OK"))
 
         val missing = ex.execute(call("open_app", """{"name":"nothing"}"""), screenOf(base))
-        assertEquals("ERROR: app not found: nothing", missing.output)
+        assertEquals("ERROR: app not found: nothing (list_apps shows the installed names)", missing.output)
     }
 
     @Test fun batchRunsInOrderAndStopsOnError() = runTest {

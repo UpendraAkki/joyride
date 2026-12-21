@@ -59,7 +59,10 @@ object CardJson {
         val card = try {
             json.decodeFromJsonElement(CardSpec.serializer(), obj)
         } catch (e: MissingFieldException) {
-            return CardParse.Error("missing required fields: ${e.missingFields.joinToString(", ")}")
+            val missing = "missing required fields: ${e.missingFields.joinToString(", ")}"
+            // A place with no coordinates from a tool would be pinned at a guessed spot; a results card needs none.
+            val guess = kind == "places" && e.missingFields.any { it == "lat" || it == "lng" }
+            return CardParse.Error(if (guess) "$missing. Use lat and lng from a tool result, or kind results when you have none" else missing)
         } catch (e: SerializationException) {
             return CardParse.Error(shorten(e.message ?: "invalid format"))
         } catch (e: IllegalArgumentException) {

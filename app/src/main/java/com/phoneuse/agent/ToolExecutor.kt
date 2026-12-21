@@ -852,10 +852,8 @@ class ToolExecutor(
     }
 
     private suspend fun findPackage(name: String): String {
-        val apps = device.installedApps()
-        val hit = apps.firstOrNull { it.label.equals(name, ignoreCase = true) }
-            ?: apps.firstOrNull { it.label.contains(name, ignoreCase = true) }
-            ?: throw StepFail("app not found: $name")
+        val hit = AppMatch.find(name, device.installedApps())
+            ?: throw StepFail("app not found: $name (list_apps shows the installed names)")
         return hit.packageName
     }
 
