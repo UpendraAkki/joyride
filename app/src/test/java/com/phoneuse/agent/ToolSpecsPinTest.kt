@@ -120,8 +120,8 @@ class ToolSpecsPinTest {
         // Re-pinned for: scroll's amount and x/y (7b43c87), open_route's mode (b2d8485), RiskJudge's effect asked
         // for always as a question-ready phrase (55df447), finish's "DoThis bot chat" (73b6470); full list also
         // make_routine's once and its language rule (dff1c12, 0d2874b); finish's follow_up and short summary, English
-        // examples in specs and the risk judge (84e20e1); finish's follow_up as the natural next step.
-        const val BARE_HASH = "a6578763b8fa8ae8d6c34665f1626f91d88c3d9d9569c80e346ece292e8ce698"
-        const val FULL_HASH = "261a0fc3a69a5eeef9ec806392fd24a7c40090cf3e2903ea883058434d9125a0"
+        // examples in specs and the risk judge (84e20e1); finish's follow_up as the natural next step, then required.
+        const val BARE_HASH = "967409d223837f967db17b41d5a857c7262fffa28f501dec50f66479ad073fc4"
+        const val FULL_HASH = "f1f9dd8d299c213995ea3cb417dba05b5d7fbf69cf9d97f457b1597ed6fc74bb"
     }
 }
