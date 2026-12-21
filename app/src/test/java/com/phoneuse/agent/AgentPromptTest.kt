@@ -127,7 +127,7 @@ class AgentPromptTest {
         assertEquals("medium", AnswerLength.NORMAL.verbosity)
         assertEquals("high", AnswerLength.LONG.verbosity)
         val short = AgentPrompt.build(Personalization(length = AnswerLength.SHORT), memoryOn = false, autoRemember = false)
-        assertTrue("very short, one sentence" in short)
+        assertTrue("Answer length: short, one sentence" in short)
         val long = AgentPrompt.build(Personalization(length = AnswerLength.LONG), memoryOn = false, autoRemember = false)
         assertTrue("thorough" in long)
     }

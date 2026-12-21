@@ -843,7 +843,8 @@ class AgentLoopTest {
         assertTrue(model.inputs[0].any { it is InputItem.UserText && it.text.startsWith("[앱 조작 요령 · com.app]") })
         val done = events.filterIsInstance<AgentEvent.DeviceTaskDone>().single()
         assertEquals("com.app", done.packageName)
-        assertEquals(listOf("탭: A", "탭: A"), done.actions)
+        // Tips go back to the model: English whatever the phone's language.
+        assertEquals(listOf("Tap: A", "Tap: A"), done.actions)
         assertTrue(events.indexOf(done) < events.indexOfFirst { it is AgentEvent.Finished })
     }
 

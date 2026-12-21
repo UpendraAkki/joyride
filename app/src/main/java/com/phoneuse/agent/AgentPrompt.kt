@@ -238,7 +238,7 @@ object AgentPrompt {
         )
         append(
             when (p.length) {
-                AnswerLength.SHORT -> "\n- Answer length: very short, one sentence."
+                AnswerLength.SHORT -> "\n- Answer length: short, one sentence."
                 AnswerLength.NORMAL -> "\n- Answer length: short and conversational, key point first."
                 AnswerLength.LONG -> "\n- Answer length: thorough: reasons, options, examples and caveats, nothing left out."
             },
