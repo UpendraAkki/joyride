@@ -445,6 +445,10 @@ class AgentLoop(
             }
         }
         var finishChecked = false
+        // The user said no to a confirmation: nothing but finish runs after it (see UserDeclined). Told once and
+        // still not finishing, the run ends with a plain line.
+        var declined = false
+        var declineBounces = 0
         // Asked to do something on the phone but finishing before touching it: a light model sometimes answers a
         // loosely worded (often spoken) request with an unrelated reply. Send it back to the phone once.
         var idleFinishChecked = false
@@ -453,7 +457,7 @@ class AgentLoop(
         // would set a second alarm or send a second message).
         var toolActed = false
         fun needIdleFinishCheck(): Boolean {
-            if (idleFinishChecked || deviceUsed || toolActed || !PHONE_ACTION.containsMatchIn(message)) return false
+            if (declined || idleFinishChecked || deviceUsed || toolActed || !PHONE_ACTION.containsMatchIn(message)) return false
             idleFinishChecked = true
             return true
         }
@@ -467,7 +471,8 @@ class AgentLoop(
         suspend fun finishCheckFor(answer: String, followUp: String? = null): String? {
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
-            if (!finishCheck || finishChecked || !deviceUsed || step < minSteps) return null
+            // After the user's no, the request is meant to stay part-done: no review pushes to finish it.
+            if (declined || !finishCheck || finishChecked || !deviceUsed || step < minSteps) return null
             // One request: the review, and where the screen goes if the reply stands.
             val reply = decide(
                 FinishReview.input(asked.toString(), trail, answer, current, followUp),
@@ -516,10 +521,13 @@ class AgentLoop(
                 instructed.forEach { asked.append("\n\nLater instruction from the user: ").append(it) }
                 lastUserWords = instructed.last()
                 pilotMayAct = false
+                // The user wrote again after saying no: their new words lead from here.
+                declined = false
+                declineBounces = 0
             }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             val pilotScreen = current
-            if (pilot != null && !pilotDown && pilotMayAct && pilotScreen != null && deviceUsed && step >= 1 &&
+            if (pilot != null && !pilotDown && !declined && pilotMayAct && pilotScreen != null && deviceUsed && step >= 1 &&
                 pilotStreak < PILOT_STREAK && !pilotScreen.captureBlocked && !steering.pending()
             ) {
                 val move = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen))
@@ -546,7 +554,9 @@ class AgentLoop(
                     if (result.output.startsWith("ERROR") || result.output.startsWith("CANCELLED")) pilotStreak = PILOT_STREAK
                     val from = pilotScreen.takeIf { call.name in LOOP_GUARDED }
                     val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
-                    val annotated = annotate(result.output, step, pilotAction, result.screen, from, circling)
+                    if (UserDeclined.inOutput(result.output)) declined = true
+                    val pilotOutput = if (declined) UserDeclined.withNote(result.output) else result.output
+                    val annotated = annotate(pilotOutput, step, pilotAction, result.screen, from, circling)
                     addOutput(InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotated), result.screen)
                     result.screenshot?.let { addImage(input, it) }
                     result.screen?.let { current = it }
@@ -659,6 +669,7 @@ class AgentLoop(
             // Whether this turn ran a screen action, and whether anything in it keeps the pilot out of the next step.
             var screenActed = false
             var pilotBlocked = false
+            var bounced = false
             for (call in turn.calls) {
                 // Parallel calls exist so a plan update or data lookups can ride along with the action; any other
                 // screen action after the first is sent back unrun, since it was chosen on a screen that is gone.
@@ -667,6 +678,13 @@ class AgentLoop(
                     pilotBlocked = true
                     input += call
                     addOutput(InputItem.FunctionOutput(call.callId, if (ended) AFTER_FINISH else ONE_ACTION), null)
+                    continue
+                }
+                if (declined && call.name != "finish") {
+                    bounced = true
+                    pilotBlocked = true
+                    input += call
+                    addOutput(InputItem.FunctionOutput(call.callId, UserDeclined.NOT_RUN), null)
                     continue
                 }
                 if (!deviceUsed && (call.name in ToolExecutor.DEVICE_TOOLS || call.name == "delegate")) {
@@ -718,7 +736,9 @@ class AgentLoop(
                     }
                     val r = runHelper(helper, call, step, progress, observations)
                     recorder.step(call, screenBefore, Helper.output(r))
-                    addOutput(InputItem.FunctionOutput(call.callId, annotate(Helper.output(r), step, description, r.screen)), r.screen)
+                    if (!r.ok && r.report == Helper.USER_CANCELLED) declined = true
+                    val helperOutput = if (declined) UserDeclined.withNote(Helper.output(r)) else Helper.output(r)
+                    addOutput(InputItem.FunctionOutput(call.callId, annotate(helperOutput, step, description, r.screen)), r.screen)
                     r.screen?.let { current = it }
                     continue
                 }
@@ -736,6 +756,8 @@ class AgentLoop(
                 if (BuildConfig.DEBUG) {
                     TRACE.info("step=$step call=${call.name} args=${call.argumentsJson.take(300)} -> ${result.output.take(1500).replace('\n', '|')}")
                 }
+                val declinedNow = !declined && UserDeclined.inOutput(result.output)
+                if (declinedNow) declined = true
                 // The user wrote while the run was finishing: it goes on with the new instruction instead.
                 val idleRecheck = result.finishedSummary != null && needIdleFinishCheck()
                 val languageRecheck = !idleRecheck && result.finishedSummary != null &&
@@ -752,6 +774,7 @@ class AgentLoop(
                     languageRecheck -> ReplyLanguage.NOTE
                     recheck != null -> recheck
                     overridden -> NOT_FINISHED
+                    declinedNow -> UserDeclined.withNote(result.output)
                     else -> result.output
                 }
                 val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
@@ -793,6 +816,12 @@ class AgentLoop(
                     emit(AgentEvent.Finished(result.finishedSummary, stayHonoured, result.followUp, end))
                     return
                 }
+            }
+            if (bounced && ++declineBounces > 1) {
+                reportTimings()
+                val korean = lastUserWords.any { it in '\uAC00'..'\uD7A3' }
+                emit(AgentEvent.Finished(if (korean) "알겠어요, 여기서 멈출게요." else "Okay, I stopped there."))
+                return
             }
             pilotMayAct = screenActed && !pilotBlocked
             watch = executor.takeWatch()

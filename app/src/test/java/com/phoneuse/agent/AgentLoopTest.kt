@@ -1382,6 +1382,48 @@ class AgentLoopTest {
         assertTrue(gate.confirms.toString(), gate.confirms.any { it.first == RiskCategory.DELETE })
     }
 
+    /** Pages with a delete button (index 2) that each differ in words. */
+    private val deletePages = (1..80).map { n ->
+        snap.copy(roots = listOf(button("A", 100), button("삭제", 200), button("Page " + "x".repeat(n), 900)))
+    }
+
+    private fun touches(dev: FakeDeviceController) = dev.calls.count { it.startsWith("click(") || it.startsWith("tap(") }
+
+    @Test fun afterTheUserSaysNoOnlyFinishRuns() = runTest {
+        val gate = FakeUserGate().apply { confirmResult = false }
+        val dev = FakeDeviceController(deletePages)
+        val pilot = FakePilot(::tapB)
+        val model = FakeModelClient(listOf(turn(call("tap", """{"index":2}""")), tap(), finish()))
+        val events = AgentLoop(model, ToolExecutor(dev, gate), SteeringQueue(), 60, pilot = pilot)
+            .run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals("완료", (events.last() as AgentEvent.Finished).summary)
+        assertEquals(RiskCategory.DELETE, gate.confirms.single().first)
+        // The no reaches the model with the note; doing it another way is not run: no touch, no pilot step.
+        val declined = model.inputs[1].filterIsInstance<InputItem.FunctionOutput>().last().output
+        assertTrue(declined, declined.startsWith("CANCELLED by user") && declined.contains(UserDeclined.NOTE))
+        assertEquals(UserDeclined.NOT_RUN, model.inputs[2].filterIsInstance<InputItem.FunctionOutput>().last().output)
+        assertEquals(0, touches(dev))
+        assertEquals(0, pilot.steps)
+    }
+
+    @Test fun aModelThatKeepsGoingAfterANoIsStoppedByTheApp() = runTest {
+        val gate = FakeUserGate().apply { confirmResult = false }
+        val dev = FakeDeviceController(deletePages)
+        val model = FakeModelClient(listOf(turn(call("tap", """{"index":2}""")), tap(), tap(), tap()))
+        val events = AgentLoop(model, ToolExecutor(dev, gate), SteeringQueue(), 60)
+            .run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(AgentEvent.Finished("Okay, I stopped there."), events.last())
+        assertEquals(3, model.calls)
+        assertEquals(0, touches(dev))
+    }
+
+    @Test fun aYesKeepsTheRunGoing() = runTest {
+        val dev = FakeDeviceController(deletePages)
+        val model = FakeModelClient(listOf(turn(call("tap", """{"index":2}""")), tap(), finish()))
+        AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), 60).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(2, touches(dev))
+    }
+
     @Test fun thePilotNeverOffersADisabledButton() {
         val screen = com.phoneuse.screen.TreeCompressor.compress(
             ScreenSnapshot("com.app", 1080, 2400, listOf(button("Send", 100).copy(enabled = false), button("Back", 300))),

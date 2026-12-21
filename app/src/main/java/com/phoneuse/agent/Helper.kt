@@ -128,7 +128,7 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
             // count, never the screen below them ("Flight status: CANCELLED" is not the user's answer).
             val head = out.substringBefore("\n\n# Screen")
             if (head.startsWith("CANCELLED") || head.contains(": CANCELLED by user")) {
-                return Result(false, "the user cancelled a step; stopped", current, scrolls, step)
+                return Result(false, USER_CANCELLED, current, scrolls, step)
             }
             if (!out.startsWith("ERROR")) scrolls += scrollsIn(call)
         }
@@ -171,6 +171,9 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
         }
 
         /** The main model's delegate result, with the screen the helper ended on. */
+        /** The report when the user said no to one of the helper's steps. */
+        const val USER_CANCELLED = "the user cancelled a step; stopped"
+
         fun output(r: Result): String = buildString {
             append(if (r.ok) "DELEGATE DONE" else "DELEGATE INCOMPLETE")
             append(" (helper steps: ").append(r.steps).append(", scrolls: ").append(r.scrolls).append(")\n")
