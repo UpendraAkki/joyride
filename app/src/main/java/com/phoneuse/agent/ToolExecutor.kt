@@ -353,8 +353,8 @@ class ToolExecutor(
      * made the call; its user_authorized never counts (it did not see what the user wrote).
      */
     suspend fun execute(
-        call: InputItem.FunctionCall, current: CompressedScreen?, fromHelper: Boolean = false,
-        onFact: suspend (ActionFact) -> Unit = {}, fromPilot: Boolean = false,
+        call: InputItem.FunctionCall, current: CompressedScreen?, fromHelper: Boolean = false, fromPilot: Boolean = false,
+        onFact: suspend (ActionFact) -> Unit = {},
     ): ToolResult {
         helperCall = fromHelper
         pilotCall = fromPilot
