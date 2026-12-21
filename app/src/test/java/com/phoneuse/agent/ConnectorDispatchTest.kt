@@ -50,25 +50,25 @@ class ConnectorDispatchTest {
         assertEquals(Confidence.GUESS, store.observe().first().single().confidence)
     }
 
-    @Test fun sendConfirmOffNeverWidensARoutineRun() = runTest {
-        // A routine with a saved message (fixedSend) and the switch off: a mail to someone else still shows the card.
+    @Test fun aRoutineWithASavedMessageStillAsksForAMailToSomeoneElse() = runTest {
+        // A routine (STRICT, see AgentRunner) with a saved message (fixedSend): a mail to someone else, even claimed, shows the card.
         val gate = FakeUserGate().apply { confirmResult = false }
         val ex = ToolExecutor(
             FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))), gate,
             connectors = FakeConnectors(),
-            confirmSend = false,
+            confirmMode = ConfirmMode.STRICT,
             fixedSend = FixedSend("엄마", "집 왔어요"),
         )
-        ex.execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss@example.com"}"""), null)
+        ex.execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss@example.com","user_authorized":true}"""), null)
         assertEquals(RiskCategory.SEND, gate.confirms.single().first)
     }
 
-    @Test fun withTheSwitchOffAConnectorSendSkipsTheCardOnlyWhenClaimedOnACleanRun() = runTest {
-        fun executor(gate: FakeUserGate, connectors: FakeConnectors = FakeConnectors()) = ToolExecutor(
+    @Test fun inAutoModeAConnectorSendSkipsTheCardOnlyWhenClaimedOnACleanRun() = runTest {
+        fun executor(gate: FakeUserGate, connectors: FakeConnectors = FakeConnectors(), mode: ConfirmMode = ConfirmMode.AUTO) = ToolExecutor(
             FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))), gate,
-            connectors = connectors, confirmSend = false,
+            connectors = connectors, confirmMode = mode,
         )
-        // The model wrote the mail: it asks, switch or not.
+        // The model wrote the mail: it asks.
         val asked = FakeUserGate()
         executor(asked).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss"}"""), null)
         assertEquals(RiskCategory.SEND, asked.confirms.single().first)
@@ -86,6 +86,15 @@ class ConnectorDispatchTest {
         ex.markThirdParty()
         ex.execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss","user_authorized":true}"""), null)
         assertEquals(RiskCategory.SEND, tainted.confirms.single().first)
+
+        // STRICT asks even for the claimed send on a clean run; FULL_ACCESS never asks for a send, claimed or not.
+        val strict = FakeUserGate()
+        executor(strict, mode = ConfirmMode.STRICT).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss","user_authorized":true}"""), null)
+        assertEquals(RiskCategory.SEND, strict.confirms.single().first)
+        val full = FakeUserGate()
+        executor(full, mode = ConfirmMode.FULL_ACCESS).also { it.markThirdParty() }
+            .execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss"}"""), null)
+        assertTrue(full.confirms.isEmpty())
     }
 
     @Test fun withoutConnectorsTheNamesAreUnknown() = runTest {

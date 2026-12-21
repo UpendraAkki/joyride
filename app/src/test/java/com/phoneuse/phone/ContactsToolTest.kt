@@ -22,7 +22,7 @@ class ContactsToolTest {
         val r = tool.find(" 민수 ")
         assertTrue(r.text, r is PhoneReply.Ok && r.text.contains("\"name\":\"김민수\"") && r.text.contains("\"phones\":[\"010-1234-5678\"]"))
         assertEquals(listOf("민수"), source.asked)
-        assertTrue(tool.find("없는사람").text.startsWith("결과 없음"))
+        assertTrue(tool.find("없는사람").text.startsWith("No results"))
         assertTrue(tool.find(" ") is PhoneReply.Failed)
     }
 
@@ -30,7 +30,7 @@ class ContactsToolTest {
     fun returnsPermissionNeededWhenDenied() {
         source.permitted = false
         val r = tool.find("민수")
-        assertTrue(r.text, r.text.startsWith("권한 필요: 연락처"))
+        assertTrue(r.text, r.text.startsWith("Permission needed: 연락처"))
         assertEquals(listOf("android.permission.READ_CONTACTS"), (r as PhoneReply.PermissionNeeded).permissions)
         assertTrue(source.asked.isEmpty())
     }

@@ -66,7 +66,7 @@ class CardActionsTest {
                 ),
             ),
         )
-        assertEquals("알림 요약: '답장 필요' 2개: 1. 19:12; 2. / '그룹 2' 1개: 1.", s)
+        assertEquals("Notification digest: '답장 필요' (2): 1. 19:12; 2. / 'group 2' (1): 1.", s)
     }
 
     @Test

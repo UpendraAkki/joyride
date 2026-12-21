@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.phoneuse.agent.AnswerLength
+import com.phoneuse.agent.ConfirmMode
 import com.phoneuse.agent.Personalization
 import com.phoneuse.security.KeystoreSecretBox
 import com.phoneuse.security.SecretBox
@@ -183,10 +184,11 @@ class SettingsStore internal constructor(
     val retentionDays: Flow<Int> = store.data.map { prefs -> prefs[RETENTION]?.takeIf { it in RETENTION_OPTIONS } ?: 0 }
 
     /**
-     * Settings "메시지 보내기 전 확인": SEND (messages, mail, posts) and CHANGE (alarm, wallpaper) ask first; on by
-     * default. MONEY, SECURITY and DELETE always ask, and send_sms always asks, whatever this says.
+     * Settings "Confirmations": which actions ask first (see agent/ConfirmPolicyGate.kt ConfirmPolicy); AUTO by default.
+     * Payments, installs and security ask in every mode. Read at run start; routines always run STRICT. The older
+     * "confirm before sending" switch (confirm_send, on or off) maps to AUTO and is dropped ([dropRetiredPrefs]).
      */
-    val confirmSend: Flow<Boolean> = store.data.map { it[CONFIRM_SEND] ?: true }
+    val confirmMode: Flow<ConfirmMode> = store.data.map { prefs -> enumOf(prefs[CONFIRM_MODE], ConfirmMode.AUTO) }
 
     /**
      * Settings "AI 안전 검사": the acting model's own declaration of what a tap or typing will do counts on top of the
@@ -401,8 +403,8 @@ class SettingsStore internal constructor(
         store.edit { it[RETENTION] = v }
     }
 
-    suspend fun setConfirmSend(v: Boolean) {
-        store.edit { it[CONFIRM_SEND] = v }
+    suspend fun setConfirmMode(v: ConfirmMode) {
+        store.edit { it[CONFIRM_MODE] = v.name }
     }
 
     suspend fun setAssistAction(v: AssistAction) {
@@ -491,8 +493,13 @@ class SettingsStore internal constructor(
         private val LEGACY_API_KEY = stringPreferencesKey("api_key")
         /** The older ChatGPT sign-in's tokens; see [dropRetiredSecrets]. */
         private val RETIRED_SECRETS = listOf(stringPreferencesKey("secret_chatgpt_tokens"))
-        /** The usage limit's alert and fast-mode cut switches; see [dropRetiredPrefs]. */
-        private val RETIRED_PREFS = listOf(booleanPreferencesKey("usage_alert_80"), booleanPreferencesKey("usage_auto_fast_off"))
+        /**
+         * The usage limit's alert and fast-mode cut switches, and "confirm before sending" (replaced by
+         * [confirmMode]; both of its values map to AUTO); see [dropRetiredPrefs].
+         */
+        private val RETIRED_PREFS = listOf(
+            booleanPreferencesKey("usage_alert_80"), booleanPreferencesKey("usage_auto_fast_off"), booleanPreferencesKey("confirm_send"),
+        )
         private val NOTIF_ASKED = booleanPreferencesKey("notifications_asked")
         private val SETUP_DONE = booleanPreferencesKey("setup_done")
         private val PLAN_WELCOME = booleanPreferencesKey("plan_welcome_shown")
@@ -524,7 +531,7 @@ class SettingsStore internal constructor(
         const val DAY_MINUTES = 24 * 60
 
         private val RETENTION = intPreferencesKey("retention_days")
-        private val CONFIRM_SEND = booleanPreferencesKey("confirm_send")
+        private val CONFIRM_MODE = stringPreferencesKey("confirm_mode")
         private val RISK_JUDGE = booleanPreferencesKey("risk_judge")
         private val UNDERSTAND_NOTIFICATIONS = booleanPreferencesKey("understand_notifications")
         private val UNDERSTAND_NOTICE = booleanPreferencesKey("understand_notice_shown")

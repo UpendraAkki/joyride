@@ -154,12 +154,12 @@ class PeopleModuleTest {
         callsAllowed = false
         writable = false
         val denied = run(m, "recent_calls", "{}")
-        assertTrue(denied.output, denied.output.startsWith("권한 필요: 통화 기록") && denied.output.contains("[권한 허용]"))
+        assertTrue(denied.output, denied.output.startsWith("Permission needed: 통화 기록") && denied.output.contains("[권한 허용]"))
         assertEquals(PermissionCard("통화 기록", listOf("android.permission.READ_CALL_LOG")), denied.card)
         assertNull(run(m, "recent_calls", "{}").card)
         // Another label brings its own card, once.
         val save = run(m, "add_contact", minsu)
-        assertTrue(save.output, save.output.startsWith("권한 필요: 연락처 저장"))
+        assertTrue(save.output, save.output.startsWith("Permission needed: 연락처 저장"))
         assertEquals(PermissionCard("연락처 저장", listOf("android.permission.WRITE_CONTACTS")), save.card)
         assertNull(run(m, "add_contact", minsu).card)
         assertTrue(gate.confirms.isEmpty())

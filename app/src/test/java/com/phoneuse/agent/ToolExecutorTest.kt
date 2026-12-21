@@ -328,24 +328,24 @@ class ToolExecutorTest {
         assertTrue(r.output.startsWith("OK"))
     }
 
-    @Test fun sendConfirmCanBeDisabledButMoneyAndDeleteCannot() = runTest {
+    @Test fun autoAsksForSendsTheUserDidNotAskForAndAlwaysForMoneyDeleteAndSecurity() = runTest {
         val screen = snap("보내기", "결제하기", "삭제", "로그인")
         val dev = FakeDeviceController(listOf(screen))
         val gate = FakeUserGate()
-        val ex = ToolExecutor(dev, gate, confirmSend = false)
+        val ex = ToolExecutor(dev, gate, confirmMode = ConfirmMode.AUTO)
 
-        // A send the model wrote still asks with the switch off: only the user's own message can skip it.
+        // A send the model wrote asks: only the user's own message can skip it.
         assertTrue(ex.execute(call("tap", """{"index":1}"""), screenOf(screen)).output.startsWith("OK"))
         assertEquals(RiskCategory.SEND, gate.confirms.single().first)
         gate.confirms.clear()
         val field = ScreenSnapshot("com.app", 1080, 2400, listOf(button("입력", 100, editable = true)))
-        val typed = ToolExecutor(FakeDeviceController(listOf(field)), gate, confirmSend = false)
+        val typed = ToolExecutor(FakeDeviceController(listOf(field)), gate, confirmMode = ConfirmMode.AUTO)
             .execute(call("type_text", """{"index":1,"text":"hi","submit":true}"""), screenOf(field))
         assertTrue(typed.output, typed.output.startsWith("OK"))
         assertEquals(RiskCategory.SEND, gate.confirms.single().first)
         gate.confirms.clear()
 
-        // MONEY, DELETE and SECURITY still ask (the user's always-confirm scope).
+        // MONEY, DELETE (not asked for) and SECURITY ask.
         gate.confirmResult = false
         for (i in 2..4) {
             assertEquals("CANCELLED by user", ex.execute(call("tap", """{"index":$i}"""), screenOf(screen)).output)
@@ -354,9 +354,44 @@ class ToolExecutorTest {
 
         // A run whose text the user did not write (a card button) still asks before sending.
         val cardGate = FakeUserGate().apply { confirmResult = false }
-        val card = ToolExecutor(FakeDeviceController(listOf(screen)), cardGate, trustUserAuthorized = false, confirmSend = false)
-        assertEquals("CANCELLED by user", card.execute(call("tap", """{"index":1}"""), screenOf(screen)).output)
+        val card = ToolExecutor(FakeDeviceController(listOf(screen)), cardGate, trustUserAuthorized = false)
+        assertEquals("CANCELLED by user", card.execute(call("tap", """{"index":1,"user_authorized":true}"""), screenOf(screen)).output)
         assertEquals(RiskCategory.SEND, cardGate.confirms.single().first)
+    }
+
+    @Test fun fullAccessAsksOnlyForMoneyAndSecurity() = runTest {
+        val screen = snap("보내기", "결제하기", "삭제", "로그인")
+        val gate = FakeUserGate().apply { confirmResult = false }
+        val ex = ToolExecutor(FakeDeviceController(listOf(screen)), gate, confirmMode = ConfirmMode.FULL_ACCESS)
+        ex.markThirdParty()
+        // A send and a delete nobody asked for go without a card, even after third-party text.
+        assertTrue(ex.execute(call("tap", """{"index":1}"""), screenOf(screen)).output.startsWith("OK"))
+        assertTrue(ex.execute(call("tap", """{"index":3}"""), screenOf(screen)).output.startsWith("OK"))
+        val field = ScreenSnapshot("com.app", 1080, 2400, listOf(button("입력", 100, editable = true)))
+        val typed = ToolExecutor(FakeDeviceController(listOf(field)), gate, confirmMode = ConfirmMode.FULL_ACCESS)
+            .execute(call("type_text", """{"index":1,"text":"hi","submit":true}"""), screenOf(field))
+        assertTrue(typed.output, typed.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        // Paying and signing in still ask.
+        assertEquals("CANCELLED by user", ex.execute(call("tap", """{"index":2}"""), screenOf(screen)).output)
+        assertEquals("CANCELLED by user", ex.execute(call("tap", """{"index":4}"""), screenOf(screen)).output)
+        assertEquals(listOf(RiskCategory.MONEY, RiskCategory.SECURITY), gate.confirms.map { it.first })
+    }
+
+    @Test fun strictAsksEvenForASendTheUserAskedFor() = runTest {
+        val sendScreen = snap("보내기")
+        val gate = FakeUserGate().apply { confirmResult = false }
+        val ex = ToolExecutor(FakeDeviceController(listOf(sendScreen)), gate, confirmMode = ConfirmMode.STRICT)
+        val r = ex.execute(call("tap", """{"index":1,"user_authorized":true}"""), screenOf(sendScreen))
+        assertEquals("CANCELLED by user", r.output)
+        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        gate.confirms.clear()
+        val field = ScreenSnapshot("com.app", 1080, 2400, listOf(button("입력", 100, editable = true)))
+        val strict = ToolExecutor(FakeDeviceController(listOf(field)), gate, confirmMode = ConfirmMode.STRICT)
+        strict.userSaid("hi")
+        val typed = strict.execute(call("type_text", """{"index":1,"text":"hi","submit":true,"user_authorized":true}"""), screenOf(field))
+        assertEquals("CANCELLED by user", typed.output)
+        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
     }
 
     @Test fun textOnlySettingKeepsScreenshotsOut() = runTest {
@@ -369,14 +404,14 @@ class ToolExecutorTest {
     @Test fun suggestedRunIsTaintedFromItsFirstStep() = runTest {
         // A side-button suggestion's prompt was written from screen text. AgentRunner marks the run
         // third-party before its first step, so a search typed or a link opened from it runs under taint and a
-        // later send still asks, with the "보내기 전 확인" switch off and the run otherwise user-trusted.
+        // later send still asks in AUTO, the run otherwise user-trusted.
         val search = ScreenSnapshot(
             "com.app", 1080, 2400,
             listOf(button("", 100, editable = true).copy(hint = "검색"), button("보내기", 200)),
         )
         val dev = FakeDeviceController(List(6) { search })
         val gate = FakeUserGate().apply { confirmResult = false }
-        val ex = ToolExecutor(dev, gate, confirmSend = false).also { it.markThirdParty() }
+        val ex = ToolExecutor(dev, gate, confirmMode = ConfirmMode.AUTO).also { it.markThirdParty() }
         assertTrue(ex.thirdPartySeen)
 
         val typed = ex.execute(call("type_text", """{"index":1,"text":"cats","submit":true}"""), screenOf(search))
@@ -1492,7 +1527,7 @@ class ToolExecutorTest {
     @Test fun fileToolsWithoutPermissionReturnError() = runTest {
         val (_, _, ex) = setup()
         val r = ex.execute(call("list_dir", """{"path":"/storage/emulated/0"}"""), null)
-        assertEquals("ERROR: 모든 파일 접근 권한이 필요해요", r.output)
+        assertEquals("ERROR: the all-files access permission is needed", r.output)
     }
 
     @Test fun moveFilesRunsWithoutAConfirmationAndNamesWhatItDid() = runTest {
@@ -1740,7 +1775,7 @@ class ToolExecutorTest {
         // Saying it again: nothing new, so no "기억했어요 [취소]" that would delete the old memory.
         val again = ex.execute(call("remember", """{"text":"오이는  싫어함","kind":"habit"}"""), null)
         assertNull(again.remembered)
-        assertTrue(again.output, "이미 기억하고 있어요" in again.output)
+        assertTrue(again.output, "already remembered" in again.output)
         assertEquals(1, store.observe().first().size)
     }
 

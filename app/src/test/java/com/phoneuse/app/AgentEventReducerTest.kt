@@ -75,6 +75,32 @@ class AgentEventReducerTest {
         }
     }
 
+    @Test fun theFinalReplyIsSaidWholeAsPlainWords() {
+        val f = reduce(start, AgentEvent.Finished("**Done.** Your alarm is set for *7:00*.\n\n- Snooze: 5 min"))
+        val plain = "Done. Your alarm is set for 7:00. Snooze: 5 min"
+        assertEquals("완료: $plain", f.lines.last())
+        assertEquals(plain, f.said?.text)
+        assertEquals(true, f.said?.whole)
+        assertEquals(plain, f.saidLog.last())
+    }
+
+    @Test fun aBlankFinalReplySaysNothing() {
+        val f = reduce(start, AgentEvent.Finished("  "))
+        assertEquals(null, f.said)
+        assertEquals(emptyList<String>(), f.saidLog)
+    }
+
+    @Test fun spokenLinesArePlainAndNotWhole() {
+        val s = reduce(start, AgentEvent.Log("Opening **Settings** now"))
+        assertEquals("Opening Settings now", s.said?.text)
+        assertEquals(false, s.said?.whole)
+        assertEquals(listOf("Opening Settings now"), s.saidLog)
+        // The dock keeps the line as it came.
+        assertEquals("Opening **Settings** now", s.lines.last())
+        val again = said(s, "Opening Settings now")
+        assertEquals((s.said?.id ?: 0) + 1, again.said?.id)
+    }
+
     @Test fun cancelledGoesIdleWithStoppedLine() {
         val s = reduce(start.copy(phase = AgentPhase.ACTING), AgentEvent.Cancelled)
         assertEquals(AgentPhase.IDLE, s.phase)

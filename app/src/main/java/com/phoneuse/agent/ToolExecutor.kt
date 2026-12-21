@@ -39,6 +39,8 @@ data class ToolResult(
     val stayInApp: Boolean = false,
     /** finish's success (default true); false when the model reported the task could not be done. */
     val finishedOk: Boolean = true,
+    /** finish's follow_up: one short question for the user about what is left to answer, decide or do. */
+    val followUp: String? = null,
     /** A memory remember saved; the reply shows "기억했어요 · <text> [취소]" for it. */
     val remembered: MemoryRef? = null,
     /** A memory forget removed; the reply shows "잊었어요 · <text> [되돌리기]" for it. */
@@ -88,7 +90,7 @@ private class WithheldScreen(val screen: CompressedScreen) : Exception("screen c
 
 /**
  * [trustUserAuthorized] false (a run started from a card button, whose text the user did not write) makes
- * every SEND ask for confirmation even when the model sets user_authorized.
+ * every SEND ask for confirmation even when the model sets user_authorized (unless the mode is FULL_ACCESS).
  */
 class ToolExecutor(
     private val device: DeviceController,
@@ -104,19 +106,19 @@ class ToolExecutor(
     /** make_routine; null leaves it out. */
     routines: RoutineAccess? = null,
     /**
-     * Settings "메시지 보내기 전 확인" (see [ConfirmPolicy]): false lets SEND and CHANGE go without a card. It applies
-     * only where the user wrote the request ([trustUserAuthorized]); send_sms, MONEY and SECURITY always ask, and
-     * DELETE asks unless the user asked for that deletion ([deleteSkips]).
+     * Settings "Confirmations" (see [ConfirmPolicy]): which cards show. MONEY and SECURITY always ask; AUTO skips a
+     * send or delete the user's own words cover and every CHANGE, STRICT asks for all, FULL_ACCESS only for MONEY
+     * and SECURITY. A routine runs STRICT, where only its own saved message ([fixedSend]) skips the card.
      */
-    confirmSend: Boolean = true,
+    private val confirmMode: ConfirmMode = ConfirmMode.AUTO,
     /** Settings "모델에 보내는 화면 내용: 글자만": false keeps screenshots out of the run (the screen tree still goes). */
     private val screenshots: Boolean = true,
     /** "Smart": a screenshot goes with a screen only when its element list says too little to act on. */
     private val autoShots: Boolean = false,
     /**
      * An earlier run of this conversation read third-party text (ChatRepository.thirdPartySeen): its
-     * history may carry that text, so remember only guesses, user_authorized is ignored, the confirm setting
-     * does not skip cards and a typed confirmed write is refused. The card's own button still saves.
+     * history may carry that text, so remember only guesses, user_authorized is ignored (a claimed send asks unless
+     * the mode is FULL_ACCESS) and a typed confirmed write is refused. The card's own button still saves.
      */
     private val historyTainted: Boolean = false,
     /** A routine run's saved message: user_authorized then skips SEND only for exactly it (see [FixedSend]). */
@@ -125,18 +127,31 @@ class ToolExecutor(
     appContext: android.content.Context? = null,
     /** Settings "AI 안전 검사": the acting model's inline risk declaration counts (see [RiskJudge]); false = keywords only. */
     private val inlineRisk: Boolean = false,
+    /**
+     * The free decision model's answer to "what does this step do?" ([RiskQuestion]): asked only for a step the
+     * keywords are unsure of that no model labelled (see [classifyIfUnsure]); null = never asked, keywords decide.
+     */
+    private val riskClassifier: (suspend (step: String, screenText: String) -> RiskJudge.Judgment?)? = null,
     /** Builds the run's tool modules; tests may add one (see [ToolRegistry] for adding a module for real). */
     registry: (ToolDeps) -> List<ToolModule> = ToolRegistry::modules,
 ) {
     /**
-     * The gate for every confirmation the setting may skip; send_sms keeps [gate] (it always asks). Decided at each
-     * confirmation: a card is skipped only while the switch is off, the user wrote the request, the history is clean
-     * and this run has not read third-party text so far (a screen, a notification, a mail). A routine run ignores the
-     * switch (its only skip is its own [fixedSend] match; the runner also passes confirmSend for every routine).
+     * The tool modules' gate: a card shows only when [ConfirmPolicy] asks for it in [confirmMode]. A module checks
+     * first whether the user's own words asked for exactly this (see [covers]); a connector's user_authorized claim
+     * counts only while the user wrote the request, the history is clean and this run has read no third-party text
+     * so far (a screen, a notification, a mail). Screen steps decide in [confirmationFor] and ask [gate] directly.
      */
-    private val confirming: UserGate = ConfirmPolicyGate(gate) {
-        confirmSend || !trustUserAuthorized || historyTainted || runThirdParty || fixedSend != null
+    private val confirming: UserGate = ConfirmPolicyGate(gate, { confirmMode }) {
+        !trustUserAuthorized || historyTainted || runThirdParty || fixedSend != null || helperCall
     }
+
+    /**
+     * Whether [confirmMode] lets an action of [category] that the user's own words asked for go without a card: the
+     * modules' "the user asked for exactly this" checks count only then (never in STRICT).
+     */
+    private fun covers(category: RiskCategory): Boolean =
+        !ConfirmPolicy.asks(category, confirmMode, ConfirmFacts(userAsked = true))
+
     /** Third-party text entered this run itself (history aside). */
     @Volatile private var runThirdParty = false
 
@@ -230,14 +245,34 @@ class ToolExecutor(
     }
 
     /**
-     * A DELETE that may go without a card: the user asked for a deletion ([userAskedDelete]) and the model declares
-     * this one is what they named, a single item (or exactly those named) and recoverable, and no permanent or bulk
-     * word ([RiskGuard.irreversible]) is on the control or its dialog. No judgment (off, slow, failed): the card.
+     * What the code knows of a screen DELETE (the AUTO mode lets it go without a card only when the user asked for it
+     * and it is neither permanent nor bulk; see [ConfirmPolicy]). Asked for: the user's words ask for a deletion
+     * ([userAskedDelete]) and the acting model declares this one is what they named. Permanent: the model says it
+     * cannot be undone, or a permanent or bulk word ([RiskGuard.irreversible]) is on the control or its dialog. Bulk:
+     * the model says it takes more than the user named, or the user asked to delete everything. No declaration (off,
+     * a decision-model step, a replay) is read the cautious way. A two-finger gesture never counts as asked for.
      */
-    private fun deleteSkips(judgment: RiskJudge.Judgment?, vararg texts: String?): Boolean =
-        judgment != null && judgment.category == RiskCategory.DELETE && judgment.requested && !judgment.bulk &&
-            !judgment.irreversible && userAskedDelete() && !userAskedBulkDelete() &&
-            !RiskGuard.irreversible(*texts, judgment.effect)
+    private fun deleteFacts(tool: String, a: Assessment, packageName: String?): ConfirmFacts {
+        val j = a.judgment?.takeIf { it.category == RiskCategory.DELETE && tool !in TWO_FINGER_TOOLS }
+            ?: return ConfirmFacts(permanent = true, bulk = true)
+        return ConfirmFacts(
+            userAsked = j.requested && userAskedDelete(),
+            permanent = j.irreversible || RiskGuard.irreversible(a.label, a.context, a.name, packageName, j.effect),
+            bulk = j.bulk || userAskedBulkDelete(),
+        )
+    }
+
+    /**
+     * What the code knows of a screen SEND: the model's user_authorized claim holds ([userAuthorized]: the user wrote
+     * this run's request, and once it read third-party text, what goes out is the user's own words). In a routine the
+     * claim holds only for its saved message ([fixedSend]), which the user approved ahead of time. A two-finger
+     * gesture never counts as asked for.
+     */
+    private fun sendFacts(tool: String, args: JsonObject, screen: CompressedScreen, typedInto: Int?, typed: String?): ConfirmFacts {
+        if (tool in TWO_FINGER_TOOLS) return ConfirmFacts()
+        val claimed = userAuthorized(args, screen, typedInto, typed)
+        return if (fixedSend != null) ConfirmFacts(preApproved = claimed) else ConfirmFacts(userAsked = claimed)
+    }
 
     /**
      * Whether the user's words ask to delete everything or many items ("전부 삭제", "delete all"). Such a request is
@@ -251,15 +286,21 @@ class ToolExecutor(
 
     /** True while the delegate helper's call runs: the helper never saw the user's words (see [userAuthorized]). */
     private var helperCall = false
+    /** The step was chosen by the decision model, which labels no risk: keywords alone decide, as in a replay. */
+    private var pilotCall = false
 
     /** This run's tool modules, from [ToolRegistry] unless a test passes its own list. */
     private val modules: List<ToolModule> = registry(
         ToolDeps(
             device, gate, confirming, files, memory, phone, messaging, routines, connectors,
             runTainted = { runThirdParty }, historyTainted = historyTainted, screen = ScreenModule(), context = appContext,
-            userFixedSend = ::userFixedSend, userAskedDelete = ::userAskedDelete,
-            userAskedCall = ::userAskedCall, userAskedAlarm = ::userAskedAlarm, userAskedTimer = ::userAskedTimer,
-            userGaveContact = ::userGaveContact,
+            // The modules skip a card for what the user asked for only where the mode lets that go (see [covers]).
+            userFixedSend = { to, body -> userFixedSend(to, body) && covers(RiskCategory.SEND) },
+            userAskedDelete = { userAskedDelete() && covers(RiskCategory.DELETE) },
+            userAskedCall = { names, number -> userAskedCall(names, number) && covers(RiskCategory.SEND) },
+            userAskedAlarm = { userAskedAlarm() && covers(RiskCategory.CHANGE) },
+            userAskedTimer = { userAskedTimer() && covers(RiskCategory.CHANGE) },
+            userGaveContact = { name, number, email -> userGaveContact(name, number, email) && covers(RiskCategory.CHANGE) },
         ),
     )
 
@@ -313,9 +354,10 @@ class ToolExecutor(
      */
     suspend fun execute(
         call: InputItem.FunctionCall, current: CompressedScreen?, fromHelper: Boolean = false,
-        onFact: suspend (ActionFact) -> Unit = {},
+        onFact: suspend (ActionFact) -> Unit = {}, fromPilot: Boolean = false,
     ): ToolResult {
         helperCall = fromHelper
+        pilotCall = fromPilot
         if (call.name in DEVICE_TOOLS) actionSession = device.interruptions()
         return try {
             val result = withActionFacts(onFact) { record -> executeInner(call, current, record) }
@@ -324,6 +366,7 @@ class ToolExecutor(
             result.copy(deviceTool = call.name in DEVICE_TOOLS)
         } finally {
             helperCall = false
+            pilotCall = false
         }
     }
 
@@ -561,8 +604,8 @@ class ToolExecutor(
                 // never approves a send without seeing what goes.
                 val gated = allowed(tool, index, now, args, typed = text)
                 if (gated == Gate.DENIED) return null
-                if (args.bool("submit") == true && !userAuthorized(args, now, index, text) &&
-                    gated != Gate.CONFIRMED_SEND && !isSearchField(node) &&
+                if (args.bool("submit") == true && gated != Gate.CONFIRMED_SEND && !isSearchField(node) &&
+                    ConfirmPolicy.asks(RiskCategory.SEND, confirmMode, sendFacts(tool, args, now, index, text)) &&
                     !confirmOnScreen(now, RiskCategory.SEND, tr("Type and send: ", "입력 후 전송: ") + quotedSend(text))
                 ) {
                     return null
@@ -712,7 +755,8 @@ class ToolExecutor(
         if (checks.isNotEmpty()) {
             val strongest = checks.maxBy { RiskCombine.rank(it.category) }
             val summary = (listOfNotNull(strongest.effect) + checks.map { it.control }.distinct()).joinToString("\n")
-            if (!confirming.confirm(strongest.category, summary)) return null
+            // The mode already decided in requiredConfirmation: every check here asks.
+            if (!gate.confirm(strongest.category, summary)) return null
             // A confirmation can remain on screen while the app or controls under the two fingers change.
             checkSession()
             val fresh = readNow().also { actedOn = it }
@@ -931,7 +975,9 @@ class ToolExecutor(
         /** type_text's text: shown on the card, and what user_authorized is checked against. */
         typed: String? = null,
     ): Gate {
-        val check = requiredConfirmation(tool, index, screen, args, point, swipe, typed) ?: return Gate.PASSED
+        val assessed = assess(tool, index, screen, args, point, swipe)
+        val classified = classifyIfUnsure(tool, screen, assessed, typed)
+        val check = confirmationFor(tool, index, screen, args, typed, assessed, classified) ?: return Gate.PASSED
         return when {
             !confirmOnScreen(screen, check.category, check.summary) -> Gate.DENIED
             check.category == RiskCategory.SEND -> Gate.CONFIRMED_SEND
@@ -939,31 +985,84 @@ class ToolExecutor(
         }
     }
 
-    private fun requiredConfirmation(
-        tool: String, index: Int?, screen: CompressedScreen, args: JsonObject, point: Pair<Int, Int>?,
-        swipe: Boolean, typed: String? = null,
-    ): Confirmation? {
+    /**
+     * What one touched control is, before the mode decides whether it asks: its [label], the keyword [match] (and the
+     * dialog [context] that decided it), the [name] the card shows, whether the match came from what surrounds a point
+     * or an unlabeled control ([fromPoint], see [PointRisk]) and the acting model's inline [judgment] (null: none).
+     */
+    private class Assessment(
+        val label: String?, val match: RiskMatch?, val context: String?, val name: String, val fromPoint: Boolean,
+        val judgment: RiskJudge.Judgment?,
+    )
+
+    private fun assess(
+        tool: String, index: Int?, screen: CompressedScreen, args: JsonObject, point: Pair<Int, Int>?, swipe: Boolean,
+    ): Assessment {
         val label = index?.let { screen.fullLabels[it] }
         var (match, context) = classify(tool, index, label, screen)
         var name = label?.takeIf { it.isNotBlank() }?.let { preview(it, LABEL_PREVIEW_CHARS) } ?: index?.let { "[$it]" } ?: "<unlabeled>"
+        var fromPoint = false
         if (match == null && point != null) {
             PointRisk.judge(screen, point.first, point.second, swipe)?.let {
                 match = RiskMatch(it.category, it.strong)
                 context = it.context
                 name = preview(it.name, LABEL_PREVIEW_CHARS)
+                fromPoint = true
             }
         }
         // The model's own declaration may add risk or clear a weak keyword hit; without one the keywords decide alone.
-        val judgment = if (inlineRisk && !replaying && RiskJudge.judges(tool, screen.packageName)) RiskJudge.fromArgs(args) else null
-        val cat = RiskCombine.combine(match, judgment) ?: return null
-        val needsConfirm = when (cat) {
-            RiskCategory.SEND -> tool in TWO_FINGER_TOOLS || !userAuthorized(args, screen, index.takeIf { typed != null }, typed)
-            RiskCategory.DELETE -> tool in TWO_FINGER_TOOLS || !deleteSkips(judgment, label, context, name, screen.packageName)
-            else -> true
+        val judgment = if (inlineRisk && !replaying && !pilotCall && RiskJudge.judges(tool, screen.packageName)) RiskJudge.fromArgs(args) else null
+        return Assessment(label, match, context, name, fromPoint, judgment)
+    }
+
+    /** The confirmation the step needs, or null; never asks the decision model (see [allowed] for the step that may). */
+    private fun requiredConfirmation(
+        tool: String, index: Int?, screen: CompressedScreen, args: JsonObject, point: Pair<Int, Int>?,
+        swipe: Boolean, typed: String? = null,
+    ): Confirmation? = confirmationFor(tool, index, screen, args, typed, assess(tool, index, screen, args, point, swipe), classified = null)
+
+    /**
+     * The card the step gets in [confirmMode], or null when it goes without one. The category is the keywords merged
+     * with the acting model's declaration, or with the decision model's confident answer ([classified]) when there is
+     * none; then [ConfirmPolicy] decides with what the code knows ([sendFacts], [deleteFacts]).
+     */
+    private fun confirmationFor(
+        tool: String, index: Int?, screen: CompressedScreen, args: JsonObject, typed: String?, a: Assessment,
+        classified: RiskJudge.Judgment?,
+    ): Confirmation? {
+        val cat = RiskCombine.combine(a.match, a.judgment ?: classified) ?: return null
+        val facts = when (cat) {
+            RiskCategory.SEND -> sendFacts(tool, args, screen, index.takeIf { typed != null }, typed)
+            RiskCategory.DELETE -> deleteFacts(tool, a, screen.packageName)
+            else -> ConfirmFacts()
         }
+        if (!ConfirmPolicy.asks(cat, confirmMode, facts)) return null
         // Without the model's own words, the card still names what it acts on: the screen's headings.
-        val effect = judgment?.effect ?: screenTopic(screen, label, index?.let { screen.elements[it]?.windowId })?.let { "“$name” · $it" }
-        return if (needsConfirm) Confirmation(cat, cardControl(tool, name, context, typed), effect) else null
+        val effect = a.judgment?.effect
+            ?: screenTopic(screen, a.label, index?.let { screen.elements[it]?.windowId })?.let { "“${a.name}” · $it" }
+        return Confirmation(cat, cardControl(tool, a.name, a.context, typed), effect)
+    }
+
+    /**
+     * The decision model's confident answer ([riskClassifier], see [RiskQuestion]) for a step the code is unsure of: a
+     * weak keyword match, or a control judged by what surrounds it ([PointRisk]), that the AI safety check would judge
+     * but no model labelled (a decision-model step). Its answer merges like the acting model's ([RiskCombine]): it may
+     * clear or replace a weak match, and only raise a strong one, so for a strong one it is asked only when raising
+     * could bring a card the mode would otherwise skip. Null when not asked, unsure or failed: the keywords decide.
+     * Never in a replay (whose keyword cards stand) or with the AI safety check off (keywords only).
+     */
+    private suspend fun classifyIfUnsure(tool: String, screen: CompressedScreen, a: Assessment, typed: String?): RiskJudge.Judgment? {
+        val classifier = riskClassifier ?: return null
+        val match = a.match ?: return null
+        if (a.judgment != null || !inlineRisk || replaying || !RiskJudge.judges(tool, screen.packageName)) return null
+        if (match.strong && (!a.fromPoint || ConfirmPolicy.asks(match.category, confirmMode))) return null
+        return try {
+            classifier(cardControl(tool, a.name, a.context, typed), screen.text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /**
@@ -982,9 +1081,10 @@ class ToolExecutor(
         return texts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
+    /** Shows a card the mode already asked for ([confirmationFor] or the type-and-send check decided), on [gate]. */
     private suspend fun confirmOnScreen(before: CompressedScreen, category: RiskCategory, summary: String): Boolean {
         val session = device.interruptions()
-        if (!confirming.confirm(category, summary)) return false
+        if (!gate.confirm(category, summary)) return false
         if (device.interruptions() != session) throw ScreenInterruptedException()
         val now = requireVisible(readNow(), freshCapture = true)
         if (now.packageName != before.packageName) throw StaleTarget(now)

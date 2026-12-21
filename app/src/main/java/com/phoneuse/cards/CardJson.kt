@@ -20,7 +20,7 @@ sealed interface CardParse {
 /** JSON for cards: what the model sends to `show_card`, and `messages.cards_json`. */
 object CardJson {
     /** Prefix of the tool result when a card is rejected. */
-    const val ERROR_PREFIX = "카드 오류: "
+    const val ERROR_PREFIX = "Card error: "
 
     private const val MAX_REASON = 200
 
@@ -44,26 +44,26 @@ object CardJson {
         val element = try {
             json.parseToJsonElement(text)
         } catch (e: Exception) {
-            return CardParse.Error("JSON이 아니에요")
+            return CardParse.Error("not JSON")
         }
         return parse(element)
     }
 
     /** Strict: the model's show_card input. Checks sizes, decodes and runs [CardSpec.validate]. */
     fun parse(element: JsonElement): CardParse {
-        val obj = element as? JsonObject ?: return CardParse.Error("card는 객체여야 해요")
+        val obj = element as? JsonObject ?: return CardParse.Error("card must be an object")
         sizeError(obj, "card")?.let { return CardParse.Error(it) }
         val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull
-            ?: return CardParse.Error("kind가 없어요 (${KINDS.joinToString("|")})")
-        if (kind !in KINDS) return CardParse.Error("알 수 없는 kind: $kind (${KINDS.joinToString("|")})")
+            ?: return CardParse.Error("kind is missing (${KINDS.joinToString("|")})")
+        if (kind !in KINDS) return CardParse.Error("unknown kind: $kind (${KINDS.joinToString("|")})")
         val card = try {
             json.decodeFromJsonElement(CardSpec.serializer(), obj)
         } catch (e: MissingFieldException) {
-            return CardParse.Error("필수 항목 없음: ${e.missingFields.joinToString(", ")}")
+            return CardParse.Error("missing required fields: ${e.missingFields.joinToString(", ")}")
         } catch (e: SerializationException) {
-            return CardParse.Error(shorten(e.message ?: "형식이 맞지 않아요"))
+            return CardParse.Error(shorten(e.message ?: "invalid format"))
         } catch (e: IllegalArgumentException) {
-            return CardParse.Error(shorten(e.message ?: "형식이 맞지 않아요"))
+            return CardParse.Error(shorten(e.message ?: "invalid format"))
         }
         return card.validate()?.let { CardParse.Error(it) } ?: CardParse.Ok(card)
     }
@@ -95,9 +95,9 @@ object CardJson {
 
     /** First text over [MAX_TEXT] chars or array over [MAX_ARRAY] entries, anywhere in the card. */
     private fun sizeError(e: JsonElement, path: String): String? = when (e) {
-        is JsonPrimitive -> if (e.isString && e.content.length > MAX_TEXT) "$path 글자가 너무 길어요 (최대 ${MAX_TEXT}자)" else null
+        is JsonPrimitive -> if (e.isString && e.content.length > MAX_TEXT) "$path is too long (max $MAX_TEXT characters)" else null
         is JsonArray -> if (e.size > MAX_ARRAY) {
-            "$path 항목이 너무 많아요 (최대 ${MAX_ARRAY}개)"
+            "$path has too many entries (max $MAX_ARRAY)"
         } else {
             e.withIndex().firstNotNullOfOrNull { (i, v) -> sizeError(v, "$path[$i]") }
         }
@@ -106,30 +106,30 @@ object CardJson {
 
     /** One short text per card, added to the conversation history so later turns can refer to "this event". */
     fun summary(card: CardSpec): String = when (card) {
-        is PlacesCard -> "장소 '${card.title}': " + card.items.mapIndexed { i, p -> "${i + 1}. ${p.name} (${p.lat},${p.lng})" }.joinToString("; ")
-        is RouteCard -> "출발 ${card.departAt} → 도착 ${card.arriveAt} ${card.dest.name}" +
+        is PlacesCard -> "Places '${card.title}': " + card.items.mapIndexed { i, p -> "${i + 1}. ${p.name} (${p.lat},${p.lng})" }.joinToString("; ")
+        is RouteCard -> "Leave ${card.departAt} → arrive ${card.arriveAt} ${card.dest.name}" +
             (if (card.summary.isNotBlank()) " (${card.summary})" else "") + ": " +
             card.legs.joinToString(" / ") { "${it.at} ${it.label}" }
-        is EventCard -> "일정 '${card.title}' ${card.start}–${card.end}" +
-            (card.location?.let { " @ $it" } ?: "") + (card.reminderMin?.let { ", ${it}분 전 알림" } ?: "") +
-            card.conflicts.mapIndexed { i, c -> "; 겹치는 일정 ${i + 1}. ${c.title} ${c.start}–${c.end}" }.joinToString("")
-        is PhotosCard -> "사진 '${card.title}' ${card.uris.size}장: " + card.uris.mapIndexed { i, u -> "${i + 1}. $u" }.joinToString(" ")
+        is EventCard -> "Event '${card.title}' ${card.start}–${card.end}" +
+            (card.location?.let { " @ $it" } ?: "") + (card.reminderMin?.let { ", reminder $it min before" } ?: "") +
+            card.conflicts.mapIndexed { i, c -> "; overlapping event ${i + 1}. ${c.title} ${c.start}–${c.end}" }.joinToString("")
+        is PhotosCard -> "Photos '${card.title}' (${card.uris.size}): " + card.uris.mapIndexed { i, u -> "${i + 1}. $u" }.joinToString(" ")
         // Digest, parcel and results cards carry third-party text (notifications, texts, web pages). Their history
         // line keeps only structure and our own fields; a follow-up re-reads through a tool, which taints that run.
-        is ResultsCard -> "검색 결과 ${card.items.size}개: " +
+        is ResultsCard -> "Search results (${card.items.size}): " +
             card.items.mapIndexed { i, r -> "${i + 1}." + (r.url?.let { domain(it) }?.let { " $it" } ?: "") }.joinToString("; ")
-        is DraftCard -> "초안(${card.channel}${card.to?.let { " → $it" } ?: ""}): ${card.body}"
-        is DigestCard -> "알림 요약: " + card.groups.withIndex().joinToString(" / ") { (gi, g) ->
-            val label = (DigestBucket.of(g.label) ?: DigestBucket.entries.firstOrNull { it.label() == g.label })?.label() ?: "그룹 ${gi + 1}"
-            "'$label' ${g.items.size}개" + g.items.mapIndexed { i, it ->
+        is DraftCard -> "Draft (${card.channel}${card.to?.let { " → $it" } ?: ""}): ${card.body}"
+        is DigestCard -> "Notification digest: " + card.groups.withIndex().joinToString(" / ") { (gi, g) ->
+            val label = (DigestBucket.of(g.label) ?: DigestBucket.entries.firstOrNull { it.label() == g.label })?.label() ?: "group ${gi + 1}"
+            "'$label' (${g.items.size})" + g.items.mapIndexed { i, it ->
                 " ${i + 1}." + (it.at?.takeIf { a -> CLOCK.matches(a) }?.let { a -> " $a" } ?: "")
             }.joinToString(";", prefix = ":")
         }
         is StatCard -> "${card.label}: ${card.value}" + (card.delta?.let { " ($it)" } ?: "")
         // The carrier is the model's copy of third-party text: it stays out of the history (only the stage and digits).
-        is ParcelCard -> "택배: ${card.stage()?.wire ?: "?"}" +
+        is ParcelCard -> "Parcel: ${card.stage()?.wire ?: "?"}" +
             (card.tracking?.takeIf { TRACKING.matches(it) }?.let { " $it" } ?: "") +
-            (if (card.events.isEmpty()) "" else ", 단계 ${card.events.size}개 " + card.events.mapNotNull { it.at.takeIf { a -> CLOCK.matches(a) } }.joinToString(" "))
+            (if (card.events.isEmpty()) "" else ", ${card.events.size} steps " + card.events.mapNotNull { it.at.takeIf { a -> CLOCK.matches(a) } }.joinToString(" "))
         is PermissionCard -> tr("Permission card: ${card.label} [Allow permission]", "권한 요청 카드: ${card.label} [권한 허용]")
         is RoutineCard -> card.parsed()?.let { r ->
             tr("Routine preview '${r.title}': ", "루틴 미리보기 '${r.title}': ") + "${com.phoneuse.routine.RoutineText.whenText(r.trigger)} → " +

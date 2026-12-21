@@ -38,14 +38,14 @@ class AlarmTool(
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
     fun next(): PhoneReply {
-        val at = source.next()?.withZoneSameInstant(now().zone) ?: return PhoneReply.Ok("예약된 알람 없음")
+        val at = source.next()?.withZoneSameInstant(now().zone) ?: return PhoneReply.Ok("No alarm set")
         val today = now().toLocalDate()
         val day = when (at.toLocalDate()) {
-            today -> "오늘 "
-            today.plusDays(1) -> "내일 "
+            today -> "today "
+            today.plusDays(1) -> "tomorrow "
             else -> ""
         }
-        val weekday = at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.KOREAN)
+        val weekday = at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
         return PhoneReply.Ok("${hm(at.hour, at.minute)} ($day${at.monthValue}/${at.dayOfMonth} $weekday)")
     }
 
@@ -67,14 +67,14 @@ class AlarmTool(
         val first = firstRing(hour, minute, onDays)
         // An alarm already due at that very minute looks the same afterwards, so it cannot prove the new one.
         val already = source.next()?.let { sameMinute(it, first) } == true
-        if (!source.set(hour, minute, name, onDays)) return PhoneReply.Failed("알람을 맞출 시계 앱이 없어요")
+        if (!source.set(hour, minute, name, onDays)) return PhoneReply.Failed("No clock app could set the alarm")
         onRequested()
-        val what = listOfNotNull(onDays.takeIf { it.isNotEmpty() }?.let { daysText(it, korean = true) }, name.ifEmpty { null })
+        val what = listOfNotNull(onDays.takeIf { it.isNotEmpty() }?.let { daysText(it, korean = false) }, name.ifEmpty { null })
             .joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
         if (already) {
             return PhoneReply.Ok(
-                "요청함: 시계 앱에 $time 알람을 맞춰 달라고 했어요$what. 같은 시각에 울릴 알람이 이미 있어서 새로 맞춰졌는지는 " +
-                    "여기서 구분할 수 없어요. 다시 맞추지 말고, 요청했다는 것과 같은 시각의 알람이 이미 있었다는 것을 사용자에게 그대로 알려 주세요.",
+                "Requested: asked the clock app to set a $time alarm$what. An alarm at that time already existed, so it can't be told " +
+                    "here whether a new one was set. Don't set it again; tell the user it was requested and that an alarm at that time already existed.",
                 outcome = PhoneOutcome.alarmRequested,
             )
         }
@@ -83,21 +83,21 @@ class AlarmTool(
             wait(VERIFY_INTERVAL_MS)
             next = source.next()?.withZoneSameInstant(now().zone)
             if (next?.let { sameMinute(it, first) } == true) {
-                return PhoneReply.Ok("OK: $time 알람을 맞췄어요$what", outcome = PhoneOutcome.alarmVerified)
+                return PhoneReply.Ok("OK: set a $time alarm$what", outcome = PhoneOutcome.alarmVerified)
             }
         }
         // Not seen. Never retry: the alarm may be there, and a second request makes a duplicate.
         val earlier = next?.takeIf { it.isBefore(first) }
         if (earlier != null) {
             return PhoneReply.Ok(
-                "요청함: 시계 앱에 $time 알람을 맞춰 달라고 했어요$what. 더 이른 알람(${hm(earlier.hour, earlier.minute)})이 먼저 울리기 때문에 " +
-                    "맞춰졌는지는 여기서 확인할 수 없어요. 다시 맞추지 말고, 요청했다는 것과 확인은 못 했다는 것을 사용자에게 그대로 알려 주세요.",
+                "Requested: asked the clock app to set a $time alarm$what. An earlier alarm (${hm(earlier.hour, earlier.minute)}) rings first, " +
+                    "so it can't be checked here. Don't set it again; tell the user it was requested but not checked.",
                 outcome = PhoneOutcome.alarmRequested,
             )
         }
         return PhoneReply.Ok(
-            "확인 못 함: 시계 앱에 $time 알람을 요청했지만 맞춰졌는지 확인하지 못했어요. 다시 맞추지 말고, " +
-                "사용자에게 시계 앱에서 확인해 달라고 하세요.",
+            "Not confirmed: asked the clock app for a $time alarm but couldn't check that it was set. Don't set it again; " +
+                "ask the user to check the clock app.",
             outcome = PhoneOutcome.alarmRequested,
         )
     }
@@ -109,13 +109,13 @@ class AlarmTool(
         if (!confirm(timerSummary(seconds, name))) return PhoneReply.Cancelled
         // Read before the request: the clock app may come to the front after it.
         val inFront = source.inFront()
-        if (!source.timer(seconds, name)) return PhoneReply.Failed("타이머를 시작할 시계 앱이 없어요")
-        val length = duration(seconds, korean = true)
+        if (!source.timer(seconds, name)) return PhoneReply.Failed("No clock app could start the timer")
+        val length = duration(seconds, korean = false)
         val named = if (name.isEmpty()) "" else " ($name)"
-        if (inFront) return PhoneReply.Ok("OK: $length 타이머를 시작했어요$named", outcome = PhoneOutcome.timerRequested)
+        if (inFront) return PhoneReply.Ok("OK: started a $length timer$named", outcome = PhoneOutcome.timerRequested)
         return PhoneReply.Ok(
-            "요청함: 시계 앱에 $length 타이머를 시작해 달라고 했어요$named. 이 앱이 화면에 없을 때 보낸 요청이라 시작됐는지는 여기서 확인할 수 없어요. " +
-                "다시 시작하지 말고, 요청했다는 것과 확인은 못 했다는 것을 사용자에게 그대로 알려 주세요.",
+            "Requested: asked the clock app to start a $length timer$named. It was sent while this app was off screen, so it can't be checked here " +
+                "whether it started. Don't start it again; tell the user it was requested but not checked.",
             outcome = PhoneOutcome.timerRequested,
         )
     }

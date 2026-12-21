@@ -38,14 +38,14 @@ data class Place(
 @SerialName("places")
 data class PlacesCard(val title: String, val center: LatLng? = null, val items: List<Place> = emptyList()) : CardSpec {
     override fun validate(): String? {
-        if (title.isBlank()) return "title이 비었어요"
-        if (items.size !in 1..MAX_PLACES) return "items는 1–${MAX_PLACES}개여야 해요 (${items.size}개)"
+        if (title.isBlank()) return "title is empty"
+        if (items.size !in 1..MAX_PLACES) return "items must have 1–$MAX_PLACES entries (${items.size})"
         center?.let { c -> coordError("center", c.lat, c.lng)?.let { return it } }
         items.forEachIndexed { i, p ->
-            if (p.name.isBlank()) return "items[$i].name이 비었어요"
+            if (p.name.isBlank()) return "items[$i].name is empty"
             coordError("items[$i]", p.lat, p.lng)?.let { return it }
-            if (p.distanceM != null && !(p.distanceM >= 0)) return "items[$i].distance_m가 잘못됐어요"
-            if (p.walkMin != null && p.walkMin < 0) return "items[$i].walk_min이 잘못됐어요"
+            if (p.distanceM != null && !(p.distanceM >= 0)) return "items[$i].distance_m is invalid"
+            if (p.walkMin != null && p.walkMin < 0) return "items[$i].walk_min is invalid"
         }
         return null
     }
@@ -72,16 +72,16 @@ data class RouteCard(
     val dest: RouteDest,
 ) : CardSpec {
     override fun validate(): String? {
-        if (!isClock(departAt)) return "depart_at은 HH:mm이어야 해요 ($departAt)"
-        if (!isClock(arriveAt)) return "arrive_at은 HH:mm이어야 해요 ($arriveAt)"
-        if (dest.name.isBlank()) return "dest.name이 비었어요"
-        if ((dest.lat == null) != (dest.lng == null)) return "dest의 lat와 lng는 함께 줘야 해요"
+        if (!isClock(departAt)) return "depart_at must be HH:mm ($departAt)"
+        if (!isClock(arriveAt)) return "arrive_at must be HH:mm ($arriveAt)"
+        if (dest.name.isBlank()) return "dest.name is empty"
+        if ((dest.lat == null) != (dest.lng == null)) return "dest needs both lat and lng"
         if (dest.lat != null && dest.lng != null) coordError("dest", dest.lat, dest.lng)?.let { return it }
         capError("legs", legs.size)?.let { return it }
         legs.forEachIndexed { i, leg ->
-            if (leg.kind !in LEG_KINDS) return "legs[$i].kind는 ${LEG_KINDS.joinToString("|")} 중 하나여야 해요 (${leg.kind})"
-            if (!isClock(leg.at)) return "legs[$i].at은 HH:mm이어야 해요 (${leg.at})"
-            if (leg.label.isBlank()) return "legs[$i].label이 비었어요"
+            if (leg.kind !in LEG_KINDS) return "legs[$i].kind must be one of ${LEG_KINDS.joinToString("|")} (${leg.kind})"
+            if (!isClock(leg.at)) return "legs[$i].at must be HH:mm (${leg.at})"
+            if (leg.label.isBlank()) return "legs[$i].label is empty"
         }
         return null
     }
@@ -106,14 +106,14 @@ data class EventCard(
     val conflicts: List<EventConflict> = emptyList(),
 ) : CardSpec {
     override fun validate(): String? {
-        if (title.isBlank()) return "title이 비었어요"
-        val s = parseIso(start) ?: return "start는 ISO 날짜·시간이어야 해요 ($start)"
-        val e = parseIso(end) ?: return "end는 ISO 날짜·시간이어야 해요 ($end)"
-        if (e.isBefore(s)) return "end가 start보다 앞이에요"
-        if (reminderMin != null && reminderMin < 0) return "reminder_min이 잘못됐어요"
+        if (title.isBlank()) return "title is empty"
+        val s = parseIso(start) ?: return "start must be an ISO date or date-time ($start)"
+        val e = parseIso(end) ?: return "end must be an ISO date or date-time ($end)"
+        if (e.isBefore(s)) return "end is before start"
+        if (reminderMin != null && reminderMin < 0) return "reminder_min is invalid"
         capError("conflicts", conflicts.size)?.let { return it }
         conflicts.forEachIndexed { i, c ->
-            if (parseIso(c.start) == null || parseIso(c.end) == null) return "conflicts[$i]의 시간이 ISO가 아니에요"
+            if (parseIso(c.start) == null || parseIso(c.end) == null) return "conflicts[$i] times are not ISO"
         }
         return null
     }
@@ -127,15 +127,15 @@ data class PhotoFilter(val label: String, val uris: List<String> = emptyList())
 @SerialName("photos")
 data class PhotosCard(val title: String, val uris: List<String> = emptyList(), val filters: List<PhotoFilter> = emptyList()) : CardSpec {
     override fun validate(): String? {
-        if (title.isBlank()) return "title이 비었어요"
-        if (uris.size !in 1..MAX_PHOTOS) return "uris는 1–${MAX_PHOTOS}개여야 해요 (${uris.size}개)"
-        uris.forEachIndexed { i, u -> if (!isPhotoUri(u)) return "uris[$i]는 사진 보관함(content://media/…) 주소여야 해요" }
+        if (title.isBlank()) return "title is empty"
+        if (uris.size !in 1..MAX_PHOTOS) return "uris must have 1–$MAX_PHOTOS entries (${uris.size})"
+        uris.forEachIndexed { i, u -> if (!isPhotoUri(u)) return "uris[$i] must be a photo library (content://media/…) address" }
         val all = uris.toSet()
         capError("filters", filters.size)?.let { return it }
         filters.forEachIndexed { i, f ->
-            if (f.label.isBlank()) return "filters[$i].label이 비었어요"
-            if (f.uris.isEmpty()) return "filters[$i].uris가 비었어요"
-            if (f.uris.any { it !in all }) return "filters[$i].uris는 uris 안에 있어야 해요"
+            if (f.label.isBlank()) return "filters[$i].label is empty"
+            if (f.uris.isEmpty()) return "filters[$i].uris is empty"
+            if (f.uris.any { it !in all }) return "filters[$i].uris must be among uris"
         }
         return null
     }
@@ -156,14 +156,14 @@ data class SourceLink(val title: String, val url: String)
 @SerialName("results")
 data class ResultsCard(val title: String, val items: List<ResultItem> = emptyList(), val sources: List<SourceLink> = emptyList()) : CardSpec {
     override fun validate(): String? {
-        if (title.isBlank()) return "title이 비었어요"
-        if (items.size !in 1..MAX_RESULTS) return "items는 1–${MAX_RESULTS}개여야 해요 (${items.size}개)"
+        if (title.isBlank()) return "title is empty"
+        if (items.size !in 1..MAX_RESULTS) return "items must have 1–$MAX_RESULTS entries (${items.size})"
         items.forEachIndexed { i, it ->
-            if (it.title.isBlank()) return "items[$i].title이 비었어요"
-            if (it.url != null && !isWebUrl(it.url)) return "items[$i].url은 http(s) 주소여야 해요"
+            if (it.title.isBlank()) return "items[$i].title is empty"
+            if (it.url != null && !isWebUrl(it.url)) return "items[$i].url must be an http(s) address"
         }
         capError("sources", sources.size)?.let { return it }
-        sources.forEachIndexed { i, s -> if (!isWebUrl(s.url)) return "sources[$i].url은 http(s) 주소여야 해요" }
+        sources.forEachIndexed { i, s -> if (!isWebUrl(s.url)) return "sources[$i].url must be an http(s) address" }
         return null
     }
 
@@ -177,8 +177,8 @@ data class ResultsCard(val title: String, val items: List<ResultItem> = emptyLis
 @SerialName("draft")
 data class DraftCard(val channel: String, val to: String? = null, val subject: String? = null, val body: String) : CardSpec {
     override fun validate(): String? {
-        if (channel !in CHANNELS) return "channel은 ${CHANNELS.joinToString("|")} 중 하나여야 해요 ($channel)"
-        if (body.isBlank()) return "body가 비었어요"
+        if (channel !in CHANNELS) return "channel must be one of ${CHANNELS.joinToString("|")} ($channel)"
+        if (body.isBlank()) return "body is empty"
         return null
     }
 
@@ -198,13 +198,13 @@ data class DigestGroup(val label: String, val tone: String, val items: List<Dige
 @SerialName("digest")
 data class DigestCard(val groups: List<DigestGroup> = emptyList()) : CardSpec {
     override fun validate(): String? {
-        if (groups.isEmpty()) return "groups가 비었어요"
+        if (groups.isEmpty()) return "groups is empty"
         capError("groups", groups.size)?.let { return it }
         groups.forEachIndexed { i, g ->
             capError("groups[$i].items", g.items.size)?.let { return it }
-            if (g.label.isBlank()) return "groups[$i].label이 비었어요"
-            if (g.tone !in TONES) return "groups[$i].tone은 ${TONES.joinToString("|")} 중 하나여야 해요 (${g.tone})"
-            g.items.forEachIndexed { j, it -> if (it.text.isBlank()) return "groups[$i].items[$j].text가 비었어요" }
+            if (g.label.isBlank()) return "groups[$i].label is empty"
+            if (g.tone !in TONES) return "groups[$i].tone must be one of ${TONES.joinToString("|")} (${g.tone})"
+            g.items.forEachIndexed { j, it -> if (it.text.isBlank()) return "groups[$i].items[$j].text is empty" }
         }
         return null
     }
@@ -222,10 +222,10 @@ data class StatBar(val label: String, val value: Double)
 @SerialName("stat")
 data class StatCard(val label: String, val value: String, val delta: String? = null, val bars: List<StatBar> = emptyList()) : CardSpec {
     override fun validate(): String? {
-        if (label.isBlank()) return "label이 비었어요"
-        if (value.isBlank()) return "value가 비었어요"
-        if (bars.size > MAX_BARS) return "bars는 최대 ${MAX_BARS}개예요"
-        bars.forEachIndexed { i, b -> if (!b.value.isFinite() || b.value < 0) return "bars[$i].value가 잘못됐어요" }
+        if (label.isBlank()) return "label is empty"
+        if (value.isBlank()) return "value is empty"
+        if (bars.size > MAX_BARS) return "bars has at most $MAX_BARS entries"
+        bars.forEachIndexed { i, b -> if (!b.value.isFinite() || b.value < 0) return "bars[$i].value is invalid" }
         return null
     }
 
@@ -245,9 +245,9 @@ data class StatCard(val label: String, val value: String, val delta: String? = n
 @SerialName("permission")
 data class PermissionCard(val label: String, val permissions: List<String>, val settings: String? = null) : CardSpec {
     override fun validate(): String? {
-        if (label.isBlank()) return "label이 비었어요"
-        if (permissions.any { !it.startsWith("android.permission.") }) return "permissions가 잘못됐어요"
-        if (permissions.isEmpty() && settings == null) return "permissions가 비었어요"
+        if (label.isBlank()) return "label is empty"
+        if (permissions.any { !it.startsWith("android.permission.") }) return "permissions are invalid"
+        if (permissions.isEmpty() && settings == null) return "permissions is empty"
         return null
     }
 
@@ -277,10 +277,10 @@ data class ParcelCard(
     val events: List<ParcelEvent> = emptyList(),
 ) : CardSpec {
     override fun validate(): String? {
-        if (title.isBlank()) return "title이 비었어요"
+        if (title.isBlank()) return "title is empty"
         if (ParcelStage.of(status) == null) return "status must be one of ${ParcelStage.entries.joinToString("|") { it.wire }} ($status)"
         capError("events", events.size)?.let { return it }
-        events.forEachIndexed { i, e -> if (e.text.isBlank()) return "events[$i].text가 비었어요" }
+        events.forEachIndexed { i, e -> if (e.text.isBlank()) return "events[$i].text is empty" }
         return null
     }
 
@@ -301,7 +301,7 @@ data class ParcelCard(
 const val MAX_LIST = 20
 
 private fun capError(what: String, size: Int): String? =
-    if (size > MAX_LIST) "${what}는 최대 ${MAX_LIST}개예요 (${size}개)" else null
+    if (size > MAX_LIST) "$what has at most $MAX_LIST entries ($size)" else null
 
 /**
  * Gallery images only: a MediaStore image item, a Photo Picker item, or an image document of the media provider.
@@ -326,8 +326,8 @@ internal fun isClock(s: String) = CLOCK.matches(s.trim())
 private fun isWebUrl(s: String) = s.startsWith("https://") || s.startsWith("http://")
 
 private fun coordError(what: String, lat: Double, lng: Double): String? = when {
-    !(lat in -90.0..90.0) -> "$what.lat은 -90–90 사이여야 해요 ($lat)"
-    !(lng in -180.0..180.0) -> "$what.lng는 -180–180 사이여야 해요 ($lng)"
+    !(lat in -90.0..90.0) -> "$what.lat must be between -90 and 90 ($lat)"
+    !(lng in -180.0..180.0) -> "$what.lng must be between -180 and 180 ($lng)"
     else -> null
 }
 

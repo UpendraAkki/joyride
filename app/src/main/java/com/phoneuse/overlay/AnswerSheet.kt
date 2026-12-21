@@ -177,7 +177,7 @@ private fun Rise(index: Int, modifier: Modifier = Modifier, content: @Composable
     val rise = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(index * 45L)
-        rise.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
+        rise.animateTo(1f, com.phoneuse.ui.theme.Motion.Card)
     }
     Box(
         modifier.graphicsLayer {

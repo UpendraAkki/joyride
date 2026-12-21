@@ -48,7 +48,7 @@ class GoogleTools(private val api: GoogleApi) {
         spec(
             "gmail_search",
             "Search the user's Gmail (connected Google account). q uses Gmail search syntax, e.g. \"from:kim newer_than:7d\", " +
-                "\"is:unread\", \"subject:견적\". Returns up to 10 mails: id, from, subject, date, snippet.",
+                "\"is:unread\", \"subject:invoice\". Returns up to 10 mails: id, from, subject, date, snippet.",
             "q" to "Gmail search query.",
         ),
         spec("gmail_read", "Read one Gmail message (from gmail_search) as text.", "id" to "Message id."),
@@ -63,7 +63,7 @@ class GoogleTools(private val api: GoogleApi) {
         spec(
             "gmail_send",
             "Send an email from the user's Gmail. The app always asks the user to confirm first. Use it when the user " +
-                "asks to send (for example after a draft card's 보내기); pass the same to, subject and body as the draft.",
+                "asks to send (for example after a draft card's Send button); pass the same to, subject and body as the draft.",
             "to" to "Recipient email address(es), comma separated.",
             "subject" to "Subject.",
             "body" to "Plain-text body.",
@@ -82,7 +82,7 @@ class GoogleTools(private val api: GoogleApi) {
         when (name) {
             "gmail_search" -> {
                 val found = api.searchMail(args.need("q"))
-                ok(if (found.isEmpty()) "메일 없음" else found.joinToString("\n") { "[${it.id}] ${it.date} · ${it.from} · ${it.subject} — ${it.snippet}" })
+                ok(if (found.isEmpty()) "No mail found" else found.joinToString("\n") { "[${it.id}] ${it.date} · ${it.from} · ${it.subject} — ${it.snippet}" })
             }
             "gmail_read" -> {
                 val m = api.readMail(args.need("id"))
@@ -92,10 +92,10 @@ class GoogleTools(private val api: GoogleApi) {
             "gmail_send" -> send(args.need("to"), args.str("subject").orEmpty(), args.need("body"), gate)
             "drive_search" -> {
                 val files = api.searchDrive(args.need("q"))
-                ok(if (files.isEmpty()) "파일 없음" else files.joinToString("\n") { "[${it.id}] ${it.name} (${it.mimeType.substringAfterLast('.')}${it.modified?.let { m -> ", $m" }.orEmpty()})" })
+                ok(if (files.isEmpty()) "No files found" else files.joinToString("\n") { "[${it.id}] ${it.name} (${it.mimeType.substringAfterLast('.')}${it.modified?.let { m -> ", $m" }.orEmpty()})" })
             }
             "drive_read_text" -> {
-                val (fileName, text) = api.readDriveText(args.need("id")) ?: return fail("텍스트로 읽을 수 없는 파일이에요")
+                val (fileName, text) = api.readDriveText(args.need("id")) ?: return fail("this file can't be read as text")
                 ok("# $fileName\n$text")
             }
             else -> fail("unknown tool $name")
@@ -115,7 +115,7 @@ class GoogleTools(private val api: GoogleApi) {
             while (drafts.size > MAX_DRAFTS) drafts.remove(drafts.keys.first())
         }
         return ToolResult(
-            "OK: Gmail에 초안을 저장했어요 (draft_id $id). 초안 카드를 보여줬어요. 보내려면 사용자가 원할 때 gmail_send를 같은 내용으로 호출하세요.",
+            "OK: saved the draft in Gmail (draft_id $id) and showed the draft card. To send it, call gmail_send with the same content when the user wants.",
             null, null, null,
             card = DraftCard("email", to, subject.ifBlank { null }, body),
             fact = ActionFact.Returned,
@@ -136,7 +136,7 @@ class GoogleTools(private val api: GoogleApi) {
         val key = Triple(to, subject, body)
         val draftId = synchronized(drafts) { drafts.remove(key) } ?: api.createDraft(to, subject, body)
         val messageId = api.sendDraft(draftId)
-        return ok("OK: 메일을 보냈어요${messageId?.let { " (message_id $it)" }.orEmpty()}")
+        return ok("OK: sent the mail${messageId?.let { " (message_id $it)" }.orEmpty()}")
     }
 
     private fun ok(output: String) = ToolResult(output, null, null, null, fact = ActionFact.Returned)

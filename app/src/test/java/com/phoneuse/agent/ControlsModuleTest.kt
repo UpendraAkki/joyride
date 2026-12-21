@@ -81,19 +81,19 @@ class ControlsModuleTest {
 
     @Test
     fun runsEachTool() {
-        assertEquals("OK: 손전등을 켰어요", run("flashlight", """{"on":true}""").output)
-        assertEquals("OK: 손전등을 껐어요", run("flashlight", """{"on":false}""").output)
+        assertEquals("OK: turned the flashlight on", run("flashlight", """{"on":true}""").output)
+        assertEquals("OK: turned the flashlight off", run("flashlight", """{"on":false}""").output)
         assertEquals(listOf(true, false), source.torch)
 
-        assertEquals("OK: 미디어 음량 47% (7/15)", run("set_volume", """{"percent":47}""").output)
+        assertEquals("OK: media volume 47% (7/15)", run("set_volume", """{"percent":47}""").output)
         // A whole number written as 3.0 counts, and JSON null reads as not given.
-        assertEquals("OK: 알람 음량 100% (7/7)", run("set_volume", """{"stream":"alarm","percent":100.0,"ringer":null}""").output)
-        assertEquals("OK: 벨 모드 진동", run("set_volume", """{"ringer":"vibrate"}""").output)
+        assertEquals("OK: alarm volume 100% (7/7)", run("set_volume", """{"stream":"alarm","percent":100.0,"ringer":null}""").output)
+        assertEquals("OK: ringer mode vibrate", run("set_volume", """{"ringer":"vibrate"}""").output)
         assertEquals(RingerMode.VIBRATE, source.ringerMode)
         assertEquals(7, source.levels[VolumeStream.MEDIA])
 
         val next = run("media_control", """{"action":"next"}""")
-        assertTrue(next.output, next.output.startsWith("OK: 다음 곡을 요청했어요"))
+        assertTrue(next.output, next.output.startsWith("OK: sent the next track button"))
         assertEquals(PhoneOutcome.mediaReadback(false).text, next.fact.detail())
         assertTrue(next.fact.uncertain != null)
         assertEquals(listOf(87), source.keys)
@@ -125,7 +125,7 @@ class ControlsModuleTest {
     @Test
     fun aRefusedChangeIsToolOutput() {
         val silent = run("set_volume", """{"ringer":"silent"}""")
-        assertTrue(silent.output, silent.output.startsWith("ERROR: ") && "빠른 설정" in silent.output)
+        assertTrue(silent.output, silent.output.startsWith("ERROR: ") && "quick settings" in silent.output)
     }
 
     @Test

@@ -873,7 +873,7 @@ class AgentLoopTest {
         val loop = AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), appTips = { null })
         val events = loop.run(emptyList(), "t", observeFirst = true).toList()
         val done = events.filterIsInstance<AgentEvent.DeviceTaskDone>().single()
-        assertEquals(listOf("입력: 받는 사람"), done.actions)
+        assertEquals(listOf("Type: 받는 사람"), done.actions)
         assertTrue(done.toString(), done.actions.none { "010" in it || "482913" in it })
         assertTrue(done.summary.startsWith("엄마에게"))
     }
@@ -1286,6 +1286,8 @@ class AgentLoopTest {
         val asked = mutableListOf<Set<String>>()
         var fail: Exception? = null
         val calls get() = asked.size
+        /** Requests that offered a step (not the finish review or the end question). */
+        val steps get() = asked.count { PilotMoves.NEXT in it }
 
         override suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply {
             inputs += input
@@ -1318,8 +1320,10 @@ class AgentLoopTest {
         val model = FakeModelClient(listOf(tap(), finish()))
         val events = pilotLoop(model, pilot).run(emptyList(), "t", observeFirst = true).toList()
         assertEquals(AgentEvent.Finished("완료"), events.last())
-        // Three pilot steps in a row, then the main model looks over its work.
-        assertEquals(3, pilot.calls)
+        // Three pilot steps in a row, then the main model looks over its work; then one request for where the screen goes.
+        assertEquals(3, pilot.steps)
+        assertEquals(4, pilot.calls)
+        assertTrue(pilot.asked.last().contains(EndQuestion.NAME))
         assertEquals(2, model.calls)
         assertEquals(3, texts(model.inputs[1]).count { it.startsWith("[pilot] The fast pilot took this step for you") })
     }
@@ -1330,7 +1334,7 @@ class AgentLoopTest {
         val model = FakeModelClient(listOf(tap(), finish()), onCall = { n -> if (n == 1) steering.post("only tap C") })
         pilotLoop(model, pilot, steering).run(emptyList(), "t", observeFirst = true).toList()
         // The pilot cannot see the new instruction: the main model reads it first, and here it finishes.
-        assertEquals(0, pilot.calls)
+        assertEquals(0, pilot.steps)
         assertTrue(texts(model.inputs[1]).contains("User instruction: only tap C"))
     }
 
@@ -1339,8 +1343,8 @@ class AgentLoopTest {
         val pilot = FakePilot { emptyMap() }
         val model = FakeModelClient(listOf(tap(), tap(), finish()), onCall = { n -> if (n == 1) steering.post("only tap C") })
         pilotLoop(model, pilot, steering).run(emptyList(), "open the page", observeFirst = true).toList()
-        assertEquals(1, pilot.calls)
-        assertTrue(pilot.inputs.single(), pilot.inputs.single().contains("open the page\n\nLater instruction from the user: only tap C"))
+        assertEquals(1, pilot.steps)
+        assertTrue(pilot.inputs.first(), pilot.inputs.first().contains("open the page\n\nLater instruction from the user: only tap C"))
     }
 
     @Test fun thePilotWaitsAfterATurnThatDidNotActOnTheScreen() = runTest {
@@ -1348,7 +1352,7 @@ class AgentLoopTest {
         val model = FakeModelClient(listOf(turn(call("list_apps")), tap(), finish()))
         pilotLoop(model, pilot).run(emptyList(), "t", observeFirst = true).toList()
         // Only after the tap: the app list is something the pilot never saw.
-        assertEquals(1, pilot.calls)
+        assertEquals(1, pilot.steps)
         assertEquals(3, model.calls)
     }
 
@@ -1360,6 +1364,21 @@ class AgentLoopTest {
         val refused = FakePilot { emptyMap() }.apply { fail = ModelException(403, "no access") }
         pilotLoop(FakeModelClient(List(5) { tap() } + finish()), refused).run(emptyList(), "t", observeFirst = true).toList()
         assertEquals(1, refused.calls)
+    }
+
+    @Test fun aPilotTapOnAWeakRiskWordStillAsks() = runTest {
+        // "Remove" is a weak delete word: a risk label from the main model may clear it, but the decision model gives
+        // none, and no label must not read as "no risk".
+        val removePages = (1..80).map { n ->
+            snap.copy(roots = listOf(button("A", 100), button("Remove", 200), button("Page " + "x".repeat(n), 900)))
+        }
+        val gate = FakeUserGate()
+        val dev = FakeDeviceController(removePages)
+        val pilot = FakePilot(::tapB)
+        val model = FakeModelClient(listOf(tap(), finish()))
+        AgentLoop(model, ToolExecutor(dev, gate, inlineRisk = true), SteeringQueue(), 60, pilot = pilot)
+            .run(emptyList(), "t", observeFirst = true).toList()
+        assertTrue(gate.confirms.toString(), gate.confirms.any { it.first == RiskCategory.DELETE })
     }
 
     @Test fun thePilotNeverOffersADisabledButton() {
@@ -1406,6 +1425,66 @@ class AgentLoopTest {
         val loop = AgentLoop(model, ToolExecutor(FakeDeviceController(listOf(snap)), FakeUserGate(), phone = phone), SteeringQueue())
         val events = loop.run(emptyList(), "set the volume to 30", false).toList()
         assertEquals(AgentEvent.Finished("완료"), events.last())
+        assertEquals(2, model.calls)
+    }
+
+    @Test fun theEndOfATaskIsTheDecisionModelsChoiceWithTheFollowUp() = runTest {
+        val pilot = FakePilot { q ->
+            if (EndQuestion.NAME in q) mapOf(EndQuestion.NAME to PilotAnswer("ask", 0.9)) else emptyMap()
+        }
+        val model = FakeModelClient(listOf(tap(), turn(call("finish", """{"summary":"Found 3 rides.","follow_up":"Want me to book the cheapest?"}"""))))
+        val events = pilotLoop(model, pilot).run(emptyList(), "find a ride home", observeFirst = true).toList()
+        assertEquals(AgentEvent.Finished("Found 3 rides.", false, "Want me to book the cheapest?", EndChoice.ASK), events.last())
+        // Asked once, with "ask" offered because there is a question to ask.
+        val end = pilot.asked.single { EndQuestion.NAME in it }
+        assertTrue(end.toString(), end.size == 1)
+        assertTrue(pilot.inputs.last(), "Want me to book the cheapest?" in pilot.inputs.last())
+    }
+
+    @Test fun theEndQuestionRidesOnTheFinishReview() = runTest {
+        val pilot = FakePilot { q ->
+            if (FinishReview.NAME in q) {
+                mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95), EndQuestion.NAME to PilotAnswer("stay", 0.8))
+            } else {
+                emptyMap()
+            }
+        }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(AgentEvent.Finished("완료", end = EndChoice.STAY), events.last())
+        // No second request at the end: the review's request carried the end question.
+        assertEquals(1, pilot.asked.count { EndQuestion.NAME in it })
+        assertTrue(pilot.asked.last().containsAll(listOf(FinishReview.NAME, EndQuestion.NAME)))
+    }
+
+    @Test fun anUnsureEndChoiceIsLeftToTheApp() = runTest {
+        val pilot = FakePilot { q -> if (EndQuestion.NAME in q) mapOf(EndQuestion.NAME to PilotAnswer("back", 0.4)) else emptyMap() }
+        val model = FakeModelClient(listOf(tap(), finish()))
+        val events = pilotLoop(model, pilot).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(AgentEvent.Finished("완료"), events.last())
+    }
+
+    @Test fun aKoreanReplyToAnEnglishRequestIsSentBackOnce() = runTest {
+        val model = FakeModelClient(
+            listOf(
+                tap(),
+                turn(call("finish", """{"summary":"타이머를 5분으로 맞췄어요"}""")),
+                turn(call("finish", """{"summary":"Your 5 minute timer is running."}""")),
+            ),
+        )
+        val loop = AgentLoop(model, ToolExecutor(FakeDeviceController(wordPages), FakeUserGate()), SteeringQueue())
+        val events = loop.run(emptyList(), "set a timer for 5 minutes", observeFirst = true).toList()
+        assertEquals(AgentEvent.Finished("Your 5 minute timer is running."), events.last())
+        assertEquals(3, model.calls)
+        val note = model.inputs[2].filterIsInstance<InputItem.FunctionOutput>().last().output
+        assertTrue(note, note.startsWith(ReplyLanguage.NOTE))
+    }
+
+    @Test fun aKoreanReplyToAKoreanRequestStands() = runTest {
+        val model = FakeModelClient(listOf(tap(), turn(call("finish", """{"summary":"타이머를 5분으로 맞췄어요"}"""))))
+        val loop = AgentLoop(model, ToolExecutor(FakeDeviceController(wordPages), FakeUserGate()), SteeringQueue())
+        val events = loop.run(emptyList(), "5분 타이머 맞춰줘", observeFirst = true).toList()
+        assertEquals(AgentEvent.Finished("타이머를 5분으로 맞췄어요"), events.last())
         assertEquals(2, model.calls)
     }
 }

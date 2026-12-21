@@ -85,6 +85,7 @@ import com.phoneuse.ui.chat.look
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.ButtonPair
 import com.phoneuse.ui.theme.IconBtn
+import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
@@ -102,8 +103,11 @@ private const val CORNER_DP = 36f
 private const val EDGE_DP = 2f
 private const val GLOW_DP = 14f
 
+/** The glow around the screen while the agent works; [shown] false fades it out (the run is over). */
 @Composable
-fun BorderGlow(phase: AgentPhase) {
+fun BorderGlow(phase: AgentPhase, shown: Boolean = true) {
+    val visible = animateFloatAsState(if (shown) 1f else 0f, Motion.fade(), label = "glow")
+    if (!shown && visible.value <= 0.01f) return
     val pulsing = phase == AgentPhase.THINKING
     // The animation exists only while THINKING; its value is read in the graphics layer (no recomposition).
     val animated: State<Float>? = if (pulsing) {
@@ -119,7 +123,7 @@ fun BorderGlow(phase: AgentPhase) {
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = animated?.value ?: 0.75f }
+            .graphicsLayer { alpha = (animated?.value ?: 0.75f) * visible.value }
             .drawBehind { drawInnerGlow() },
     )
 }
@@ -154,10 +158,18 @@ private fun DrawScope.drawInnerGlow() {
  * The docked panel at the bottom of the screen while the agent works (OverlayRunning board): status and
  * a stop chip, the last three log lines, and an input to steer. A question card takes the panel's place
  * (OverlayConfirm board), with the input and stop below it.
+ *
+ * [afterRun]: the run has ended and the overlay stays for the bot's follow-up question. Then the dock is only the
+ * reply bar while [replyOpen] ([onReply] sends the composer's text, true when it went; [onCloseReply] is ✕), and
+ * nothing once the reply is sent.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DockContent(
+    afterRun: Boolean = false,
+    replyOpen: Boolean = false,
+    onReply: () -> Boolean = { false },
+    onCloseReply: () -> Unit = {},
     state: AgentUiState,
     draft: TextFieldValue,
     onDraftChange: (TextFieldValue) -> Unit,
@@ -223,6 +235,30 @@ fun DockContent(
         focusManager.clearFocus()
         // Sent: fold back to the small pill, so the app underneath is in view again.
         if (state.card == null) onCollapse(true)
+    }
+
+    if (afterRun && card == null) {
+        if (replyOpen) {
+            ReplyBar(
+                draft = draft,
+                onText = onDraftChange,
+                onSend = {
+                    if (draft.text.isNotBlank() && onReply()) {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                    }
+                },
+                onClose = {
+                    focusManager.clearFocus()
+                    onCloseReply()
+                },
+                onFocus = { focused ->
+                    onInputFocus(focused)
+                    if (focused) wantKeyboard = true
+                },
+            )
+        }
+        return
     }
 
     // A question or an approval: the cursor asks it in its pill; here are only the answers, floating.
@@ -347,14 +383,14 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
     // Slides up once when the run starts.
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
-    val rise by animateFloatAsState(if (entered) 0f else 1f, tween(260), label = "barRise")
+    val rise by animateFloatAsState(if (entered) 0f else 1f, Motion.Card, label = "barRise")
     Box(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(bottom = 14.dp)
             .graphicsLayer {
                 translationY = rise * 40.dp.toPx()
-                alpha = 1f - rise
+                alpha = (1f - rise).coerceIn(0f, 1f)
             },
     ) {
         Row(
@@ -423,6 +459,98 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
 private const val BAR_OPEN_MS = 6_000L
 
 /**
+ * After the run, while the cursor's card asks the bot's follow-up question: a small dark bar at the bottom to answer
+ * it ("Reply…", send) or dismiss it (✕). The rest of the screen stays the app's.
+ */
+@Composable
+private fun ReplyBar(
+    draft: TextFieldValue,
+    onText: (TextFieldValue) -> Unit,
+    onSend: () -> Unit,
+    onClose: () -> Unit,
+    onFocus: (Boolean) -> Unit,
+) {
+    val shape = RoundedCornerShape(28.dp)
+    // Rises into place once, like the card: a spring with a fade.
+    val rise = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { rise.animateTo(1f, Motion.Card) }
+    val ready = draft.text.isNotBlank()
+    val lift by animateFloatAsState(if (ready) 1f else 0.85f, Motion.Soft, label = "replySend")
+    Box(
+        Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(start = 12.dp, end = 12.dp, bottom = 14.dp)
+            .graphicsLayer {
+                val r = rise.value
+                translationY = (1f - r) * 40.dp.toPx()
+                alpha = r.coerceIn(0f, 1f)
+                val s = 0.96f + 0.04f * r
+                scaleX = s
+                scaleY = s
+            },
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .height(52.dp)
+                .shadow(14.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+                .clip(shape)
+                .background(com.phoneuse.ui.theme.BubbleInk)
+                .border(1.dp, Color(0x26FFFFFF), shape)
+                .padding(start = 18.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (draft.text.isEmpty()) {
+                    Text(tr("Reply…", "답장…"), color = Color(0x99FFFFFF), fontSize = 15.sp, fontFamily = PlexSans, maxLines = 1)
+                }
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onText,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onFocus(it.isFocused) }
+                        .semantics { contentDescription = tr("Reply", "답장") },
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, color = Color.White),
+                    cursorBrush = SolidColor(Color(0xFF67B3FF)),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { onSend() }),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .graphicsLayer {
+                        scaleX = lift
+                        scaleY = lift
+                    }
+                    .clip(CircleShape)
+                    .background(if (ready) Color(0xFF347AFF) else Color(0x33FFFFFF))
+                    .clickable(enabled = ready, role = Role.Button, onClick = onSend)
+                    .semantics { contentDescription = tr("Send", "보내기") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(PuIcons.Send, null, tint = if (ready) Color.White else Color(0x99FFFFFF), modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(2.dp))
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onClose)
+                    .semantics { contentDescription = tr("Close", "닫기") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(PuIcons.Close, null, tint = Color(0xB3FFFFFF), modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/**
  * The folded bar: a 48 dp dark orb at the bottom. While the agent works, three blue dots ripple inside it; with Live
  * on, a blue ring shows it is listening. One tap opens the full bar.
  */
@@ -430,7 +558,7 @@ private const val BAR_OPEN_MS = 6_000L
 private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit) {
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
-    val pop by animateFloatAsState(if (entered) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.55f), label = "orb")
+    val pop by animateFloatAsState(if (entered) 1f else 0f, Motion.Card, label = "orb")
     val loop = androidx.compose.animation.core.rememberInfiniteTransition(label = "dots")
     val t by loop.animateFloat(
         0f, 1f,

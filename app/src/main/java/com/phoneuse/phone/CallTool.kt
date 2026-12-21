@@ -44,10 +44,10 @@ class CallTool(
 
     private suspend fun request(who: Recipient.Found, confirm: suspend (Recipient.Found, String) -> Boolean): PhoneReply? {
         if (!source.canCall()) return NEEDED
-        if (source.inCall()) return PhoneReply.Failed("이미 통화 중이라 새로 걸지 않았어요")
+        if (source.inCall()) return PhoneReply.Failed("already in a call, so no new call was placed")
         if (!confirm(who, confirmSummary(who))) return PhoneReply.Cancelled
         try {
-            if (!source.call(who.number)) return PhoneReply.Failed("이 기기에서는 전화를 걸 수 없어요")
+            if (!source.call(who.number)) return PhoneReply.Failed("this device can't place calls")
         } catch (e: SecurityException) {
             return NEEDED
         }
@@ -59,15 +59,15 @@ class CallTool(
             wait(VERIFY_INTERVAL_MS)
             if (source.inCall()) {
                 return PhoneReply.Ok(
-                    "OK: ${who.shown}에 전화를 걸고 있어요. 통화 화면이 떠 있으니 더 조작하지 말고 stay_in_app=true로 finish 하세요.",
+                    "OK: calling ${who.shown}. The call screen is up: don't touch anything else, finish with stay_in_app=true.",
                     outcome = PhoneOutcome.callStarted,
                 )
             }
         }
         // Not seen: never dial again (a second call on top of a slow first one).
         return PhoneReply.Ok(
-            "확인 못 함: ${who.shown}에 전화를 요청했지만 통화가 시작됐는지 확인하지 못했어요. 다시 걸지 말고, " +
-                "사용자에게 화면을 확인해 달라고 하세요 (긴급 번호는 다이얼 화면까지만 열려요).",
+            "Not confirmed: asked to call ${who.shown} but couldn't check that the call started. Don't call again; " +
+                "ask the user to check the screen (emergency numbers only open the dialer).",
             outcome = PhoneOutcome.callRequested,
         )
     }

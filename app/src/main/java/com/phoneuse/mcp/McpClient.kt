@@ -284,8 +284,8 @@ class McpClient(
                 "text" -> o.str("text")
                 "image" -> "[image]"
                 "audio" -> "[audio]"
-                "resource" -> (o["resource"] as? JsonObject)?.let { it.str("text") ?: "[리소스 ${it.str("uri").orEmpty()}]" }
-                "resource_link" -> "[링크 ${o.str("name").orEmpty()} ${o.str("uri").orEmpty()}]".replace("  ", " ")
+                "resource" -> (o["resource"] as? JsonObject)?.let { it.str("text") ?: "[resource ${it.str("uri").orEmpty()}]" }
+                "resource_link" -> "[link ${o.str("name").orEmpty()} ${o.str("uri").orEmpty()}]".replace("  ", " ")
                 else -> null
             }
         }
@@ -314,7 +314,7 @@ class McpClient(
             if (text.length <= max) return text
             var end = max
             if (Character.isHighSurrogate(text[end - 1])) end--
-            return text.substring(0, end) + "\n[결과가 길어 ${max}자에서 잘랐어요]"
+            return text.substring(0, end) + "\n[result too long: cut at $max characters]"
         }
     }
 }

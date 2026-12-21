@@ -13,10 +13,12 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.IntSize
@@ -25,6 +27,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.ThemeMode
+import com.phoneuse.app.said
 import com.phoneuse.assist.AssistVoiceActivity
 import com.phoneuse.assist.VoiceBridge
 import com.phoneuse.screen.Bounds
@@ -37,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -72,12 +76,35 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private var blocker: View? = null
     private var border: ComposeView? = null
     private var dock: ComposeView? = null
-    /** Touch layer over the cursor's speech pill: long-press for the history of what the agent said. */
+    /** Touch layer over the cursor's card: hold it and slide sideways to page through what the agent said. */
     private var talk: ComposeView? = null
     private var talkParams: WindowManager.LayoutParams? = null
     private val bubble = MutableStateFlow<BubbleBox?>(null)
-    private val historyOpen = MutableStateFlow(false)
     private val placeTalkLater = Runnable { placeTalk() }
+    /** The card's hold-and-swipe state: the talk layer's gesture writes it, the border layer draws it. New per show. */
+    private var pager = CardPager()
+    /** What the card pages through now, and the page a hold starts on (set by the border layer as it draws). */
+    private var cardPages: List<String> = emptyList()
+    private var cardStart = 0
+    /** After a hold is let go, the page read stays this long before the card goes back to its live line. */
+    private val endBrowse = Runnable { if (!pager.touching) pager.browsing = false }
+
+    /** The bot's follow-up question after its run ended, waiting for a typed reply (see [holdForReply]). */
+    private class ReplyHold(
+        val question: String,
+        val onAnswer: (String) -> Unit,
+        val onClose: () -> Unit,
+        val onDropped: () -> Unit,
+    )
+    private var replyHold by mutableStateOf<ReplyHold?>(null)
+    /** Says the held question once the final reply before it has been read (see [holdForReply]). */
+    private var askLater: Runnable? = null
+    /** The final reply the card is playing ([Said.whole]): its id, and when the card first showed it (uptime ms). */
+    private var replySeen: Pair<Long, Long>? = null
+    /** Up after a run ended (holding its question or the reply just sent): the next run's [show] starts afresh. */
+    private var lingering by mutableStateOf(false)
+    /** A reply was sent and no run has taken the overlay over since: it goes away by itself. */
+    private val answerTimeout = Runnable { if (shown && lingering && replyHold == null) hide() }
     private var blockerParams: WindowManager.LayoutParams? = null
     private var borderParams: WindowManager.LayoutParams? = null
     private var dockParams: WindowManager.LayoutParams? = null
@@ -125,7 +152,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
      * between connections); then nothing stays added and a later show() tries again.
      */
     fun show(conversationId: Long? = null) = onMain {
-        if (shown || isClosed) return@onMain
+        if (isClosed) return@onMain
+        if (shown) {
+            if (!lingering && !closing) return@onMain
+            // Still up after the last run ended (its reply being read, its question, or the reply just sent): the new
+            // run starts clean, with fresh windows, cursor, card and composer.
+            hide()
+        }
         shown = true
         closing = false
         dockCollapsed = true
@@ -146,18 +179,40 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         blocker = blockerView
         blockerParams = bp
 
+        val pg = CardPager().also { pager = it }
         val gp = fullScreenParams(touchable = false)
         val borderView = composeView {
             val s by state.collectAsState()
             val marks by touches.collectAsState()
             val pointer by cursor.collectAsState()
             val shooting by capturing.collectAsState()
-            BorderGlow(s.phase)
+            val holding = replyHold != null
+            // After the run the glow goes: the phone is the person's again, the cursor only waits for their reply.
+            BorderGlow(s.phase, shown = !lingering)
             TouchMarks(marks)
-            // While a card waits, the cursor asks its question; otherwise it says the agent's latest words.
+            // While a card waits, the cursor asks its question; otherwise it says the agent's latest words (after the
+            // run, its follow-up question, which stays until answered; the final reply before it plays out first).
             val asking = s.card?.let { c -> c.spoken()?.let { Said(ASK_ID_BASE + c.id, it) } }
-            val speech = rememberSpeech(asking ?: s.said, keep = asking != null)
-            AgentCursor(pointer, showLabel = !shooting, phase = s.phase, say = speech, onBubble = ::setBubble)
+            val latest = s.said
+            SideEffect {
+                if (latest != null && latest.whole && replySeen?.first != latest.id) {
+                    replySeen = latest.id to android.os.SystemClock.uptimeMillis()
+                }
+            }
+            val speech = rememberSpeech(asking ?: latest, keep = asking != null || holding && latest?.whole != true)
+            val run = remember(s.saidLog, asking?.text) { RunPages.of(s.saidLog, asking?.text) }
+            SideEffect {
+                cardPages = run.pages
+                cardStart = run.start(speech, asking != null)
+            }
+            // A new line ends a page read that was left on the card.
+            LaunchedEffect(s.said?.id, asking?.id) {
+                if (!pg.touching && pg.browsing) {
+                    main.removeCallbacks(endBrowse)
+                    pg.browsing = false
+                }
+            }
+            AgentCursor(pointer, showLabel = !shooting, phase = s.phase, say = speech, pager = pg, pages = run.pages, onBubble = ::setBubble)
         }
         wm.addView(borderView, gp)
         border = borderView
@@ -167,25 +222,33 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             width = 1
             height = 1
             gravity = Gravity.TOP or Gravity.START
-            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
             title = "PhoneUse talk"
         }
         val talkView = composeView {
-            val s by state.collectAsState()
-            val open by historyOpen.collectAsState()
-            SpeechHistory(
-                open = open,
-                log = s.saidLog,
-                onOpen = { historyOpen.value = true; placeTalk() },
-                onClose = { historyOpen.value = false; placeTalk() },
+            val gesture = rememberHoldToPage(
+                pg,
+                canGo = { step -> PagerMath.canGo(pg.index, cardPages.size, step) },
+                onPage = { step -> pg.index = (pg.index + step).coerceIn(0, (cardPages.size - 1).coerceAtLeast(0)) },
+                // Any touch here is the person's: the agent's next gesture waits for their hands.
+                onTouch = { UserHands.touched() },
+                onStart = ::startBrowse,
+                onEnd = ::pinBrowse,
             )
-        }
-        talkView.setOnTouchListener { _, e ->
-            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && historyOpen.value) {
-                historyOpen.value = false
-                placeTalk()
+            // A still finger sends no events: keep the agent waiting for as long as the card is held.
+            LaunchedEffect(pg.touching) {
+                while (pg.touching) {
+                    UserHands.touched()
+                    delay(HANDS_TICK_MS)
+                }
             }
-            false
+            CardTouchLayer(gesture, onStep = { step ->
+                startBrowse()
+                if (PagerMath.canGo(pg.index, cardPages.size, step)) {
+                    pg.turn = step
+                    pg.index += step
+                }
+                pinBrowse()
+            })
         }
         wm.addView(talkView, tp)
         talk = talkView
@@ -211,11 +274,17 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             val clears by focusClears.collectAsState()
             val handoff = s.card as? DockCard.HandOff
             val folded = dockCollapsed
+            val afterRun = lingering
+            val replying = replyHold != null
             SideEffect {
                 setHandoff(handoff?.id)
                 syncIsland(folded)
             }
             DockContent(
+                afterRun = afterRun,
+                replyOpen = replying,
+                onReply = { draft.submit { text -> answerReply(text) } },
+                onCloseReply = { closeReply() },
                 state = s,
                 draft = draft.value,
                 onDraftChange = { draft.value = it },
@@ -268,13 +337,24 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         shown = false
         island = false
         cursor.value = null
+        // A question still waiting for its reply is dropped without its callbacks: whoever hides the overlay (the
+        // run releasing it, the next run taking it over) already knows.
+        val dropped = replyHold
+        replyHold = null
+        lingering = false
+        main.removeCallbacks(answerTimeout)
+        askLater?.let(main::removeCallbacks)
+        askLater = null
+        replySeen = null
+        main.removeCallbacks(endBrowse)
         displayManager.unregisterDisplayListener(displayListener)
         main.removeCallbacks(placeTalkLater)
         for (v in listOfNotNull(dock, talk, border, blocker)) runCatching { wm.removeView(v) }
         talk = null
         talkParams = null
         bubble.value = null
-        historyOpen.value = false
+        cardPages = emptyList()
+        cardStart = 0
         dock = null
         border = null
         blocker = null
@@ -290,6 +370,152 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         handoffWindows = HandoffWindows()
         handoffSize = null
         owner.pause()
+        dropped?.let { guardedCallback("reply hold dropped", it.onDropped) }
+    }
+
+    /**
+     * After a run has ended, when the bot has a follow-up [question]: the overlay stays up (it is shown again if it
+     * was already hidden), the phone is free to use (no touches are blocked), the cursor stays where it is and its card
+     * types the question and keeps it, and the dock becomes a small reply bar ("Reply…", send, ✕).
+     *
+     * Sending calls [onAnswer] once with the trimmed, non-blank text; the card then shows that line as sent until the
+     * next run takes the overlay over (or [ANSWER_WAIT_MS] passes, then it hides). ✕ hides the overlay and calls
+     * [onClose]. Either way the hold ends there. It also ends, without either callback, when the next run engages the
+     * overlay ([show] clears it and starts the run clean) or [hide] runs. A second call replaces the first question.
+     * Main thread.
+     */
+    fun holdForReply(question: String, onAnswer: (String) -> Unit, onClose: () -> Unit) =
+        holdForReply(question, onAnswer, onClose, onDropped = {})
+
+    /**
+     * After a run whose reply is read where the user is (they stay in the app): touches free, the border glow off,
+     * the dock out of the way, while the cursor's card keeps playing the reply. It ends like a reply hold: the next
+     * run's [show] starts clean, or [hide]. Main thread.
+     */
+    fun lingerAfterRun() = onMain {
+        if (!shown || isClosed) return@onMain
+        lingering = true
+        blocking = false
+        dockCollapsed = true
+        state.update { it.copy(phase = AgentPhase.IDLE, card = null) }
+        applyState()
+    }
+
+    /** [holdForReply], with [onDropped] called when the hold ends without an answer or ✕ (see [OverlaySession]). */
+    internal fun holdForReply(
+        question: String,
+        onAnswer: (String) -> Unit,
+        onClose: () -> Unit,
+        onDropped: () -> Unit,
+    ) = onMain {
+        val q = plainText(question)
+        if (isClosed || q.isEmpty()) {
+            guardedCallback("reply hold refused", onDropped)
+            guardedCallback("reply hold refused", onClose)
+            return@onMain
+        }
+        if (!shown) {
+            // Already hidden (released early, or never shown this run): bring it back just for the question.
+            state.value = AgentUiState()
+            try {
+                show(null)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "overlay refused for a follow-up question", e)
+                guardedCallback("reply hold refused", onDropped)
+                guardedCallback("reply hold refused", onClose)
+                return@onMain
+            }
+        }
+        val previous = replyHold
+        val hold = ReplyHold(q, onAnswer, onClose, onDropped)
+        replyHold = hold
+        lingering = true
+        closing = false
+        blocking = false
+        dockCollapsed = true
+        main.removeCallbacks(answerTimeout)
+        askLater?.let(main::removeCallbacks)
+        askLater = null
+        state.update { it.copy(phase = AgentPhase.IDLE, card = null) }
+        // The final reply just said is read first (the reply bar is already up); the question follows it.
+        val ask = Runnable {
+            askLater = null
+            if (shown && replyHold === hold) state.update { said(it, q) }
+        }
+        val wait = replyLeftMs(q)
+        if (wait > 0) {
+            askLater = ask
+            main.postDelayed(ask, wait)
+        } else {
+            ask.run()
+        }
+        applyState()
+        previous?.let { guardedCallback("reply hold replaced", it.onDropped) }
+    }
+
+    /**
+     * How much longer the card plays the final reply it is on (the run's [Said.whole] line), so a follow-up question
+     * waits for it; 0 when there is none, or it already says [question]. Counted from when the card first showed the
+     * reply, or from now if it has not drawn it yet.
+     */
+    private fun replyLeftMs(question: String): Long {
+        val reply = state.value.said?.takeIf { it.whole && !it.mine } ?: return 0L
+        if (reply.text == question) return 0L
+        val now = android.os.SystemClock.uptimeMillis()
+        val since = replySeen?.takeIf { it.first == reply.id }?.second ?: now
+        return (showMs(reply.text) - (now - since)).coerceIn(0L, MAX_REPLY_WAIT_MS)
+    }
+
+    /** The reply bar's send: true when [text] went to the waiting question (the composer then clears). */
+    private fun answerReply(text: String): Boolean {
+        val t = text.trim()
+        val hold = replyHold ?: return false
+        if (t.isEmpty() || !shown) return false
+        replyHold = null
+        askLater?.let(main::removeCallbacks)
+        askLater = null
+        // The person's line, in blue, until the next run takes over.
+        state.update { it.copy(said = Said((it.said?.id ?: 0) + 1, t, mine = true)) }
+        main.removeCallbacks(answerTimeout)
+        main.postDelayed(answerTimeout, ANSWER_WAIT_MS)
+        dropInputFocus()
+        guardedCallback("reply answer") { hold.onAnswer(t) }
+        return true
+    }
+
+    /** The reply bar's ✕: the overlay goes, then [ReplyHold.onClose]. */
+    private fun closeReply() {
+        val hold = replyHold ?: return
+        replyHold = null
+        // hide() would report the hold as dropped too: ✕ is reported as closed only.
+        hide()
+        guardedCallback("reply close", hold.onClose)
+    }
+
+    private inline fun guardedCallback(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.e(TAG, "$what failed", e)
+        }
+    }
+
+    /** A hold or swipe on the card began: it shows its pages from the one on screen, and the touch layer grows. */
+    private fun startBrowse() {
+        main.removeCallbacks(endBrowse)
+        if (!pager.browsing) {
+            pager.index = cardStart.coerceIn(0, (cardPages.size - 1).coerceAtLeast(0))
+            pager.turn = 0
+            pager.browsing = cardPages.isNotEmpty()
+        }
+        placeTalk()
+    }
+
+    /** The finger lifted: the page read stays long enough to finish reading it, then the live line comes back. */
+    private fun pinBrowse() {
+        placeTalk()
+        main.removeCallbacks(endBrowse)
+        if (pager.browsing) main.postDelayed(endBrowse, readMs(cardPages.getOrNull(pager.index).orEmpty()))
     }
 
     /** On a normal return to chat let the current phrase finish before taking its microphone away. */
@@ -483,7 +709,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private fun syncIsland(folded: Boolean) {
         if (!shown || handoffId != null) return
         val params = dockParams ?: return
-        val want = compactDock(folded, state.value.card, false)
+        // After the run the dock is only the reply bar (or nothing): the rest of the bottom row stays the app's.
+        val want = lingering || compactDock(folded, state.value.card, false)
         if (want == island) return
         island = want
         // Only as wide as the bar itself, so the rest of that row of the screen still belongs to the app. It sits
@@ -627,37 +854,36 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     }
 
     /**
-     * Over the pill while it shows, touchable only between the agent's own gestures (so they never land on it).
-     * Open, it grows upward from the pill to hold the history.
+     * Over the card while it shows, touchable only between the agent's own gestures (so they never land on it). While
+     * a finger is on it, it also covers the arrows beside the card (a second finger can tap them) and the dots under
+     * it, and stays touchable until the finger lifts. The gesture reads screen coordinates, so growing mid-gesture is
+     * fine.
      */
     private fun placeTalk() {
         val v = talk ?: return
         val p = talkParams ?: return
         val b = bubble.value
-        val open = historyOpen.value && b != null
-        if (b == null && historyOpen.value) historyOpen.value = false
+        val held = pager.touching
         val dm = service.resources.displayMetrics
-        when {
-            open && b != null -> {
-                val width = (dm.widthPixels * 0.86f).roundToInt()
-                p.x = b.x.coerceAtMost((dm.widthPixels - width).coerceAtLeast(0))
-                p.y = 0
-                p.width = width
-                p.height = (b.y + b.height).coerceAtLeast(1)
+        val (x, y, width, height) = when {
+            b != null && held -> {
+                val side = (TALK_ARROW_DP * dm.density).roundToInt()
+                val left = (b.x - side).coerceAtLeast(0)
+                val right = (b.x + b.width + side).coerceAtMost(dm.widthPixels).coerceAtLeast(left + 1)
+                listOf(left, b.y, right - left, b.height + (TALK_DOTS_DP * dm.density).roundToInt())
             }
-            b != null -> {
-                p.x = b.x
-                p.y = b.y
-                p.width = b.width
-                p.height = b.height
-            }
-            else -> {
-                p.width = 1
-                p.height = 1
-            }
+            b != null -> listOf(b.x, b.y, b.width, b.height)
+            else -> listOf(p.x, p.y, 1, 1)
         }
-        val touchable = b != null && passDepth == 0 && captureDepth == 0 && !listening
-        p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, !touchable)
+        val touchable = b != null && !listening && (held || passDepth == 0 && captureDepth == 0)
+        val flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, !touchable)
+        // Nothing changed: no relayout (this runs on every state change).
+        if (p.x == x && p.y == y && p.width == width && p.height == height && p.flags == flags) return
+        p.x = x
+        p.y = y
+        p.width = width
+        p.height = height
+        p.flags = flags
         update(v, p)
     }
 
@@ -724,6 +950,15 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val CURSOR_NEAR_PX = 24
         /** The pill's touch layer follows it after this pause, not on every letter typed. */
         const val TALK_SETTLE_MS = 180L
+        /** While the card is held, its touch layer reaches this far beside it (the arrows) and below it (the dots). */
+        const val TALK_ARROW_DP = 46f
+        const val TALK_DOTS_DP = 24f
+        /** How often a held card tells the agent the person's hands are still on the screen. */
+        const val HANDS_TICK_MS = 500L
+        /** After a reply is sent, how long the overlay waits for the next run to take it over before it goes. */
+        const val ANSWER_WAIT_MS = 8_000L
+        /** The longest a follow-up question waits for the final reply before it to be read. */
+        const val MAX_REPLY_WAIT_MS = 30_000L
         /** Card questions get their own id range, so they never collide with the agent's spoken lines. */
         const val ASK_ID_BASE = 1_000_000_000L
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL

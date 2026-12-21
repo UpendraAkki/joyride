@@ -9,6 +9,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -17,7 +18,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,11 +51,15 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,14 +73,20 @@ import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.tr
 import com.phoneuse.model.InputItem
 import com.phoneuse.model.ModelOptions
+import com.phoneuse.overlay.CardPager
 import com.phoneuse.overlay.OverlayLifecycleOwner
+import com.phoneuse.overlay.PagedCard
+import com.phoneuse.overlay.PagerMath
 import com.phoneuse.overlay.TypeTicks
+import com.phoneuse.overlay.rememberHoldToPage
 import com.phoneuse.screen.Bounds
 import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.ui.theme.BubbleInk
+import com.phoneuse.ui.theme.CursorBubble
 import com.phoneuse.ui.theme.EYE_CURSOR_TIP
 import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
+import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PlexSans
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +111,15 @@ object PointMode {
     private const val MAX_TURNS = 6
     /** The narrowest the answer bubble may be and still read well. */
     private const val MIN_READ_DP = 220
+    /** Room kept clear at the bubble's sides for the arrows that fade in while it is held (the window never resizes). */
+    private const val ARROW_ROOM_DP = 18
+    /** The bubble's padding above and below the card (the shadow's room). */
+    private const val BUBBLE_PAD_DP = 6
+    /** Where the bubble sits from the cursor, for its entrance: it grows out of that side. */
+    private const val SIDE_RIGHT = 0
+    private const val SIDE_LEFT = 1
+    private const val SIDE_BELOW = 2
+    private const val SIDE_ABOVE = 3
 
     val on = MutableStateFlow(false)
     private val mood = MutableStateFlow(EyeMood.ASK)
@@ -155,6 +174,8 @@ object PointMode {
     private var barParams: WindowManager.LayoutParams? = null
     /** Room for the answer bubble beside the cursor, in pixels. */
     private val room = MutableStateFlow(600)
+    /** Which side of the cursor the bubble is on ([SIDE_RIGHT] and so on). */
+    private val bubbleSide = MutableStateFlow(SIDE_RIGHT)
     private var owner: OverlayLifecycleOwner? = null
     private val history = ArrayList<InputItem>()
 
@@ -307,27 +328,36 @@ object PointMode {
         val px = (CURSOR_DP * dm.density).toInt()
         val gap = (4 * dm.density).toInt()
         val margin = (10 * dm.density).toInt()
+        // The window starts this much before the card (the arrows' room beyond its padding): it is moved back by as
+        // much, so the card itself sits where it always did, right by the cursor.
+        val reserve = ((ARROW_ROOM_DP - BUBBLE_PAD_DP) * dm.density).toInt()
         val right = p.x + px / 2 < dm.widthPixels / 2
         if (right) {
             b.gravity = Gravity.TOP or Gravity.START
             b.x = p.x + px - gap
             room.value = dm.widthPixels - b.x - margin
+            b.x -= reserve
+            bubbleSide.value = SIDE_RIGHT
         } else {
             b.gravity = Gravity.TOP or Gravity.END
             b.x = dm.widthPixels - p.x - gap
             room.value = p.x + gap - margin
+            b.x -= reserve
+            bubbleSide.value = SIDE_LEFT
         }
         b.y = p.y + (18 * dm.density).toInt()
         // Too little room beside the cursor to read comfortably: go below it (above when it is low), nearly full width.
         if (room.value < (MIN_READ_DP * dm.density).toInt()) {
-            b.x = margin
+            b.x = (margin - reserve).coerceAtLeast(0)
             room.value = dm.widthPixels - 2 * margin
             if (p.y > dm.heightPixels * 0.62f) {
                 b.gravity = Gravity.BOTTOM or Gravity.START
                 b.y = dm.heightPixels - p.y + gap
+                bubbleSide.value = SIDE_ABOVE
             } else {
                 b.gravity = Gravity.TOP or Gravity.START
                 b.y = p.y + px + gap
+                bubbleSide.value = SIDE_BELOW
             }
         }
         runCatching { wm.updateViewLayout(v, b) }
@@ -646,15 +676,48 @@ object PointMode {
         }
     }
 
+    /** Moves [step] lines on (or back). Paging by hand takes over: lines stop moving on by themselves until new ones come. */
+    private fun turn(step: Int) {
+        val size = sentences.value.size
+        val next = (shown.value + step).coerceIn(0, (size - 1).coerceAtLeast(0))
+        if (next == shown.value) return
+        liveFrom = size
+        shown.value = next
+    }
+
+    /** One line as the bubble shows it: [index] in the session, its words so far. */
+    private data class Face(val index: Int, val text: String, val mine: Boolean)
+
+    /**
+     * The answer beside the cursor, one line at a time. Tap it for the next line; hold it for the arrows and slide
+     * sideways to page through the session (see [PagedCard]). The window is WRAP_CONTENT, so the arrows live in room
+     * reserved at the card's sides ([ARROW_ROOM_DP]) and only fade in: holding never changes the window's size, and the
+     * gesture reads screen coordinates, so a window that moves or grows as lines change size never throws it off.
+     */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Composable
     private fun Answer() {
         val list by sentences.collectAsState()
         val index by shown.collectAsState()
         val thinking by busy.collectAsState()
         val space by room.collectAsState()
+        val side by bubbleSide.collectAsState()
         val context = androidx.compose.ui.platform.LocalContext.current
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val maxW = with(density) { space.toDp() }.coerceIn(160.dp, 330.dp)
+        // The window is the card plus the arrows' room on both sides, and must still fit in [room].
+        val maxW = with(density) { space.toDp() - (2 * (ARROW_ROOM_DP - BUBBLE_PAD_DP)).dp }.coerceIn(160.dp, 330.dp)
+        val pager = remember { CardPager() }
+        val gesture = rememberHoldToPage(
+            pager,
+            canGo = { step -> PagerMath.canGo(shown.value, sentences.value.size, step) },
+            onPage = ::turn,
+            onTap = { turn(1) },
+            // The card may move only as far as the room reserved beside it.
+            maxOffset = with(density) { (ARROW_ROOM_DP - 4).dp.toPx() },
+        )
+        // The bubble's entrance: from 92% with a fade, growing out of the cursor's side.
+        val appear = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, Motion.Card) }
         val line = list.getOrNull(index) ?: return
         val live = index >= liveFrom
         // A new line types out letter by letter, then stays for as long as it takes to read; an old one shows at once.
@@ -673,68 +736,57 @@ object PointMode {
                 if (shown.value == index) shown.value = index + 1
             }
         }
-        fun go(step: Int) {
-            val next = (index + step).coerceIn(0, list.size - 1)
-            if (next == index) return
-            // Swiping takes over: lines no longer move on by themselves until something new arrives.
-            liveFrom = list.size
-            shown.value = next
-        }
-        val drag = remember { floatArrayOf(0f) }
         Column(
             Modifier
-                .padding(6.dp)
-                .widthIn(max = maxW)
-                .pointerInput(list.size) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { drag[0] = 0f },
-                        onDragEnd = {
-                            if (drag[0] < -40f) go(1) else if (drag[0] > 40f) go(-1)
-                        },
-                    ) { change, amount ->
-                        change.consume()
-                        drag[0] += amount
-                    }
-                },
-        ) {
-            val shape = RoundedCornerShape(18.dp)
-            Text(
-                typed.ifEmpty { " " },
-                Modifier
-                    .shadow(8.dp, shape)
-                    .clip(shape)
-                    .background(if (line.mine) Color(0xFF347AFF) else BubbleInk)
-                    .border(1.dp, Color(0x26FFFFFF), shape)
-                    // Tap: the next line now.
-                    .clickable { go(1) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                color = Color.White, fontSize = 15.sp, fontFamily = PlexSans, fontWeight = FontWeight.Medium,
-            )
-            if (thinking && index == list.size - 1) {
-                Text("…", Modifier.padding(start = 12.dp, top = 2.dp), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
-            if (list.size > 1) {
-                // At most 9 dots: a window around the line on screen.
-                val from = (index - 4).coerceIn(0, maxOf(0, list.size - 9))
-                val to = minOf(list.size, from + 9)
-                Row(
-                    Modifier.padding(start = 10.dp, top = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (i in from until to) {
-                        val dot = if (i == from && from > 0 || i == to - 1 && to < list.size) 3.dp else 5.dp
-                        Box(
-                            Modifier.size(dot).clip(CircleShape).background(
-                                when {
-                                    i == index -> Color.White
-                                    list[i].mine -> Color(0x99347AFF)
-                                    else -> Color(0x66FFFFFF)
-                                },
-                            ),
-                        )
+                .graphicsLayer {
+                    val a = appear.value
+                    alpha = a.coerceIn(0f, 1f)
+                    val s = 0.92f + 0.08f * a
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = when (side) {
+                        SIDE_LEFT -> TransformOrigin(1f, 0.5f)
+                        SIDE_BELOW -> TransformOrigin(0.5f, 0f)
+                        SIDE_ABOVE -> TransformOrigin(0.5f, 1f)
+                        else -> TransformOrigin(0f, 0.5f)
                     }
                 }
+                .semantics {
+                    onClick(label = tr("Next line", "다음 줄")) { turn(1); true }
+                    customActions = listOf(
+                        CustomAccessibilityAction(tr("Earlier line", "이전 줄")) { turn(-1); true },
+                    )
+                }
+                // The whole window takes the gesture, arrows' room included (a second finger taps them there).
+                .pointerInteropFilter(onTouchEvent = gesture::onTouchEvent)
+                .padding(horizontal = ARROW_ROOM_DP.dp, vertical = BUBBLE_PAD_DP.dp)
+                .widthIn(max = maxW),
+        ) {
+            PagedCard(
+                face = Face(index, typed, line.mine),
+                contentKey = { it.index },
+                turn = { from, to -> (to.index - from.index).coerceIn(-1, 1) },
+                pager = pager,
+                count = list.size,
+                index = index,
+                showDots = list.size > 1,
+                // The arrows straddle the card's edges (centres 2 dp outside), so they fit in the reserved room: the
+                // window draws nothing beyond its bounds.
+                arrowOutset = (-12).dp,
+                dotColor = { i -> if (list.getOrNull(i)?.mine == true) Color(0x99347AFF) else Color(0x66FFFFFF) },
+                footer = {
+                    if (thinking && index == list.size - 1) {
+                        Text("…", Modifier.padding(start = 12.dp, top = 2.dp), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                },
+            ) { f ->
+                CursorBubble(
+                    f.text.ifEmpty { " " },
+                    maxLines = 8,
+                    fontSize = 15.sp,
+                    container = if (f.mine) Color(0xFF347AFF) else BubbleInk,
+                    animateSize = true,
+                )
             }
         }
     }

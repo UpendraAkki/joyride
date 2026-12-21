@@ -7,7 +7,7 @@ import kotlinx.serialization.json.putJsonObject
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-/** A volume the user can set: [id] is the tool argument, [label] its name in replies. */
+/** A volume the user can set: [id] is the tool argument and its name in tool results, [label] its Korean name in the UI. */
 enum class VolumeStream(val id: String, val label: String) {
     MEDIA("media", "미디어"),
     RING("ring", "벨소리"),
@@ -35,12 +35,12 @@ enum class RingerMode(val id: String, val label: String) {
 
 /** A media button: [keyCode] is its KeyEvent code, [phrase] what the reply says was asked for. */
 enum class MediaAction(val id: String, val keyCode: Int, val phrase: String) {
-    PLAY("play", KeyEvent.KEYCODE_MEDIA_PLAY, "재생을"),
-    PAUSE("pause", KeyEvent.KEYCODE_MEDIA_PAUSE, "일시정지를"),
-    TOGGLE("toggle", KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "재생/일시정지 전환을"),
-    NEXT("next", KeyEvent.KEYCODE_MEDIA_NEXT, "다음 곡을"),
-    PREVIOUS("previous", KeyEvent.KEYCODE_MEDIA_PREVIOUS, "이전 곡을"),
-    STOP("stop", KeyEvent.KEYCODE_MEDIA_STOP, "정지를"),
+    PLAY("play", KeyEvent.KEYCODE_MEDIA_PLAY, "play"),
+    PAUSE("pause", KeyEvent.KEYCODE_MEDIA_PAUSE, "pause"),
+    TOGGLE("toggle", KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "play/pause"),
+    NEXT("next", KeyEvent.KEYCODE_MEDIA_NEXT, "next track"),
+    PREVIOUS("previous", KeyEvent.KEYCODE_MEDIA_PREVIOUS, "previous track"),
+    STOP("stop", KeyEvent.KEYCODE_MEDIA_STOP, "stop"),
     ;
 
     companion object {
@@ -108,10 +108,10 @@ class ControlsTool(
     private val pause: (Long) -> Unit = { Thread.sleep(it) },
 ) {
     fun flashlight(on: Boolean): PhoneReply = when (source.torch(on)) {
-        TorchResult.DONE -> PhoneReply.Ok(if (on) "OK: 손전등을 켰어요" else "OK: 손전등을 껐어요", outcome = PhoneOutcome.flashlightRequested(on))
-        TorchResult.NO_FLASH -> PhoneReply.Failed("이 휴대폰에는 손전등(카메라 플래시)이 없어요")
-        TorchResult.IN_USE -> PhoneReply.Failed("다른 앱이 카메라를 쓰고 있어 손전등을 바꿀 수 없어요. 카메라를 쓰는 앱을 닫고 다시 하세요.")
-        TorchResult.FAILED -> PhoneReply.Failed("손전등을 바꾸지 못했어요")
+        TorchResult.DONE -> PhoneReply.Ok(if (on) "OK: turned the flashlight on" else "OK: turned the flashlight off", outcome = PhoneOutcome.flashlightRequested(on))
+        TorchResult.NO_FLASH -> PhoneReply.Failed("this phone has no flashlight (camera flash)")
+        TorchResult.IN_USE -> PhoneReply.Failed("another app is using the camera, so the flashlight can't change. Close the app using the camera and try again.")
+        TorchResult.FAILED -> PhoneReply.Failed("couldn't change the flashlight")
     }
 
     /** Sets [stream]'s level to [percent] of its maximum and/or the ringer mode; a blank [stream] is media. */
@@ -123,7 +123,7 @@ class ControlsTool(
         }
         if (percent == null && mode == null) return PhoneReply.Failed("percent or ringer required")
         if (percent != null && percent !in 0..100) return PhoneReply.Failed("percent must be 0-100")
-        if (source.volumeFixed()) return PhoneReply.Failed("이 기기는 음량이 고정되어 있어 바꿀 수 없어요")
+        if (source.volumeFixed()) return PhoneReply.Failed("this device has a fixed volume that can't be changed")
 
         var levelNow: String? = null
         var ringerBeforeFailure: PhoneOutcome? = null
@@ -134,14 +134,14 @@ class ControlsTool(
                 source.setRinger(mode)
                 reportedRinger = read { source.ringer() }
                 if (reportedRinger != null && reportedRinger != mode) return PhoneReply.Failed(
-                    "벨 모드가 바뀌지 않았어요 (지금: ${reportedRinger.label}). $USE_QUICK_SETTINGS",
+                    "the ringer mode didn't change (now: ${reportedRinger.id}). $USE_QUICK_SETTINGS",
                     PhoneOutcome.volumeReadback(null, null, mode, reportedRinger),
                 )
                 ringerBeforeFailure = PhoneOutcome.ringerBeforeVolumeFailure(mode, verified = reportedRinger == mode)
             }
             if (percent != null) {
                 val max = read { source.maxVolume(target) }?.takeIf { it > 0 } ?: return PhoneReply.Failed(
-                    "${target.label} 음량을 읽지 못했어요",
+                    "couldn't read the ${target.id} volume",
                     ringerBeforeFailure,
                 )
                 val wanted = level(percent, max)
@@ -149,19 +149,19 @@ class ControlsTool(
                 // Read back: the phone may keep a minimum (alarm, call) or refuse the change in its current mode.
                 val now = read { source.volume(target) }?.takeIf { it in 0..max }
                 levelNow = if (now == null) {
-                    "${target.label} 음량을 ${percent}%로 설정해 달라고 요청했지만 현재 음량을 확인하지 못했어요"
+                    "asked to set the ${target.id} volume to $percent% but couldn't check the current volume"
                 } else {
                     reportedLevel = percentOf(now, max)
-                    "${target.label} 음량 ${reportedLevel}% ($now/$max)" +
-                        if (now == wanted) "" else " — 요청한 $percent%와 달라요 (이 음량의 허용 범위나 지금 모드 때문일 수 있어요)"
+                    "${target.id} volume $reportedLevel% ($now/$max)" +
+                        if (now == wanted) "" else " — not the requested $percent% (this volume's allowed range or the current mode may be why)"
                 }
             }
         } catch (e: SecurityException) {
             return PhoneReply.Failed(
                 DND_BLOCKED + when {
                     ringerBeforeFailure == null -> ""
-                    reportedRinger == null -> " (벨 모드 변경을 요청했지만 현재 모드를 확인하지 못했어요)"
-                    else -> " (벨 모드는 ${reportedRinger.label}(으)로 바꿨어요)"
+                    reportedRinger == null -> " (asked to change the ringer mode but couldn't check the current mode)"
+                    else -> " (the ringer mode was changed to ${reportedRinger.id})"
                 },
                 ringerBeforeFailure,
             )
@@ -170,8 +170,8 @@ class ControlsTool(
         if (mode != null && percent != null) reportedRinger = read { source.ringer() }
         val ringerNow = when {
             mode == null -> null
-            reportedRinger == null -> "벨 모드 ${mode.label} 설정 요청 (현재 모드 확인 불가)"
-            else -> "벨 모드 ${reportedRinger.label}"
+            reportedRinger == null -> "ringer mode ${mode.id} requested (current mode unknown)"
+            else -> "ringer mode ${reportedRinger.id}"
         }
         return PhoneReply.Ok(
             "OK: " + listOfNotNull(ringerNow, levelNow).joinToString(", "),
@@ -195,7 +195,7 @@ class ControlsTool(
             source.mediaKey(a.keyCode)
             MediaRequest.Sent(a)
         } catch (e: RuntimeException) {
-            MediaRequest.Rejected(PhoneReply.Failed("미디어 버튼을 보내지 못했어요"))
+            MediaRequest.Rejected(PhoneReply.Failed("couldn't send the media button"))
         }
     }
 
@@ -205,12 +205,12 @@ class ControlsTool(
         val playing = runCatching { source.musicActive() }.getOrNull()
         val state = when {
             playing == null -> ""
-            a == MediaAction.PLAY && !playing -> " 아직 소리가 나지 않아요: 받은 플레이어가 없을 수 있으니, 필요하면 음악 앱을 열어 재생하세요."
-            (a == MediaAction.PAUSE || a == MediaAction.STOP) && playing -> " 아직 소리가 나고 있어요: 미디어 버튼을 받지 않는 앱일 수 있어요."
-            playing -> " 지금 소리가 나고 있어요."
-            else -> " 지금 나는 소리는 없어요."
+            a == MediaAction.PLAY && !playing -> " No sound yet: maybe no player took it; if needed, open a music app and play there."
+            (a == MediaAction.PAUSE || a == MediaAction.STOP) && playing -> " Sound is still playing: the app may ignore media buttons."
+            playing -> " Sound is playing now."
+            else -> " No sound is playing now."
         }
-        return PhoneReply.Ok("OK: ${a.phrase} 요청했어요 (플레이어가 받았는지는 알 수 없어요).$state", outcome = PhoneOutcome.mediaReadback(playing))
+        return PhoneReply.Ok("OK: sent the ${a.phrase} button (can't tell whether a player took it).$state", outcome = PhoneOutcome.mediaReadback(playing))
     }
 
     /** The phone's state as compact JSON; a value the phone would not give is left out. */
@@ -231,7 +231,7 @@ class ControlsTool(
             // Decimal gigabytes with one decimal, as the phone's own storage screen counts.
             read { source.freeStorageBytes() }?.takeIf { it >= 0 }?.let { put("storage_free_gb", (it / 1e8).roundToLong() / 10.0) }
         }
-        if (json.isEmpty()) return PhoneReply.Failed("휴대폰 상태를 읽지 못했어요")
+        if (json.isEmpty()) return PhoneReply.Failed("couldn't read the phone's state")
         return PhoneReply.Ok(json.toString())
     }
 
@@ -252,11 +252,11 @@ class ControlsTool(
 
         private val STATUS_STREAMS = listOf(VolumeStream.MEDIA, VolumeStream.RING, VolumeStream.ALARM)
 
-        private const val USE_QUICK_SETTINGS = "화면에서 빠른 설정을 열어 직접 바꾸세요."
+        private const val USE_QUICK_SETTINGS = "Open quick settings on the screen and change it there."
 
         /** For the model: Android refused because the change would switch Do Not Disturb, which only the user can allow. */
-        const val DND_BLOCKED = "방해 금지 모드가 바뀌는 변경이라, 사용자가 휴대폰 설정의 '방해 금지 접근'에서 이 앱을 허용해야 앱이 할 수 있어요. " +
-            "허용하기 전에는 $USE_QUICK_SETTINGS"
+        const val DND_BLOCKED = "This change would switch Do Not Disturb, which the app can do only after the user allows it under " +
+            "'Do Not Disturb access' in the phone's settings. Until then: $USE_QUICK_SETTINGS"
 
         /** [percent] of [max] as a volume step, rounded; anything above 0% is at least step 1 (never silent). */
         fun level(percent: Int, max: Int): Int {

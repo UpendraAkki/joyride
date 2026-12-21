@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AnswerLength
+import com.phoneuse.agent.ConfirmMode
 import com.phoneuse.agent.Personalization
 import com.phoneuse.app.AuthMode
 import com.phoneuse.app.ReasoningEffort
@@ -192,7 +193,8 @@ fun SettingsScreen(
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val modelAuto by settings.modelAuto.collectAsState(true)
     val retention by settings.retentionDays.collectAsState(0)
-    val confirmSend by settings.confirmSend.collectAsState(true)
+    val confirmMode by settings.confirmMode.collectAsState(ConfirmMode.AUTO)
+    var confirmDialog by rememberSaveable { mutableStateOf(false) }
     val riskJudge by settings.riskJudge.collectAsState(true)
     val understand by settings.understandNotifications.collectAsState(true)
     val assistAction by settings.assistAction.collectAsState(SettingsStore.DEFAULT_ASSIST_ACTION)
@@ -295,15 +297,16 @@ fun SettingsScreen(
 
             Section(tr("Phone control", "폰 조작"))
             Group {
-                // Money, security and deletion are the user's always-confirm scope.
+                // Money and security are asked in every confirmation mode.
                 LockRow(tr("Confirm before payments and transfers", "결제 · 송금 전 확인"), first = true)
                 LockRow(tr("You enter passwords yourself", "비밀번호 입력은 직접"))
-                LockRow(tr("Confirm before deleting", "삭제 전 확인"))
-                SwitchRow(
-                    tr("Confirm before sending messages", "메시지 보내기 전 확인"),
-                    tr("Asks before sending messages or mail, calling, posting, or changing alarms and wallpaper. A call, alarm or timer you asked for yourself, or a text you dictated word for word, goes ahead without asking. Off: still confirms in tasks that read SMS or outside content", "메시지·메일·전화·게시, 알람·배경화면을 바꾸기 전에 물어봐요. 직접 요청한 전화·알람·타이머와 내용까지 그대로 불러 준 문자는 묻지 않고 진행해요. 꺼도 문자(SMS)나 외부 내용을 읽은 작업에서는 확인해요"),
-                    confirmSend,
-                ) { v -> scope.launch { settings.setConfirmSend(v) } }
+                LockRow(tr("Confirm before installs and security changes", "설치 · 보안 변경 전 확인"))
+                ValueRow(
+                    tr("Confirmations", "확인 요청"),
+                    label(CONFIRM_MODE_LABELS, confirmMode),
+                    onClick = { confirmDialog = true },
+                    sub = label(CONFIRM_MODE_NOTES, confirmMode),
+                )
                 SwitchRow(
                     tr("AI safety check", "AI 안전 검사"),
                     tr("The AI judges from the screen whether a step pays, sends or deletes, and asks you then. Off: keyword checks only", "AI가 조작하면서 화면을 보고 결제·전송·삭제인지 직접 판단해 그때 확인을 받아요. 끄면 키워드 검사만 해요"),
@@ -496,6 +499,16 @@ fun SettingsScreen(
             ) { v -> scope.launch { settings.setScreenContent(v) } }
         }
     }
+    if (confirmDialog) {
+        ChoiceDialog(
+            tr("Confirmations", "확인 요청"), CONFIRM_MODE_LABELS, confirmMode, { confirmDialog = false },
+            note = tr(
+                "In every mode you type passwords and card numbers yourself. Routines ask as in Strict, except a message you set to send without confirming.",
+                "어떤 모드에서도 비밀번호와 카드 번호는 직접 입력해요. 루틴은 ‘확인 없이 보내기’로 정한 메시지 말고는 엄격하게 물어봐요.",
+            ),
+            subs = CONFIRM_MODE_NOTES,
+        ) { v -> scope.launch { settings.setConfirmMode(v) } }
+    }
     shorten?.let { (days, count) ->
         AlertDialog(
             onDismissRequest = { shorten = null },
@@ -544,6 +557,21 @@ fun SettingsScreen(
         }, onDismiss = { aboutDialog = false })
     }
 }
+
+/** Settings "Confirmations" (see agent ConfirmPolicy): each mode's name, and its one line under it. */
+private val CONFIRM_MODE_LABELS: List<Pair<ConfirmMode, String>>
+    get() = listOf(
+        ConfirmMode.AUTO to tr("Auto", "자동"),
+        ConfirmMode.STRICT to tr("Strict", "엄격"),
+        ConfirmMode.FULL_ACCESS to tr("Full Access", "전체 허용"),
+    )
+
+private val CONFIRM_MODE_NOTES: List<Pair<ConfirmMode, String>>
+    get() = listOf(
+        ConfirmMode.AUTO to tr("Asks only for payments, installs, and sending or deleting you didn't ask for", "결제, 앱 설치, 요청하지 않은 전송이나 삭제만 물어봐요"),
+        ConfirmMode.STRICT to tr("Asks before anything that sends, deletes, pays or changes", "보내기, 삭제, 결제, 변경 전에는 모두 물어봐요"),
+        ConfirmMode.FULL_ACCESS to tr("Never asks, except payments and installs", "결제와 앱 설치 말고는 묻지 않아요"),
+    )
 
 /** What the settings screen shows and changes about memory and personalization. */
 data class MemorySettings(
@@ -1156,7 +1184,10 @@ private fun PermissionsPage(permissions: List<PermissionStatus>, onBack: () -> U
     }
 }
 
-/** A choice list in a dialog: picking one saves it and closes; [note] explains the setting under the title. */
+/**
+ * A choice list in a dialog: picking one saves it and closes; [note] explains the setting under the title, and
+ * [subs] gives an option a line of its own under its label.
+ */
 @Composable
 private fun <T> ChoiceDialog(
     title: String,
@@ -1164,6 +1195,7 @@ private fun <T> ChoiceDialog(
     selected: T,
     onDismiss: () -> Unit,
     note: String? = null,
+    subs: List<Pair<T, String>> = emptyList(),
     onSelect: (T) -> Unit,
 ) {
     val c = pu
@@ -1178,21 +1210,29 @@ private fun <T> ChoiceDialog(
                     Text(note, Modifier.padding(bottom = 8.dp), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
                 }
                 for ((value, label) in options) {
+                    val sub = subs.firstOrNull { it.first == value }?.second
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .then(if (sub == null) Modifier.height(48.dp) else Modifier.heightIn(min = 56.dp))
                             .clip(RoundedCornerShape(12.dp))
                             .selectable(selected = value == selected, role = Role.RadioButton) {
                                 onSelect(value)
                                 onDismiss()
                             }
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = if (sub == null) 0.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         PuRadio(value == selected)
                         Spacer(Modifier.width(12.dp))
-                        Text(label, fontSize = 15.sp, color = c.text)
+                        if (sub == null) {
+                            Text(label, fontSize = 15.sp, color = c.text)
+                        } else {
+                            Column {
+                                Text(label, fontSize = 15.sp, color = c.text)
+                                Text(sub, fontSize = 12.5.sp, lineHeight = 17.sp, color = c.textSub)
+                            }
+                        }
                     }
                 }
             }

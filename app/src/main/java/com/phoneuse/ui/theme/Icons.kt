@@ -37,6 +37,7 @@ object PuIcons {
     val ChevronDown by lazy { stroke("down", 2.2f, "m6 9 6 6 6-6") }
     val ChevronUp by lazy { stroke("up", 2f, "m6 15 6-6 6 6") }
     val ChevronRight by lazy { stroke("right", 2f, "m9 6 6 6-6 6") }
+    val ChevronLeft by lazy { stroke("left", 2f, "m15 6-6 6 6 6") }
     val Back by lazy { stroke("back", 2.2f, "m15 5-7 7 7 7") }
     val Check by lazy { stroke("check", 2.2f, "m5 12 5 5 9-10") }
     val Alert by lazy { stroke("alert", 2.2f, "M12 7v6M12 17h.01") }

@@ -37,7 +37,7 @@ class CallToolTest {
     @Test
     fun callsAfterTheCardSaysYes() {
         val r = call("김민수")
-        assertTrue(r.text, r is PhoneReply.Ok && r.text.startsWith("OK: 김민수 (01012345678)에 전화를 걸고 있어요"))
+        assertTrue(r.text, r is PhoneReply.Ok && r.text.startsWith("OK: calling 김민수 (01012345678)"))
         assertEquals(PhoneOutcome.callStarted.text, r.outcome?.text)
         assertEquals(false, r.outcome?.unverified)
         assertEquals(listOf(CallTool.confirmSummary(Recipient.Found("01012345678", "김민수", "김민수"))), asked)
@@ -69,7 +69,7 @@ class CallToolTest {
     @Test
     fun anUnclearRecipientNeverAsksOrDials() {
         val r = call("박민수")
-        assertTrue(r.text, r is PhoneReply.Failed && "찾지 못했어요" in r.text)
+        assertTrue(r.text, r is PhoneReply.Failed && "Couldn't find" in r.text)
         assertTrue(call("12") is PhoneReply.Failed)
         assertTrue(asked.isEmpty())
         assertTrue(dialled.isEmpty())
@@ -79,7 +79,7 @@ class CallToolTest {
     fun noSecondCallOnTopOfOne() {
         busy = true
         val r = call("01012345678")
-        assertTrue(r.text, r is PhoneReply.Failed && "이미 통화 중" in r.text)
+        assertTrue(r.text, r is PhoneReply.Failed && "already in a call" in r.text)
         assertTrue(asked.isEmpty())
         assertTrue(dialled.isEmpty())
     }
@@ -88,14 +88,14 @@ class CallToolTest {
     fun aDeviceThatCannotCallSaysSo() {
         canDial = false
         val r = call("01012345678")
-        assertTrue(r.text, r is PhoneReply.Failed && "전화를 걸 수 없어요" in r.text)
+        assertTrue(r.text, r is PhoneReply.Failed && "can't place calls" in r.text)
     }
 
     @Test
     fun aCallThatNeverShowsUpIsReportedNotRetried() {
         connects = false
         val r = call("01012345678")
-        assertTrue(r.text, r is PhoneReply.Ok && r.text.startsWith("확인 못 함") && "다시 걸지 말고" in r.text)
+        assertTrue(r.text, r is PhoneReply.Ok && r.text.startsWith("Not confirmed") && "Don't call again" in r.text)
         assertEquals(PhoneOutcome.callRequested.text, r.outcome?.text)
         assertEquals(true, r.outcome?.unverified)
         assertEquals(listOf("01012345678"), dialled)

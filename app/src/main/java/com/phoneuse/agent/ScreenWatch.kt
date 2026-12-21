@@ -25,6 +25,6 @@ object Speculation {
     /** Live screen checks while the model thinks, at most this often. */
     const val POLL_MS = 120L
 
-    /** Restarts per step; after that the step waits like before. */
-    const val MAX_RESTARTS = 2
+    /** Restarts per step; after that the step waits like before. Each restart sends the whole input again. */
+    const val MAX_RESTARTS = 1
 }

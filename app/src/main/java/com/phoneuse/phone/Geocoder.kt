@@ -168,8 +168,8 @@ class Geocoder(
                     override fun onResponse(call: Call, response: Response) {
                         val result = runCatching {
                             response.use {
-                                if (!it.isSuccessful) throw IOException("지오코딩 실패 (HTTP ${it.code})")
-                                it.body?.string() ?: throw IOException("지오코딩 응답이 비었어요")
+                                if (!it.isSuccessful) throw IOException("geocoding failed (HTTP ${it.code})")
+                                it.body?.string() ?: throw IOException("the geocoding response was empty")
                             }
                         }
                         if (cont.isActive) cont.resumeWith(result)
@@ -183,7 +183,7 @@ class Geocoder(
     private fun parseJson(body: String): JsonElement = try {
         Json.parseToJsonElement(body)
     } catch (e: SerializationException) {
-        throw IOException("지오코딩 응답을 읽지 못했어요")
+        throw IOException("couldn't read the geocoding response")
     }
 
     private fun parse(o: JsonObject, near: LatLng?): GeoPlace? {

@@ -54,9 +54,9 @@ interface ToolContext {
 /** One run's parts that modules are built from (see [ToolExecutor] for what each means). */
 class ToolDeps internal constructor(
     val device: DeviceController,
-    /** Asks every time (send_sms, forget in a tainted run, ...). */
+    /** The user, unfiltered: for questions and handing over the phone (confirmations go through [confirming]). */
     val gate: UserGate,
-    /** Asks unless the "confirm before sending" setting lets this run skip it. */
+    /** Asks only when Settings "Confirmations" asks for this category (see [ConfirmPolicyGate]). */
     val confirming: UserGate,
     val files: FileTools?,
     val memory: MemoryAccess?,
@@ -72,6 +72,7 @@ class ToolDeps internal constructor(
     val screen: ToolModule,
     /** The app context for a module that reads the phone itself; null in unit tests. */
     val context: Context?,
+    // The checks below are false whenever the confirmation mode asks even for what the user asked for (STRICT).
     /** Whether the user's own words this run name both this recipient and exactly this text (see ToolExecutor.userFixedSend). */
     val userFixedSend: (to: String, body: String) -> Boolean = { _, _ -> false },
     /** Whether the user's own words this run ask for a deletion (see ToolExecutor.userAskedDelete). */

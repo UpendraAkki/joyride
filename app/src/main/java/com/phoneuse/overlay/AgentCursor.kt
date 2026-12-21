@@ -19,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -28,7 +27,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.phoneuse.i18n.tr
+import com.phoneuse.ui.theme.BubbleInk
 import com.phoneuse.ui.theme.CursorBubble
+import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.EYE_CURSOR_TIP
 import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
@@ -50,13 +51,21 @@ private const val THINK_AFTER_MS = 1200L
 /** The cursor's box on screen (its tip sits at [EYE_CURSOR_TIP] of it). */
 val CURSOR_SIZE = 52.dp
 
-/** Where the pill sits on screen, so a touch window can be laid over it (long-press for history). */
+/** Where the pill sits on screen, so a touch window can be laid over it (hold it to page through what was said). */
 data class BubbleBox(val x: Int, val y: Int, val width: Int, val height: Int)
+
+/** What the cursor's card shows: [key] names the message (a new one slides in), [page] is its place when paging. */
+private data class CardFace(val key: Long, val text: String, val lines: Int, val mine: Boolean = false, val page: Int = -1)
+
+/** Keys for faces that are not a spoken line: the action label, and pages while the card is held ([page] added). */
+private const val LABEL_KEY = -1L
+private const val PAGE_KEY = Long.MIN_VALUE / 2
 
 /**
  * The agent's hand on screen: DoThis bot's cursor with eyes, after Joyride's. It flies in when the run starts, glides
  * between targets with its eyes looking where it is going, focuses before a touch and squashes on it, and thinks while
- * the model works. Beside it a dark pill says what it is doing or what it has to tell the person ([say], typed out).
+ * the model works. Beside it a dark card says what it is doing or what it has to tell the person ([say], typed out).
+ * Held (through the touch layer over it, see [OverlayManager]), the card pages through [pages] with [pager].
  * Drawn on the border layer, which never takes touches and is hidden for screenshots, so the model never sees it.
  */
 @Composable
@@ -65,9 +74,13 @@ fun AgentCursor(
     showLabel: Boolean = true,
     phase: AgentPhase = AgentPhase.ACTING,
     say: Speech? = null,
+    pager: CardPager? = null,
+    pages: List<String> = emptyList(),
     onBubble: (BubbleBox?) -> Unit = {},
 ) {
-    if (cursor == null && phase == AgentPhase.IDLE) {
+    val browsing = pager != null && pager.browsing && pages.isNotEmpty()
+    // Before any touch and after the run it still shows while it has something to say (the final reply, a question).
+    if (cursor == null && phase == AgentPhase.IDLE && say == null && !browsing) {
         androidx.compose.runtime.SideEffect { onBubble(null) }
         return
     }
@@ -149,44 +162,103 @@ fun AgentCursor(
         }
         // Only at the very start: later, a cursor that has not moved yet (a replay, a link) stays quiet.
         val greeting = cursor == null && say == null && labelFresh
-        val words = when {
-            say != null -> say.typed
-            greeting -> tr("Let's go!", "가볼게요!")
-            labelFresh -> cursor?.label.orEmpty()
-            else -> ""
+        val face = when {
+            // Held: the page the finger is on. A page holds about five lines.
+            browsing -> {
+                val i = (pager?.index ?: 0).coerceIn(0, pages.lastIndex)
+                CardFace(PAGE_KEY + i, pages[i], lines = 5, page = i)
+            }
+            say != null -> CardFace(
+                say.key, say.typed,
+                lines = when {
+                    say.kept || phase == AgentPhase.WAITING_USER -> 6
+                    say.whole -> 5
+                    else -> 3
+                },
+                mine = say.mine,
+            )
+            greeting -> CardFace(LABEL_KEY, tr("Let's go!", "가볼게요!"), lines = 3)
+            labelFresh -> CardFace(LABEL_KEY, cursor?.label.orEmpty(), lines = 3)
+            else -> CardFace(LABEL_KEY, "", lines = 3)
         }
-        val visible = showLabel && words.isNotBlank()
-        val fade by animateFloatAsState(if (visible) 1f else 0f, tween(160), label = "pill")
-        if (fade <= 0.01f) {
+        val visible = showLabel && face.text.isNotBlank()
+        // While it fades out, the card keeps its last words rather than going blank.
+        val lastFace = remember { arrayOf(face) }
+        if (visible) lastFace[0] = face
+        val drawn = if (visible) face else lastFace[0]
+        // The card's entrance and exit: a spring from 92% with a fade, from the cursor's side.
+        val appear by animateFloatAsState(if (visible) 1f else 0f, Motion.Card, label = "pill")
+        if (appear <= 0.01f) {
             androidx.compose.runtime.SideEffect { onBubble(null) }
             return@BoxWithConstraints
         }
         var pill by remember { mutableStateOf(IntSize.Zero) }
         val gap = with(density) { 6.dp.toPx() }
+        // Held, the card eases in from the screen's edges far enough for its arrows to show beside it.
+        val arrowRoom by animateFloatAsState(
+            if (pager?.held == true) with(density) { (CARD_ARROW_OUTSET + CARD_ARROW).toPx() } else 0f,
+            Motion.Soft,
+            label = "arrowRoom",
+        )
+        val edge = gap + arrowRoom
         // Level with the eyes, on whichever side has room.
         val eyesY = tip.y + sizePx * (10f / 28f - EYE_CURSOR_TIP) * 1.6f
         val rightX = tip.x + sizePx * (1f - EYE_CURSOR_TIP) + gap
         val onLeft = rightX + pill.width > w - gap
-        val px = (if (onLeft) tip.x - sizePx * EYE_CURSOR_TIP - gap - pill.width else rightX).coerceIn(gap, (w - pill.width - gap).coerceAtLeast(gap))
+        val px = (if (onLeft) tip.x - sizePx * EYE_CURSOR_TIP - gap - pill.width else rightX).coerceIn(edge, (w - pill.width - edge).coerceAtLeast(edge))
         val py = (eyesY - pill.height / 2f).coerceIn(gap, (h - pill.height - gap).coerceAtLeast(gap))
+        val maxWidth = with(density) { (w * 0.68f).toDp() }
         Box(
             Modifier
                 .offset { IntOffset(px.roundToInt(), py.roundToInt()) }
                 .onSizeChanged { pill = it }
-                .alpha(fade)
                 .graphicsLayer {
-                    val s = 0.9f + 0.1f * fade
+                    alpha = appear.coerceIn(0f, 1f)
+                    val s = 0.92f + 0.08f * appear
                     scaleX = s
                     scaleY = s
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (onLeft) 1f else 0f, 0.5f)
                 },
         ) {
-            CursorBubble(words, Modifier.widthIn(max = with(density) { (w * 0.62f).toDp() }), maxLines = if (phase == AgentPhase.WAITING_USER) 6 else 3)
+            PagedCard(
+                face = drawn,
+                contentKey = { it.key },
+                turn = { from, to ->
+                    when {
+                        // Paging: from the side the finger brought it.
+                        from.page >= 0 && to.page >= 0 -> (to.page - from.page).coerceIn(-1, 1)
+                        // A new line (or the next page of the reply) comes in from the right.
+                        from.page < 0 && to.page < 0 && to.key != LABEL_KEY -> 1
+                        else -> 0
+                    }
+                },
+                pager = pager,
+                count = pages.size,
+                index = if (browsing) drawn.page else pages.lastIndex,
+                showDots = browsing && pages.size > 1,
+                dotsInLayout = false,
+                arrowOutset = CARD_ARROW_OUTSET,
+            ) { f ->
+                CursorBubble(
+                    f.text.ifEmpty { " " },
+                    Modifier.widthIn(max = maxWidth),
+                    maxLines = f.lines,
+                    container = if (f.mine) JoyrideBlue else BubbleInk,
+                    animateSize = true,
+                )
+            }
         }
-        val box = if (say != null && pill != IntSize.Zero) BubbleBox(px.roundToInt(), py.roundToInt(), pill.width, pill.height) else null
+        // Touchable only while it speaks (or is being read): action labels come and go with the agent's own touches.
+        val box = if ((say != null || browsing) && pill != IntSize.Zero) BubbleBox(px.roundToInt(), py.roundToInt(), pill.width, pill.height) else null
         androidx.compose.runtime.SideEffect { onBubble(box) }
     }
 }
+
+private val JoyrideBlue = androidx.compose.ui.graphics.Color(0xFF347AFF)
+
+/** The held card's arrows: this far beyond its edge, and this wide (see [PagedCard]). */
+private val CARD_ARROW_OUTSET = 4.dp
+private val CARD_ARROW = 28.dp
 
 /** A gentle arc from [a] to [b]: the control point sits off the straight line, so moves swoop instead of slide. */
 private fun curve(a: Offset, b: Offset, f: Float): Offset {

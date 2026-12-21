@@ -1,7 +1,9 @@
 package com.phoneuse.ui.theme
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -221,13 +223,19 @@ private fun DrawScope.drawEyes(u: Float, open: Float, scale: Float, happy: Float
     }
 }
 
-/** Joyride's speech pill: near-black, a hairline of white, white medium text. Pill-round on one line, softer when wrapped. */
+/**
+ * Joyride's speech pill: near-black, a hairline of white, white medium text. Pill-round on one line, softer when wrapped.
+ * [container] is the fill (Joyride blue for the person's own words). With [animateSize] the pill grows and shrinks with
+ * a spring as its text changes (typing, a new page) instead of jumping; the shadow, fill and hairline follow it.
+ */
 @androidx.compose.runtime.Composable
 fun CursorBubble(
     text: String,
     modifier: Modifier = Modifier,
     maxLines: Int = 3,
     fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp),
+    container: Color = BubbleInk,
+    animateSize: Boolean = false,
 ) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
     androidx.compose.material3.Text(
@@ -235,8 +243,16 @@ fun CursorBubble(
         modifier
             .shadow(8.dp, shape, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
             .clip(shape)
-            .background(BubbleInk)
+            .background(container)
             .border(1.dp, Color(0x26FFFFFF), shape)
+            // After the fill and hairline, so they are drawn at the animated size; the words inside are clipped to it.
+            .then(
+                if (animateSize) {
+                    Modifier.animateContentSize(
+                        Motion.card(androidx.compose.ui.unit.IntSize.VisibilityThreshold),
+                    )
+                } else Modifier,
+            )
             .padding(horizontal = 12.dp, vertical = 8.dp),
         color = Color.White,
         fontSize = fontSize,

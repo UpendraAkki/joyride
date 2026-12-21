@@ -70,7 +70,7 @@ internal class PhoneModule(
     private val tainted: () -> Boolean = { true },
     /** An earlier run of this conversation read third-party text (see ConfirmGate.refusal). */
     private val historyTainted: Boolean = false,
-    /** Asks every time: a call's card is not one Settings can switch off. */
+    /** Asks before a call the user's own words did not ask for (Settings "Confirmations" decides; see ConfirmPolicy). */
     private val asks: UserGate? = null,
     private val userAskedCall: (names: List<String>, number: String) -> Boolean = { _, _ -> false },
     private val userAskedAlarm: () -> Boolean = { false },
@@ -209,7 +209,7 @@ internal class PhoneModule(
         if (!device.openUri(MapsIntents.launchUri(target)) && !(target.packageName != null && device.openUri(target.uri))) {
             return fail("$ROUTE failed")
         }
-        return context.settled("OK: ${MapsIntents.appName(target.packageName)}에서 경로를 열었어요", ROUTE, launched = target.packageName)
+        return context.settled("OK: opened the route in ${MapsIntents.appName(target.packageName)}", ROUTE, launched = target.packageName)
     }
 
     private suspend fun location(tool: LocationTool): ToolResult = when (val reply = tool.get()) {
@@ -228,7 +228,7 @@ internal class PhoneModule(
         if ((lat == null) != (lng == null)) throw IllegalArgumentException("near_lat and near_lng go together")
         if (lat != null && lat !in -90.0..90.0 || lng != null && lng !in -180.0..180.0) throw IllegalArgumentException("near_lat/near_lng out of range")
         val hits = places.search(query, lat, lng)
-        if (hits.isEmpty()) return ok("결과 없음. 더 정확한 이름이나 주소로 다시 찾아보세요.")
+        if (hits.isEmpty()) return ok("No results. Try again with a more exact name or address.")
         return ok(
             buildJsonArray {
                 for (p in hits) {
@@ -251,21 +251,22 @@ internal class PhoneModule(
         val text = args.str("text")?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
             ?: throw IllegalArgumentException("text required")
         val at = ReminderTime.parse(time, now) ?: throw IllegalArgumentException("time must be HH:mm or ISO 8601 date-time ($time)")
-        if (!at.isAfter(now)) return fail("지난 시간이에요 ($time)")
+        if (!at.isAfter(now)) return fail("that time has passed ($time)")
         if (!scheduler.canNotify()) {
             return permissionNeeded(
                 ReminderScheduler.PERMISSION_NEEDED, tr("Notifications", "알림"), scheduler.notifyPermissions(), PermissionCard.SETTINGS_NOTIFICATIONS,
             )
         }
-        // In a run that read third-party text, the user sees the text before it becomes our own notification.
+        // In a run that read third-party text, the user sees the text before it becomes our own notification. It is
+        // asked like a send (outside words going out under our name), so Auto keeps the card and only Full Access skips it.
         if ((tainted() || historyTainted) &&
-            gate?.confirm(RiskCategory.CHANGE, tr("Schedule reminder: ${ReminderTime.describe(at, now)} \"${text.take(MAX_TEXT)}\"", "알림 예약: ${ReminderTime.describe(at, now)} \"${text.take(MAX_TEXT)}\"")) == false
+            gate?.confirm(RiskCategory.SEND, tr("Schedule reminder: ${ReminderTime.describe(at, now)} \"${text.take(MAX_TEXT)}\"", "알림 예약: ${ReminderTime.describe(at, now)} \"${text.take(MAX_TEXT)}\"")) == false
         ) {
             return ToolResult("CANCELLED by user", null, null, null, fact = ActionFact.Declined)
         }
         val exact = scheduler.oneShot(at.toInstant(), text.take(MAX_TEXT))
-        val late = if (exact) "" else " 정확한 시각 알림이 허용되지 않아 몇 분 늦게 울릴 수 있어요. 사용자에게 그렇게 알려 주세요."
-        return ok("OK: ${ReminderTime.describe(at, now)}에 알림을 예약했어요 (알람이 아니라 앱 알림).$late")
+        val late = if (exact) "" else " Exact-time notifications aren't allowed, so it may arrive a few minutes late. Tell the user so."
+        return ok("OK: scheduled a reminder for ${ReminderTime.describe(at, now)} (an app notification, not an alarm).$late")
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }

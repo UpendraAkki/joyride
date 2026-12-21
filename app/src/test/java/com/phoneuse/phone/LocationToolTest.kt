@@ -25,7 +25,7 @@ class LocationToolTest {
         val source = FakeSource(permitted = false)
         val reply = LocationTool(source).get()
         assertEquals(LocationReply.PermissionNeeded, reply)
-        assertEquals("권한 필요: 위치", reply.text)
+        assertEquals("Permission needed: Location", reply.text)
         // Never touches the location provider without the permission.
         assertEquals(0, source.reads)
     }

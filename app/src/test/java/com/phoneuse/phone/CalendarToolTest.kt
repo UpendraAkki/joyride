@@ -75,7 +75,7 @@ class CalendarToolTest {
         assertEquals(LocalDateTime.of(2026, 11, 3, 14, 30), source.inserted[0].start)
         // Pressing [그대로 저장] twice does not save it twice.
         val again = tool.add(draft, confirmed = true)
-        assertTrue(again.text, again.text.contains("이미"))
+        assertTrue(again.text, again.text.startsWith("Already saved"))
         assertEquals(1, source.inserted.size)
     }
 
@@ -83,7 +83,7 @@ class CalendarToolTest {
     fun returnsPermissionNeededWhenDenied() = runBlocking {
         source.read = false
         val list = tool.list("2026-11-03", "2026-11-03")
-        assertTrue(list.text, list.text.startsWith("권한 필요: 캘린더"))
+        assertTrue(list.text, list.text.startsWith("Permission needed: 캘린더"))
         assertEquals(CalendarTool.READ_PERMISSIONS, (list as PhoneReply.PermissionNeeded).permissions)
         assertEquals(CalendarTool.PERMISSIONS, (tool.add(draft, false) as PhoneReply.PermissionNeeded).permissions)
         assertTrue(tool.add(draft, confirmed = false) is PhoneReply.PermissionNeeded)
@@ -101,7 +101,7 @@ class CalendarToolTest {
         assertTrue(r.text, r is PhoneReply.Ok && r.text.contains("\"title\":\"점심\"") && r.text.contains("\"start\":\"2026-11-03T12:00\""))
         // Sorted by start.
         assertTrue(r.text.indexOf("점심") < r.text.indexOf("팀 회의"))
-        assertTrue(tool.list("2026-11-04", "2026-11-04").text.startsWith("일정 없음"))
+        assertTrue(tool.list("2026-11-04", "2026-11-04").text.startsWith("No events"))
         assertTrue(tool.list("내일", "2026-11-04") is PhoneReply.Failed)
         assertTrue(tool.list("2026-11-05", "2026-11-04") is PhoneReply.Failed)
     }

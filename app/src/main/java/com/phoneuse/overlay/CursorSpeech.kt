@@ -15,21 +15,41 @@ import com.phoneuse.R
 import com.phoneuse.ui.theme.EyeMood
 import kotlinx.coroutines.delay
 
-/** Something the agent said to the person mid-run. [id] grows, so the same words said twice still show twice. */
-data class Said(val id: Long, val text: String)
+/**
+ * Something the agent said to the person. [id] grows, so the same words said twice still show twice. [whole] is the
+ * run's final reply: typed in full, a card-sized page at a time, never cut to a snippet. [mine] is the person's own
+ * line (a reply they just sent): shown at once in blue, not typed.
+ */
+data class Said(val id: Long, val text: String, val whole: Boolean = false, val mine: Boolean = false)
 
-/** The pill's words as they are being typed out, and the face that goes with them. */
-data class Speech(val typed: String, val full: String, val mood: EyeMood?)
+/**
+ * The card's words as they are being typed out, and the face that goes with them. [key] names the line and page on
+ * screen (a new key slides in); [page] of [pages] is where a whole reply is; [kept] is a question that stays.
+ */
+data class Speech(
+    val typed: String,
+    val full: String,
+    val mood: EyeMood?,
+    val key: Long = 0,
+    val page: Int = 0,
+    val pages: Int = 1,
+    val whole: Boolean = false,
+    val kept: Boolean = false,
+    val mine: Boolean = false,
+)
 
-/** Typing speed of the pill and how long a finished line stays, per character, for reading. */
+/** Typing speed of the card and how long a finished line stays, per character, for reading. */
 private const val TYPE_MS_PER_CHAR = 22L
 private const val READ_MS_PER_CHAR = 55L
 private const val MIN_READ_MS = 2600L
 private const val MAX_SNIPPET = 96
 
+/** The most a card page holds: about five lines on the cursor's card. */
+const val PAGE_CHARS = 105
+
 /**
  * A short, readable piece of what the agent said: its first sentence, cut at a word near [MAX_SNIPPET] characters.
- * The whole text stays in the history (long-press the pill).
+ * The whole text stays reachable: hold the card and slide through the pages.
  */
 fun snippet(text: String): String {
     val t = text.trim().replace(Regex("\\s+"), " ").removePrefix("**").trim()
@@ -39,6 +59,175 @@ fun snippet(text: String): String {
     if (first.length <= MAX_SNIPPET) return first
     val cut = first.lastIndexOf(' ', MAX_SNIPPET).takeIf { it > MAX_SNIPPET / 2 } ?: MAX_SNIPPET
     return first.substring(0, cut).trimEnd(',', ';', ':') + "…"
+}
+
+/** How long the card takes to type [text]. */
+fun typeMs(text: String): Long = text.length * TYPE_MS_PER_CHAR
+
+/** How long a typed [text] stays on the card to be read. */
+fun readMs(text: String): Long = maxOf(MIN_READ_MS, text.length * READ_MS_PER_CHAR)
+
+/**
+ * How long the cursor's card takes to show a final reply [text] whole: each of its pages ([cardPages] of its plain
+ * text, [plainText]) typed and then held long enough to read. 0 for blank text. Pure.
+ */
+fun showMs(text: String): Long = cardPages(plainText(text)).sumOf { typeMs(it) + readMs(it) }
+
+/**
+ * [text] cut into card pages of at most [max] characters, whole sentences together; a sentence longer than a page is
+ * cut at a word near the end of the page (marked "…"). Empty for blank text. Pure.
+ */
+fun cardPages(text: String, max: Int = PAGE_CHARS): List<String> {
+    val t = text.trim().replace(SPACES, " ")
+    if (t.isEmpty()) return emptyList()
+    if (t.length <= max) return listOf(t)
+    val pages = ArrayList<String>()
+    val page = StringBuilder()
+    fun flush() {
+        if (page.isNotEmpty()) pages += page.toString()
+        page.setLength(0)
+    }
+    for (sentence in SENTENCE_END.split(t)) {
+        var rest = sentence.trim()
+        if (rest.isEmpty()) continue
+        while (rest.length > max) {
+            flush()
+            var cut = rest.lastIndexOf(' ', max).takeIf { it > max / 2 } ?: max
+            // Never between the two halves of an emoji.
+            if (cut < rest.length && Character.isLowSurrogate(rest[cut])) cut--
+            pages += rest.substring(0, cut).trimEnd(',', ';', ':', ' ') + "…"
+            rest = rest.substring(cut).trimStart()
+        }
+        if (rest.isEmpty()) continue
+        when {
+            page.isEmpty() -> page.append(rest)
+            page.length + 1 + rest.length <= max -> page.append(' ').append(rest)
+            else -> {
+                flush()
+                page.append(rest)
+            }
+        }
+    }
+    flush()
+    return pages
+}
+
+/**
+ * [markdown] as plain words for the cursor's card: no emphasis marks, headings, quotes, list markers, code fences,
+ * rules or citation marks; links and images become their text, table rows their cells. Lines run together into
+ * sentences (a full stop is added where a heading, list item or row ended without one). Idempotent on plain text.
+ */
+fun plainText(markdown: String): String {
+    val lines = com.phoneuse.model.WebSearch.stripMarks(markdown).replace("\r\n", "\n").split('\n')
+    data class Piece(val text: String, val structural: Boolean)
+    val pieces = ArrayList<Piece>()
+    var inFence = false
+    for (raw in lines) {
+        val t = raw.trim()
+        if (FENCE.matches(t)) {
+            inFence = !inFence
+            continue
+        }
+        if (inFence) {
+            if (t.isNotEmpty()) pieces += Piece(t, true)
+            continue
+        }
+        if (t.isEmpty() || RULE.matches(t) || TABLE_RULE.matches(t) || LINK_DEFINITION.matches(t)) continue
+        var line = t
+        var structural = false
+        for (marker in BLOCK_MARKERS) {
+            val stripped = marker.replace(line, "")
+            if (stripped != line) {
+                line = stripped
+                structural = true
+            }
+        }
+        if (line.startsWith("|") || line.count { it == '|' } >= 2) {
+            line = line.trim('|').split('|').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+            structural = true
+        }
+        line = inline(line).trim()
+        if (line.isNotEmpty()) pieces += Piece(line, structural)
+    }
+    val out = StringBuilder()
+    for ((i, piece) in pieces.withIndex()) {
+        if (i > 0) {
+            val before = pieces[i - 1]
+            val ends = before.text.last() in ".!?…:;,。"
+            val startsAnew = piece.text.first().let { it.isUpperCase() || it.isDigit() }
+            out.append(if (!ends && (before.structural || piece.structural || startsAnew)) ". " else " ")
+        }
+        out.append(piece.text)
+    }
+    return out.toString().replace(SPACES, " ").trim()
+}
+
+private fun inline(line: String): String = line
+    .replace(IMAGE, "$1")
+    .replace(LINK, "$1")
+    .replace(REF_LINK, "$1")
+    .replace(FOOTNOTE, "")
+    .replace(AUTOLINK, "$1")
+    .replace(CODE, "$1")
+    .replace(BOLD, "$2")
+    .replace(STRIKE, "$1")
+    .replace(EM_STAR, "$1")
+    .replace(EM_UNDER, "$1")
+    .replace(BREAK, " ")
+    .replace("**", "")
+
+private val SPACES = Regex("\\s+")
+private val SENTENCE_END = Regex("(?<=[.!?…。])\\s+")
+private val FENCE = Regex("^(```|~~~).*")
+private val RULE = Regex("^([-*_])(\\s*\\1){2,}$")
+private val TABLE_RULE = Regex("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?$")
+private val LINK_DEFINITION = Regex("^\\[[^\\]]+]:\\s+\\S+.*$")
+private val BLOCK_MARKERS = listOf(
+    Regex("^#{1,6}\\s+"), // ## Heading
+    Regex("^(>\\s?)+"), // > quote
+    Regex("^[-*+•]\\s+"), // - item
+    Regex("^\\d{1,3}[.)]\\s+"), // 1. item
+    Regex("^\\[[ xX]]\\s+"), // [ ] task
+)
+private val IMAGE = Regex("!\\[([^\\]]*)]\\([^)]*\\)")
+private val LINK = Regex("\\[([^\\]]+)]\\([^)]*\\)")
+private val REF_LINK = Regex("\\[([^\\]]+)]\\[[^\\]]*]")
+private val FOOTNOTE = Regex("\\[\\^[^\\]]+]")
+private val AUTOLINK = Regex("<((?:https?|mailto):[^>\\s]+)>")
+private val CODE = Regex("`+([^`]+)`+")
+private val BOLD = Regex("(\\*\\*|__)(.+?)\\1")
+private val STRIKE = Regex("~~(.+?)~~")
+private val EM_STAR = Regex("(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![\\w*])")
+private val EM_UNDER = Regex("(?<![\\w_])_(?!\\s)(.+?)(?<!\\s)_(?![\\w_])")
+private val BREAK = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+
+/**
+ * What the run's card can page through: everything said this run ([log], oldest first) in card pages, then the open
+ * question ([asking]) if a card is asking one. [lastStart] is where the newest said line's pages begin, [askStart]
+ * where the question's do (or the end when there is none).
+ */
+class RunPages(val pages: List<String>, val lastStart: Int, val askStart: Int) {
+    /** The page a hold starts on: the one the card is showing. */
+    fun start(speech: Speech?, asking: Boolean): Int = when {
+        pages.isEmpty() -> 0
+        asking -> askStart.coerceAtMost(pages.lastIndex)
+        speech?.whole == true -> (lastStart + speech.page).coerceAtMost(pages.lastIndex)
+        else -> lastStart.coerceAtMost(pages.lastIndex)
+    }
+
+    companion object {
+        fun of(log: List<String>, asking: String?): RunPages {
+            val pages = ArrayList<String>()
+            var lastStart = 0
+            for (line in log) {
+                lastStart = pages.size
+                pages += cardPages(line)
+            }
+            val askStart = pages.size
+            if (asking != null) pages += cardPages(asking)
+            return RunPages(pages, lastStart, askStart)
+        }
+    }
 }
 
 /** The eyes that fit the words: a question asks, good news smiles, trouble droops, a find surprises. */
@@ -55,32 +244,55 @@ fun moodOf(text: String): EyeMood? {
 
 /**
  * Types [said] out letter by letter with a soft tick on the media volume (never when the phone is set to silent),
- * holds it long enough to read, then lets the pill go. Null when there is nothing to say.
+ * holds it long enough to read, then lets the card go. Null when there is nothing to say.
+ *
+ * A question ([keep]) is typed whole and stays until it is answered. A final reply ([Said.whole]) is typed whole, one
+ * card page after another, each held for reading ([showMs] is the total). Any other line is its first sentence
+ * ([snippet]). The person's own line ([Said.mine]) shows at once and stays.
  */
 @Composable
 fun rememberSpeech(said: Said?, keep: Boolean = false): Speech? {
     val context = LocalContext.current
     var speech by remember { mutableStateOf<Speech?>(null) }
     LaunchedEffect(said?.id) {
-        // A question stays whole and on screen until it is answered; other lines are short and fade after reading.
-        val text = said?.text?.let { if (keep) it.trim() else snippet(it) }.orEmpty()
-        if (text.isEmpty()) {
+        val s = said
+        if (s == null || s.text.isBlank()) {
             speech = null
             return@LaunchedEffect
         }
-        val mood = if (keep) EyeMood.ASK else moodOf(text)
-        val ticks = TypeTicks.get(context)
-        for (i in 1..text.length) {
-            speech = Speech(text.substring(0, i), text, mood)
-            if (i % 2 == 1 && !text[i - 1].isWhitespace()) ticks.tick()
-            delay(TYPE_MS_PER_CHAR)
+        if (s.mine) {
+            val t = s.text.trim()
+            speech = Speech(t, t, EyeMood.THINK, key = s.id * KEY_PAGES, kept = true, mine = true)
+            return@LaunchedEffect
         }
-        if (keep) return@LaunchedEffect
-        delay(maxOf(MIN_READ_MS, text.length * READ_MS_PER_CHAR))
+        val pages = when {
+            keep -> listOf(s.text.trim())
+            s.whole -> cardPages(s.text)
+            else -> listOf(snippet(s.text))
+        }.filter { it.isNotEmpty() }
+        if (pages.isEmpty()) {
+            speech = null
+            return@LaunchedEffect
+        }
+        val ticks = TypeTicks.get(context)
+        for ((p, text) in pages.withIndex()) {
+            val mood = if (keep) EyeMood.ASK else moodOf(text)
+            val key = s.id * KEY_PAGES + p.coerceAtMost(KEY_PAGES.toInt() - 1)
+            for (i in 1..text.length) {
+                speech = Speech(text.substring(0, i), text, mood, key, p, pages.size, s.whole, keep)
+                if (i % 2 == 1 && !text[i - 1].isWhitespace()) ticks.tick()
+                delay(TYPE_MS_PER_CHAR)
+            }
+            if (keep) return@LaunchedEffect
+            delay(readMs(text))
+        }
         speech = null
     }
     return speech
 }
+
+/** Room in a [Speech.key] for a line's pages. */
+private const val KEY_PAGES = 1000L
 
 /** The typing tick: one tiny sample on a small sound pool, played quietly with a little pitch wobble. */
 internal class TypeTicks(context: Context) {

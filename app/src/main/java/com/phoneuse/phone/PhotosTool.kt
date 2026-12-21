@@ -102,15 +102,15 @@ data class PhotoQuery(
         /** ISO dates or local date-times in [zone]; a date-only [to] means the end of that day. */
         fun parse(from: String?, to: String?, near: Near?, album: String?, limit: Int?, zone: ZoneId): Result<PhotoQuery> {
             fun bad(reason: String) = Result.failure<PhotoQuery>(IllegalArgumentException(reason))
-            val start = from?.takeIf { it.isNotBlank() }?.let { parseIso(it) ?: return bad("from은 ISO 날짜·시간이어야 해요 ($from)") }
-            val endRaw = to?.takeIf { it.isNotBlank() }?.let { parseIso(it) ?: return bad("to는 ISO 날짜·시간이어야 해요 ($to)") }
+            val start = from?.takeIf { it.isNotBlank() }?.let { parseIso(it) ?: return bad("from must be an ISO date or date-time ($from)") }
+            val endRaw = to?.takeIf { it.isNotBlank() }?.let { parseIso(it) ?: return bad("to must be an ISO date or date-time ($to)") }
             val end = if (endRaw != null && !to!!.contains('T')) endRaw.plusDays(1) else endRaw
-            if (start != null && end != null && !end.isAfter(start)) return bad("to가 from보다 앞이에요")
+            if (start != null && end != null && !end.isAfter(start)) return bad("to is before from")
             if (near != null) {
-                if (near.lat !in -90.0..90.0 || near.lng !in -180.0..180.0) return bad("near의 좌표가 범위 밖이에요")
-                if (!(near.radiusKm > 0 && near.radiusKm <= MAX_RADIUS_KM)) return bad("radius_km은 0 초과 ${MAX_RADIUS_KM.toInt()} 이하여야 해요")
+                if (near.lat !in -90.0..90.0 || near.lng !in -180.0..180.0) return bad("near's coordinates are out of range")
+                if (!(near.radiusKm > 0 && near.radiusKm <= MAX_RADIUS_KM)) return bad("radius_km must be above 0 and at most ${MAX_RADIUS_KM.toInt()}")
             }
-            if (limit != null && limit < 1) return bad("limit은 1 이상이어야 해요")
+            if (limit != null && limit < 1) return bad("limit must be 1 or more")
             fun instant(t: LocalDateTime?) = t?.atZone(zone)?.toInstant()
             return Result.success(
                 PhotoQuery(instant(start), instant(end), near, album?.trim()?.takeIf { it.isNotEmpty() }, (limit ?: MAX_LIMIT).coerceAtMost(MAX_LIMIT)),
@@ -192,7 +192,7 @@ class PhotosTool(
         val q = if (placeName == null) {
             query
         } else {
-            val box = bounds?.bounds(placeName) ?: return PhoneReply.Failed("'$placeName' 장소를 찾지 못했어요. 나라·도시 이름으로 다시 찾아보세요.")
+            val box = bounds?.bounds(placeName) ?: return PhoneReply.Failed("Couldn't find the place '$placeName'. Search again with a country or city name.")
             query.copy(box = box)
         }
         val rows: List<PhotoRow>
@@ -203,21 +203,21 @@ class PhotosTool(
             return readPermission()
         }
         val capped = rows.size >= SCAN_MAX
-        val more = if (capped) " 최근 ${SCAN_MAX}장까지만 살펴봤어요. 기간을 좁혀 다시 찾아보세요." else ""
+        val more = if (capped) " Only the latest $SCAN_MAX photos were checked. Narrow the dates and search again." else ""
         val hits = found.hits
-        if (hits.isEmpty()) return PhoneReply.Ok("사진 없음. 기간·장소 조건을 넓혀 다시 찾아보세요.$more")
+        if (hits.isEmpty()) return PhoneReply.Ok("No photos. Widen the dates or place and search again.$more")
         val count = if (found.total > hits.size) {
-            "기간·장소에 맞는 사진 ${found.total}장${if (capped) " 이상" else ""} 중 최신 ${hits.size}장. 더 보려면 기간을 좁혀 찾으세요."
+            "The latest ${hits.size} of ${found.total}${if (capped) "+" else ""} photos matching the dates and place. Narrow the dates to see more."
         } else {
-            "${hits.size}장.$more"
+            "Found ${hits.size}.$more"
         }
         val span = if (q.byLocation && found.earliest != null) {
-            "\n찍은 날짜: ${day(found.earliest)} ~ ${day(found.latest!!)} (맞는 사진 전체)"
+            "\nTaken: ${day(found.earliest)} ~ ${day(found.latest!!)} (all matching photos)"
         } else {
             ""
         }
         val hint = if (!located) {
-            "\n위치(lat/lng)는 '사진 위치' 권한이 있어야 보여요. 여행지처럼 장소로 골라야 하면 place로 찾으세요 (권한 카드가 떠요)."
+            "\nLocations (lat/lng) need the 'Photo locations' permission. To pick by place, like a trip, search with place (a permission card appears)."
         } else {
             ""
         }
@@ -234,7 +234,7 @@ class PhotosTool(
                         },
                     )
                 }
-            }.toString() + "\n($count 보여줄 때는 show_card(kind=photos)에 이 uri를 넣으세요.)" + span + hint,
+            }.toString() + "\n($count To show them, put these uris in show_card(kind=photos).)" + span + hint,
         )
     }
 
@@ -243,26 +243,26 @@ class PhotosTool(
     private fun round3(x: Double) = Math.round(x * 1000) / 1000.0
 
     suspend fun look(uris: List<String>, question: String): PhoneReply {
-        if (uris.isEmpty() || uris.size > MAX_LOOK) return PhoneReply.Failed("uris는 1–${MAX_LOOK}개여야 해요 (${uris.size}개)")
-        uris.firstOrNull { !isPhotoUri(it) }?.let { return PhoneReply.Failed("사진 보관함(content://media/…) 주소가 아니에요: $it") }
+        if (uris.isEmpty() || uris.size > MAX_LOOK) return PhoneReply.Failed("uris must be 1–$MAX_LOOK (got ${uris.size})")
+        uris.firstOrNull { !isPhotoUri(it) }?.let { return PhoneReply.Failed("not a photo library (content://media/…) address: $it") }
         val q = question.trim().ifEmpty { return PhoneReply.Failed("question required") }
-        val eyes = vision ?: return PhoneReply.Failed("사진을 볼 수 없어요")
+        val eyes = vision ?: return PhoneReply.Failed("can't look at photos")
         if (!source.canRead()) return readPermission()
         val pairs = try {
             uris.mapNotNull { u -> source.thumbnail(u, THUMB_EDGE)?.let { u to it } }
         } catch (e: SecurityException) {
             return readPermission()
         }
-        if (pairs.isEmpty()) return PhoneReply.Failed("사진을 읽지 못했어요 (지워졌을 수 있어요)")
+        if (pairs.isEmpty()) return PhoneReply.Failed("couldn't read the photos (they may have been deleted)")
         val answer = eyes.look(q, pairs.map { it.second })
         val numbered = pairs.mapIndexed { i, (u, _) -> "${i + 1}. $u" }.joinToString("\n")
-        return PhoneReply.Ok("사진 번호:\n$numbered\n\n본 결과: $answer")
+        return PhoneReply.Ok("Photo numbers:\n$numbered\n\nWhat was seen: $answer")
     }
 
     suspend fun album(name: String, uris: List<String>, confirmed: Boolean): PhoneReply {
-        val clean = albumName(name) ?: return PhoneReply.Failed("앨범 이름이 잘못됐어요 ($name)")
-        if (uris.isEmpty() || uris.size > PhotosCard.MAX_PHOTOS) return PhoneReply.Failed("uris는 1–${PhotosCard.MAX_PHOTOS}개여야 해요")
-        uris.firstOrNull { !isPhotoUri(it) }?.let { return PhoneReply.Failed("사진 보관함(content://media/…) 주소가 아니에요: $it") }
+        val clean = albumName(name) ?: return PhoneReply.Failed("invalid album name ($name)")
+        if (uris.isEmpty() || uris.size > PhotosCard.MAX_PHOTOS) return PhoneReply.Failed("uris must be 1–${PhotosCard.MAX_PHOTOS}")
+        uris.firstOrNull { !isPhotoUri(it) }?.let { return PhoneReply.Failed("not a photo library (content://media/…) address: $it") }
         if (!source.canRead()) return readPermission()
         val wanted = uris.distinct()
         val shown = priorCards().filterIsInstance<PhotosCard>().flatMapTo(HashSet()) { it.uris }
@@ -277,7 +277,7 @@ class PhotosTool(
             )
         }
         if (!shown.containsAll(wanted)) {
-            return PhoneReply.Failed("사용자가 카드에서 본 사진이 아니에요. confirmed 없이 불러 카드를 먼저 보여주세요.")
+            return PhoneReply.Failed("These aren't photos the user saw on a card. Call without confirmed to show the card first.")
         }
         val copied = try {
             source.copyToAlbum(clean, wanted)
@@ -285,19 +285,19 @@ class PhotosTool(
             return readPermission()
         }
         val outcome = PhoneOutcome.photosCopied(copied, wanted.size)
-        if (copied == 0) return PhoneReply.Failed("사진을 복사하지 못했어요", outcome)
-        val missed = if (copied < wanted.size) " (${wanted.size - copied}장은 읽지 못했어요)" else ""
-        return PhoneReply.Ok("OK: 앨범 '$clean'에 ${copied}장을 복사했어요 (Pictures/$clean, 원본은 그대로)$missed.", outcome = outcome)
+        if (copied == 0) return PhoneReply.Failed("couldn't copy the photos", outcome)
+        val missed = if (copied < wanted.size) " (${wanted.size - copied} couldn't be read)" else ""
+        return PhoneReply.Ok("OK: copied $copied photos to the album '$clean' (Pictures/$clean, originals kept)$missed.", outcome = outcome)
     }
 
     suspend fun wallpaper(uri: String, confirm: suspend (String) -> Boolean): PhoneReply {
-        if (!isPhotoUri(uri)) return PhoneReply.Failed("사진 보관함(content://media/…) 주소가 아니에요: $uri")
+        if (!isPhotoUri(uri)) return PhoneReply.Failed("not a photo library (content://media/…) address: $uri")
         if (!source.canRead()) return readPermission()
         // Name the photo as the user sees it: its number on the latest photo card that has it.
         val card = priorCards().filterIsInstance<PhotosCard>().lastOrNull { uri in it.uris }
         val which = card?.let { tr("photo ${it.uris.indexOf(uri) + 1} on the '${albumLabel(it.title) ?: "Photos"}' card", tr("photo ${it.uris.indexOf(uri) + 1} on the '${albumLabel(it.title) ?: "Photos"}' card", "'${albumLabel(it.title) ?: "사진"}' 카드의 사진 ${it.uris.indexOf(uri) + 1}번")) } ?: tr("a photo not on a card", "카드에 없는 사진")
         if (!confirm(tr("Change home screen wallpaper: $which", "홈 화면 배경화면 바꾸기: $which"))) return PhoneReply.Cancelled
-        return if (source.setWallpaper(uri)) PhoneReply.Ok("OK: 홈 화면 배경화면을 바꿨어요.") else PhoneReply.Failed("배경화면을 바꾸지 못했어요")
+        return if (source.setWallpaper(uri)) PhoneReply.Ok("OK: changed the home screen wallpaper.") else PhoneReply.Failed("couldn't change the wallpaper")
     }
 
     private fun readPermission() = PhoneReply.PermissionNeeded(LABEL, source.readPermissions)

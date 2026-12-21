@@ -57,7 +57,7 @@ class ContactAdderTest {
     fun returnsPermissionNeededWhenDenied() {
         writer.writable = false
         val r = add("지현", "010-9876-5432")
-        assertTrue(r.text, r.text.startsWith("권한 필요: 연락처 저장"))
+        assertTrue(r.text, r.text.startsWith("Permission needed: 연락처 저장"))
         assertEquals(listOf("android.permission.WRITE_CONTACTS"), (r as PhoneReply.PermissionNeeded).permissions)
         assertTrue(cards.isEmpty())
         assertTrue(writer.inserted.isEmpty())
@@ -66,7 +66,7 @@ class ContactAdderTest {
     @Test
     fun sameNameAndNumberIsAlreadySaved() {
         val r = add("민수", "010 1234 5678")
-        assertTrue(r.text, r is PhoneReply.Ok && r.text.startsWith("이미 저장됨"))
+        assertTrue(r.text, r is PhoneReply.Ok && r.text.startsWith("Already saved"))
         assertEquals(listOf("민수"), book.asked)
         assertTrue(cards.isEmpty())
         assertTrue(writer.inserted.isEmpty())

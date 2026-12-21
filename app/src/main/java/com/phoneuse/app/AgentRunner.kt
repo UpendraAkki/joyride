@@ -10,8 +10,10 @@ import android.util.Log
 import android.widget.Toast
 import com.phoneuse.agent.AgentEvent
 import com.phoneuse.agent.AgentLoop
+import com.phoneuse.agent.EndChoice
 import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.ToolExecutor
+import com.phoneuse.overlay.showMs
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AgentPrompt
 import com.phoneuse.agent.RoutineAccess
@@ -268,6 +270,8 @@ class AgentRunner(
         suggested: Boolean = false,
         /** No "already running" toast: a routine firing in the background defers its run by itself. */
         quiet: Boolean = source == Source.ROUTINE,
+        /** The run reads the screen first: the message is about what is on it (the side button, a reply on the cursor). */
+        observeFirst: Boolean = source == Source.ASSIST,
     ): Boolean {
         if (source == Source.ASSIST && PhoneUseAccessibilityService.instance?.overlay == null) {
             if (!quiet) toast(if (running.value) tr("Already running", "이미 실행 중이에요") else NO_SERVICE)
@@ -285,7 +289,7 @@ class AgentRunner(
             overlay = o
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
-            scope.launch(start = CoroutineStart.LAZY) { run(conversationId, text, source, o, files, routine, suggested) }
+            scope.launch(start = CoroutineStart.LAZY) { run(conversationId, text, source, o, files, routine, suggested, observeFirst) }
                 .also { job = it }
         }
         if (launched == null) {
@@ -336,6 +340,7 @@ class AgentRunner(
         attachments: List<Attachment> = emptyList(),
         routine: RoutineRun? = null,
         suggested: Boolean = false,
+        observeFirst: Boolean = source == Source.ASSIST,
     ) {
         // The run's state lives in [RunState] and its body in [runBody]: the end below stays in a small method.
         // A Stop used to abort the process here (ART: 'divide by zero' with a pending JobCancellationException)
@@ -343,7 +348,7 @@ class AgentRunner(
         // back and the running-task notification stayed.
         val st = RunState(RunSteps { _liveSteps.value = it })
         try {
-            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested)
+            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested, observeFirst)
         } finally {
             st.watcher?.cancel()
             val runJob = currentCoroutineContext().job
@@ -354,7 +359,7 @@ class AgentRunner(
                         overlay, st.progress, st.conversation, st.reply, st.webSearch.snapshot(), st.webSearch.usedWebTool,
                         st.usedMemories, st.remembered.toList(), st.forgotten.toList(), st.runSteps.finish(), st.runCards.toList(),
                         st.runExecutor?.thirdPartySeen == true, st.cancelled, source, st.learned, st.tipsOn, st.modelCalls.get(),
-                        st.deviceUsed, st.stayInApp, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode,
+                        st.deviceUsed, st.stayInApp, st.followUp, st.endChoice, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode,
                     ),
                     runJob,
                 )
@@ -371,6 +376,7 @@ class AgentRunner(
         attachments: List<Attachment>,
         routine: RoutineRun?,
         suggested: Boolean,
+        observeFirst: Boolean,
     ) {
         st.runJob = currentCoroutineContext()[Job]
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
@@ -503,6 +509,14 @@ class AgentRunner(
                     true
                 },
             )
+            // The free decision model (Gemini key only): it takes the obvious taps and judges a step the risk keywords
+            // are unsure of. Routines run unattended: they keep to the main model.
+            val pilot = if (backend.mode == AuthMode.GEMINI && source != Source.ROUTINE && settings.pilot.first()) {
+                settings.providerKey(AuthMode.GEMINI).first().takeIf { it.isNotBlank() }
+                    ?.let { com.phoneuse.model.DecisionsClient(it, http) }
+            } else {
+                null
+            }
             val loop = AgentLoop(
                 model,
                 ToolExecutor(
@@ -531,13 +545,15 @@ class AgentRunner(
                     connectors = connectorTools,
                     routines = routineAccess(),
                     historyTainted = historyTainted,
-                    // The switch never widens a routine run: nobody wrote this request just now.
-                    confirmSend = settings.confirmSend.first() || source == Source.ROUTINE,
+                    // A routine asks as STRICT (nobody wrote this request just now); only its saved message skips the card.
+                    confirmMode = if (source == Source.ROUTINE) com.phoneuse.agent.ConfirmMode.STRICT else settings.confirmMode.first(),
                     screenshots = settings.screenContent.first() != ScreenContent.TEXT_ONLY,
                     autoShots = settings.screenContent.first() == ScreenContent.AUTO,
                     fixedSend = routine?.fixedSend,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
+                    // The free decision model (never a paid one) says what a step does when the risk keywords are unsure.
+                    riskClassifier = pilot?.let { com.phoneuse.agent.RiskQuestion.classifier(it) },
                 ).also {
                     // A suggestion's prompt came from screen text, so the run is third-party from its first step;
                     // so is a run with MCP tools, whose descriptions the server wrote (and may change any time).
@@ -554,20 +570,14 @@ class AgentRunner(
                     null
                 },
                 routes = routes.takeIf { policy.appTips },
-                // Routines run unattended: they keep to the main model.
-                pilot = if (backend.mode == AuthMode.GEMINI && source != Source.ROUTINE && settings.pilot.first()) {
-                    settings.providerKey(AuthMode.GEMINI).first().takeIf { it.isNotBlank() }
-                        ?.let { com.phoneuse.model.DecisionsClient(it, http) }
-                } else {
-                    null
-                },
+                pilot = pilot,
                 finishCheck = "lite" in options.model,
                 // A light model is chosen for cost: it does not also write a note about every step.
                 describePreviousStep = "lite" !in options.model,
             )
             steps = st.runSteps
             steering = queue
-            loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
+            loop.run(history, message.text, observeFirst = observeFirst, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
                         st.modelCalls.incrementAndGet()
@@ -615,9 +625,12 @@ class AgentRunner(
                         Log.i(TAG, "step=${event.step} in=${event.inputTokens} cached=${event.cachedTokens} out=${event.outputTokens} ms=${event.millis}")
                     is AgentEvent.Finished -> {
                         finishing = true
-                        st.reply = WebSearch.stripMarks(event.summary)
+                        // The chat keeps the follow-up question with the reply, so a later message can answer it.
+                        st.reply = WebSearch.stripMarks(listOfNotNull(event.summary, event.followUp).joinToString("\n\n"))
                         st.outcome = RunOutcome.FINISHED
                         st.stayInApp = event.stayInApp
+                        st.followUp = event.followUp
+                        st.endChoice = event.end
                     }
                     is AgentEvent.Failed -> {
                         finishing = true
@@ -694,6 +707,8 @@ class AgentRunner(
         @Volatile var outcome = RunOutcome.FAILED
         @Volatile var failureCode: String? = null
         @Volatile var stayInApp = false
+        @Volatile var followUp: String? = null
+        @Volatile var endChoice: EndChoice? = null
         @Volatile var runJob: Job? = null
         @Volatile var watcher: Job? = null
         // The running-task notification, and the conversation's title for it and the result's.
@@ -731,6 +746,8 @@ class AgentRunner(
         val modelCalls: Int,
         val deviceUsed: Boolean,
         val stayInApp: Boolean,
+        val followUp: String?,
+        val endChoice: EndChoice?,
         val outcome: RunOutcome,
         val runTitle: String?,
         val routine: RoutineRun?,
@@ -798,11 +815,25 @@ class AgentRunner(
         _streamingText.value = ""
         _liveSteps.value = emptyList()
         _liveWebSearch.value = ReplyExtras.NONE
-        // A run from the chat that operated another app brings the chat back, showing the reply.
+        // A run from the chat that operated another app: the decision model chose whether the chat comes back, the
+        // user stays in the app, or the cursor stays with a question (see EndOfTask).
         val usedDevice = e.deviceUsed && !uiVisible.value
-        val shouldReturn = ReturnPolicy.shouldReturn(e.source, usedDevice, e.stayInApp, e.outcome)
+        val end = EndOfTask.resolve(
+            e.source, usedDevice, e.outcome, e.stayInApp, e.followUp, e.endChoice, e.overlay.playingOrInCall(),
+        )
+        Log.i(TAG, "run end: $end (decided ${e.endChoice})")
+        val shouldReturn = end == TaskEnd.Back || (end as? TaskEnd.Usual)?.returnToChat == true
         // Finish any open dictation before bringing another activity forward or reading the reply aloud.
-        val last = e.overlay.release(if (e.cancelled || shouldReturn) 0 else RESULT_LINGER_MS, runJob)
+        val last = when (end) {
+            is TaskEnd.Usual -> e.overlay.release(if (e.cancelled || end.returnToChat) 0 else RESULT_LINGER_MS, runJob)
+            TaskEnd.Back -> e.overlay.release(0, runJob)
+            // The overlay outlives the run: a new task can start while the reply or question is still up.
+            TaskEnd.Stay -> e.overlay.keep(minOf(showMs(answer.orEmpty()), EndOfTask.STAY_MAX_MS), null, {}, runJob)
+            is TaskEnd.Ask -> e.overlay.keep(0, end.question, { reply ->
+                // The answer goes on in the same chat, about the screen the user is on.
+                if (id != null) send(id, reply, Source.APP, observeFirst = true)
+            }, runJob)
+        }
         if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
             guarded("read aloud") {
                 if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)

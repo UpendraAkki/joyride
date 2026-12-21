@@ -98,7 +98,7 @@ class LocationPickerTest {
         }
         val reply = LocationTool(source).get() as LocationReply.Ok
         assertTrue(reply.stale)
-        assertTrue(reply.text, reply.text.contains("\"age_s\":1500") && reply.text.contains("\"stale\":true") && reply.text.contains("25분 전"))
+        assertTrue(reply.text, reply.text.contains("\"age_s\":1500") && reply.text.contains("\"stale\":true") && reply.text.contains("25 min old"))
         val fresh = LocationReply.Ok(37.0, 127.0, 30f, null, ageS = 5)
         assertFalse(fresh.stale)
         assertFalse(fresh.text.contains("stale"))

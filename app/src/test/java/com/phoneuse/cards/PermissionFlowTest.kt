@@ -38,7 +38,7 @@ class PermissionFlowTest {
         assertFalse(PermissionFlow.settingsOnly(from13))
         assertEquals(PermissionFlow.SettingsPage.NOTIFICATIONS, PermissionFlow.settingsPage(from13))
         // A card with nothing to ask and nowhere to go is invalid.
-        assertEquals("permissions가 비었어요", PermissionCard("x", emptyList()).validate())
+        assertEquals("permissions is empty", PermissionCard("x", emptyList()).validate())
     }
 
     @Test

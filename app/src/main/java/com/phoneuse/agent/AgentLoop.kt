@@ -93,9 +93,27 @@ sealed interface AgentEvent {
         /** This run's route to replay next time, when it can be (see RouteRecorder); null otherwise. */
         val route: RouteRecorder.Recorded? = null,
     ) : AgentEvent
-    data class Usage(val step: Int, val inputTokens: Int, val outputTokens: Int, val millis: Long, val cachedTokens: Int = 0) : AgentEvent
+    /** [decision]: a request to the free decision model; [helper]: a call of the fast helper (delegate). */
+    data class Usage(
+        val step: Int,
+        val inputTokens: Int,
+        val outputTokens: Int,
+        val millis: Long,
+        val cachedTokens: Int = 0,
+        val decision: Boolean = false,
+        val helper: Boolean = false,
+    ) : AgentEvent
     /** [stayInApp]: the model's finish said the result is the other app on screen (see ReturnPolicy). */
-    data class Finished(val summary: String, val stayInApp: Boolean = false) : AgentEvent
+    /**
+     * [followUp]: finish's question for the user, if any. [end]: where the screen goes next, as the decision model
+     * chose it; null when it was not asked or not sure (the app's own rule decides).
+     */
+    data class Finished(
+        val summary: String,
+        val stayInApp: Boolean = false,
+        val followUp: String? = null,
+        val end: EndChoice? = null,
+    ) : AgentEvent
     /** [code]: the model error's code, when a model call is what failed. */
     data class Failed(val message: String, val code: String? = null) : AgentEvent
     data object Cancelled : AgentEvent
@@ -198,12 +216,18 @@ class AgentLoop(
         attached: Boolean = images.isNotEmpty(),
         note: String? = null,
     ): Flow<AgentEvent> = flow {
+        val tally = RunTally()
+        val out = this
+        val counted = FlowCollector<AgentEvent> { event ->
+            tally.add(event)
+            out.emit(event)
+        }
         val failure = try {
             if (attached) executor.markThirdParty()
             // The user's own words, which a send's user_authorized is checked against once the run read other text.
             // A message with attachments may carry file text the user did not write, so it does not count.
             if (!attached) executor.userSaid(message)
-            loop(history, message, observeFirst, images, note)
+            counted.loop(history, message, observeFirst, images, note)
             return@flow
         } catch (e: CancellationException) {
             throw e
@@ -215,8 +239,44 @@ class AgentLoop(
             AgentEvent.Failed(tr("Error: ${e.message}", "오류: ${e.message}"))
         } finally {
             steering.close()
+            TRACE.info(tally.line())
         }
         emit(failure)
+    }
+
+    /** One run's model use, for one summary line in the trace (PU_TRACE), to compare runs before and after a change. */
+    private class RunTally {
+        private val started = System.nanoTime()
+        private var steps = 0
+        private var main = 0
+        private var decision = 0
+        private var helper = 0
+        private var input = 0L
+        private var cached = 0L
+        private var output = 0L
+        private var decisionInput = 0L
+
+        fun add(event: AgentEvent) {
+            when (event) {
+                AgentEvent.Thinking -> steps++
+                is AgentEvent.Usage -> when {
+                    event.decision -> {
+                        decision++
+                        decisionInput += event.inputTokens
+                    }
+                    else -> {
+                        if (event.helper) helper++ else main++
+                        input += event.inputTokens
+                        cached += event.cachedTokens
+                        output += event.outputTokens
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        fun line(): String = "run summary: steps=$steps main=$main helper=$helper decision=$decision " +
+            "in=$input cached=$cached out=$output decisionIn=$decisionInput ms=${(System.nanoTime() - started) / 1_000_000}"
     }
 
     private class Fail(override val message: String, val code: String? = null) : Exception(message)
@@ -357,6 +417,8 @@ class AgentLoop(
         var pilotMayAct = false
         // The request as the pilot reads it: the message and every instruction the user added since.
         val asked = StringBuilder(message)
+        // The user's latest words: the reply's language follows them.
+        var lastUserWords = message
         /** One decision request; null when the pilot is down or the request failed (see pilotFaults). */
         suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply? {
             val p = pilot ?: return null
@@ -364,7 +426,7 @@ class AgentLoop(
             return try {
                 p.decide(input, questions).also {
                     pilotFaults = 0
-                    emit(AgentEvent.Usage(step, it.inputTokens, 0, it.millis, 0))
+                    emit(AgentEvent.Usage(step, it.inputTokens, 0, it.millis, 0, decision = true))
                     TRACE.info("pilot step=$step answers=${it.answers} in=${it.inputTokens} ms=${it.millis}")
                 }
             } catch (e: CancellationException) {
@@ -400,15 +462,42 @@ class AgentLoop(
          * only where it always was; with the pilot, the decision model reads the finish first (see [FinishReview]):
          * sure it is complete, no check (one main-model call saved); sure something is missing, the check names it.
          */
-        suspend fun finishCheckFor(answer: String): String? {
+        // The end question asked with the review, for the reply it was asked about (see endFor).
+        var reviewedEnd: Pair<String, EndChoice?>? = null
+        suspend fun finishCheckFor(answer: String, followUp: String? = null): String? {
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
             if (!finishCheck || finishChecked || !deviceUsed || step < minSteps) return null
-            val verdict = decide(FinishReview.input(asked.toString(), trail, answer, current), FinishReview.questions)
-                ?.let(FinishReview::verdict)
-            if (verdict == FinishVerdict.Complete) return null
+            // One request: the review, and where the screen goes if the reply stands.
+            val reply = decide(
+                FinishReview.input(asked.toString(), trail, answer, current, followUp),
+                FinishReview.questions + EndQuestion.questions(followUp != null),
+            )
+            val verdict = reply?.let(FinishReview::verdict)
+            if (verdict == FinishVerdict.Complete) {
+                reviewedEnd = answer to EndQuestion.choice(reply)
+                return null
+            }
             finishChecked = true
             return (verdict as? FinishVerdict.Incomplete)?.let { "$FINISH_CHECK\n${it.note}" } ?: FINISH_CHECK
+        }
+        /**
+         * Where the screen goes after [answer] (ask, back or stay): the decision model's choice from the review's
+         * request when it ran, else one free decision request. Null without the pilot or when it is not sure.
+         */
+        suspend fun endFor(answer: String, followUp: String?): EndChoice? {
+            reviewedEnd?.let { (reviewed, choice) -> if (reviewed == answer) return choice }
+            if (!deviceUsed) return null
+            return EndQuestion.choice(
+                decide(FinishReview.input(asked.toString(), trail, answer, current, followUp), EndQuestion.questions(followUp != null)),
+            )
+        }
+        // A reply in Korean to a user who wrote in another language goes back once (see ReplyLanguage).
+        var languageChecked = false
+        fun wrongLanguage(answer: String): Boolean {
+            if (languageChecked || !ReplyLanguage.slippedIntoKorean(lastUserWords, answer)) return false
+            languageChecked = true
+            return true
         }
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
@@ -416,7 +505,8 @@ class AgentLoop(
         /** Keeps [call] (run on [screen], in [pkg]'s app) as a step of that app's tip, unless it failed or says nothing. */
         fun recordTip(call: InputItem.FunctionCall, screen: CompressedScreen?, description: String, output: String, pkg: String?) {
             if (appTips == null || call.name !in TIP_ACTIONS || output.startsWith("ERROR") || output.startsWith("CANCELLED")) return
-            val tipDescription = if (Lang.korean) description else describe(call, screen, korean = true)
+            // Tips go back into the model's input: English, so they never pull the reply into another language.
+            val tipDescription = if (!Lang.korean) description else describe(call, screen, korean = false)
             val stepText = tipStep(call, screen, tipDescription)
             if (pkg != null && pkg !in NO_TIP_PACKAGES && stepText != null) actions.getOrPut(pkg) { ArrayList() } += stepText
         }
@@ -424,6 +514,7 @@ class AgentLoop(
             val instructed = addSteering(input)
             if (instructed.isNotEmpty()) {
                 instructed.forEach { asked.append("\n\nLater instruction from the user: ").append(it) }
+                lastUserWords = instructed.last()
                 pilotMayAct = false
             }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
@@ -445,7 +536,7 @@ class AgentLoop(
                     stepStarts += input.size
                     if (call.name in WORK_TOOLS) worked = true
                     val actionId = if (call.name !in QUIET_TOOLS) progress.start(pilotAction, call) else null
-                    val result = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) })
+                    val result = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
                         .also { recorder.step(call, pilotScreen, it.output) }
                     progress.complete(actionId, call.name, result, observations)
                     trail += pilotAction
@@ -536,7 +627,11 @@ class AgentLoop(
                 reportTimings()
                 // An empty reply is a fault (a response we failed to read), never a silent success.
                 val text = turn.text ?: throw Fail(tr("Error: the model's reply was empty. Please try again", "오류: 모델 답이 비어 있어요. 다시 시도해 주세요"))
-                val check = if (needIdleFinishCheck()) IDLE_FINISH_CHECK else finishCheckFor(text)
+                val check = when {
+                    needIdleFinishCheck() -> IDLE_FINISH_CHECK
+                    wrongLanguage(text) -> ReplyLanguage.NOTE
+                    else -> finishCheckFor(text)
+                }
                 if (check != null) {
                     input += turn.reasoning
                     input += InputItem.AssistantText(text)
@@ -550,7 +645,7 @@ class AgentLoop(
                     input += InputItem.AssistantText(text)
                     continue
                 }
-                emit(AgentEvent.Finished(text))
+                emit(AgentEvent.Finished(text, end = endFor(text, null)))
                 return
             }
             // The model's own reasoning goes back in, so the next step remembers its plan and what it tried.
@@ -643,10 +738,18 @@ class AgentLoop(
                 }
                 // The user wrote while the run was finishing: it goes on with the new instruction instead.
                 val idleRecheck = result.finishedSummary != null && needIdleFinishCheck()
-                val recheck = if (!idleRecheck && result.finishedSummary != null) finishCheckFor(result.finishedSummary) else null
-                val overridden = result.finishedSummary != null && (idleRecheck || recheck != null || !steering.closeIfEmpty())
+                val languageRecheck = !idleRecheck && result.finishedSummary != null &&
+                    wrongLanguage(listOfNotNull(result.finishedSummary, result.followUp).joinToString(" "))
+                val recheck = if (!idleRecheck && !languageRecheck && result.finishedSummary != null) {
+                    finishCheckFor(result.finishedSummary, result.followUp)
+                } else {
+                    null
+                }
+                val overridden = result.finishedSummary != null &&
+                    (idleRecheck || languageRecheck || recheck != null || !steering.closeIfEmpty())
                 val output = when {
                     idleRecheck -> IDLE_FINISH_CHECK
+                    languageRecheck -> ReplyLanguage.NOTE
                     recheck != null -> recheck
                     overridden -> NOT_FINISHED
                     else -> result.output
@@ -686,7 +789,8 @@ class AgentLoop(
                     // The model's stay_in_app is not taken on its word: a game it finished or a form it filled is
                     // not something the user stays to watch, so after working in an app only live media or a call keeps it.
                     val stayHonoured = result.stayInApp && (!worked || executor.playingOrInCall())
-                    emit(AgentEvent.Finished(result.finishedSummary, stayHonoured))
+                    val end = endFor(result.finishedSummary, result.followUp)
+                    emit(AgentEvent.Finished(result.finishedSummary, stayHonoured, result.followUp, end))
                     return
                 }
             }
@@ -742,7 +846,7 @@ class AgentLoop(
             task, doneWhen, steps,
             onAction = { c, screen -> progress.start("⚡ " + describe(c, screen), c) },
             progress = progress, observations = helperObservations,
-            onUsage = { u -> emit(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0)) },
+            onUsage = { u -> emit(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0, helper = true)) },
             interrupted = { steering.pending() },
             random = random,
         )
@@ -942,15 +1046,15 @@ class AgentLoop(
                 if (node?.password == true || SECRET_FIELD.containsMatchIn(hay)) return null
                 val label = listOfNotNull(node?.hint, node?.contentDescription).firstOrNull { it.isNotBlank() }
                     ?: node?.viewId?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                if (label != null) "입력: ${label.trim().take(30)}" else "입력"
+                if (label != null) "Type: ${label.trim().take(30)}" else "Type"
             }
             "open_uri" -> {
                 val uri = (args?.get("uri") as? JsonPrimitive)?.content.orEmpty()
                 val head = Regex("^[A-Za-z][A-Za-z0-9+.-]*:(//[^/?#]*)?").find(uri)?.value
-                if (head != null) "링크 열기: $head" else "링크 열기"
+                if (head != null) "Open link: $head" else "Open link"
             }
             // A batch may type; keep only that it was one.
-            "batch" -> VERBS["batch"]?.second
+            "batch" -> VERBS["batch"]?.first
             else -> description
         }
     }

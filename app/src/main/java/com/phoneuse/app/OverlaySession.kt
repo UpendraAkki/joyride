@@ -21,9 +21,12 @@ import com.phoneuse.risk.RiskCategory
 import com.phoneuse.screen.ScreenSnapshot
 import com.phoneuse.screen.UiNode
 import com.phoneuse.service.PhoneUseAccessibilityService
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
@@ -78,6 +81,7 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     }
 
     private fun tryShow(manager: OverlayManager, conversationId: Long, firstLine: String, attempt: Int): Boolean {
+        engagements++
         overlay = manager // recorded first so release() undoes even a half-finished engage
         overlayGate = OverlayUserGate(manager)
         manager.onStop = onStop
@@ -132,6 +136,41 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         return last
     }
 
+    /**
+     * Keeps the overlay up after the run (its completion no longer hides it), with touches going to the app.
+     * [question] null: the reply stays for [showMs], then the overlay goes. Otherwise the cursor stays with the
+     * question and a reply bar until the user answers ([onAnswer]) or closes it. It goes only if no later run has
+     * taken the overlay since. Returns the last line shown, or null when the overlay was never engaged. Never throws.
+     */
+    suspend fun keep(showMs: Long, question: String?, onAnswer: (String) -> Unit, runJob: Job): String? =
+        withContext(Dispatchers.Main.immediate) {
+            val manager = overlay ?: return@withContext null
+            val last = manager.state.value.lines.lastOrNull()
+            val generation = engagements
+            fun hideIfStillOurs() {
+                if (engagements == generation) guarded("hide") { manager.hide() }
+            }
+            guarded("setBlocking") { manager.setBlocking(false) }
+            manager.onSteer = { false }
+            manager.onStop = { hideIfStillOurs() }
+            // Detached from this run: releaseNow() at its completion leaves the overlay alone.
+            overlay = null
+            overlayGate = null
+            if (question == null) {
+                guarded("finishInput") { manager.finishInput(runJob) }
+                guarded("linger") { manager.lingerAfterRun() }
+                keepScope.launch {
+                    delay(showMs)
+                    hideIfStillOurs()
+                }
+            } else {
+                guarded("holdForReply") {
+                    manager.holdForReply(question, onAnswer = { onAnswer(it) }, onClose = { hideIfStillOurs() })
+                }
+            }
+            last
+        }
+
     /** Gives touches back without hiding the overlay; never throws. */
     fun releaseTouches() {
         val manager = overlay ?: return
@@ -150,6 +189,13 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     }
 
     private companion object {
+        /** Engagements so far: an overlay kept after its run goes only if no later run has engaged it since. */
+        @Volatile
+        var engagements = 0
+
+        /** Hides kept overlays later; on the main thread, outliving any run. */
+        val keepScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
         const val ENGAGE_TRIES = 3
         const val ENGAGE_RETRY_MS = 300L
 

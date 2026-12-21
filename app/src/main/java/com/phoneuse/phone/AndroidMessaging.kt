@@ -164,7 +164,7 @@ class AndroidSmsSource(private val context: Context) : SmsSource {
                 @Suppress("DEPRECATION")
                 SmsManager.getDefault()
             }
-            ) ?: throw IOException("문자를 보낼 수 없는 기기예요")
+            ) ?: throw IOException("this device can't send texts")
         val parts = manager.divideMessage(body)
         val action = "${context.packageName}.SMS_SENT.${System.nanoTime()}"
         val results = Channel<Int>(Channel.UNLIMITED)
@@ -197,7 +197,7 @@ class AndroidSmsSource(private val context: Context) : SmsSource {
             if (failed != null) {
                 val ok = codes.count { it == Activity.RESULT_OK }
                 // Some parts of a long text may already be out: a resend would deliver them twice.
-                throw IOException(if (ok > 0) "${sendError(failed)}, ${sent.size}개 중 ${ok}개 부분은 이미 보냈을 수 있어요. 다시 보내기 전에 사용자에게 물어보세요" else sendError(failed))
+                throw IOException(if (ok > 0) "${sendError(failed)}; $ok of ${sent.size} parts may already be sent. Ask the user before sending again" else sendError(failed))
             }
         } finally {
             try {
@@ -209,9 +209,9 @@ class AndroidSmsSource(private val context: Context) : SmsSource {
     }
 
     private fun sendError(code: Int): String = when (code) {
-        SmsManager.RESULT_ERROR_NO_SERVICE -> "서비스 지역이 아니에요"
-        SmsManager.RESULT_ERROR_RADIO_OFF -> "비행기 모드이거나 통신이 꺼져 있어요"
-        else -> "전송 실패 ($code)"
+        SmsManager.RESULT_ERROR_NO_SERVICE -> "no service"
+        SmsManager.RESULT_ERROR_RADIO_OFF -> "airplane mode is on or the radio is off"
+        else -> "send failed ($code)"
     }
 
     private companion object {

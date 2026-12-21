@@ -21,9 +21,9 @@ interface ConnectorTools {
 
 /**
  * The run's [connectors] as a module (none when null). They ask the user themselves before sending, deleting or
- * paying, on [gate]. With the confirm switch off a send skips its card only when the call claimed user_authorized
- * on a run that has read no third-party text ([ConfirmPolicyGate.forClaim]; the gate checks the taint); the claim
- * is taken out of the arguments before they reach the service.
+ * paying, on [gate], which applies Settings "Confirmations" ([ConfirmPolicy]). In Auto a send skips its card only
+ * when the call claimed user_authorized on a run that has read no third-party text ([ConfirmPolicyGate.forClaim];
+ * the gate checks the taint); the claim is taken out of the arguments before they reach the service.
  */
 internal class ConnectorModule(private val connectors: ConnectorTools?, private val gate: UserGate) : ToolModule {
     override val specs: List<ToolSpec> get() = connectors?.specs.orEmpty()

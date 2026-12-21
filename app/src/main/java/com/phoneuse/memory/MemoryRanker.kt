@@ -89,10 +89,10 @@ object MemoryRanker {
 
     /** One prompt line: id (for forget), kind, text, optional date/due and a guess marker. */
     fun line(m: Memory): String = buildString {
-        append("- [").append(m.id).append("] (").append(m.kind.label).append(") ").append(m.text)
-        m.date?.takeIf { it.isNotBlank() }?.let { append(" · 날짜 ").append(it) }
-        m.due?.takeIf { it.isNotBlank() }?.let { append(" · 기한 ").append(it) }
-        if (m.confidence == Confidence.GUESS) append(" (확실하지 않음)")
+        append("- [").append(m.id).append("] (").append(m.kind.wire).append(") ").append(m.text)
+        m.date?.takeIf { it.isNotBlank() }?.let { append(" · date ").append(it) }
+        m.due?.takeIf { it.isNotBlank() }?.let { append(" · due ").append(it) }
+        if (m.confidence == Confidence.GUESS) append(" (unsure)")
     }
 
     fun block(selected: List<Scored>): String = selected.joinToString("\n") { line(it.memory) }

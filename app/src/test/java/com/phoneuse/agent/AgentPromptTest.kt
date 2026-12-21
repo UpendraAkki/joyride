@@ -68,7 +68,7 @@ class AgentPromptTest {
         // Defaults: polite, normal length, no name or about line.
         val plain = AgentPrompt.build(Personalization(), memoryOn = true, autoRemember = true)
         assertTrue("존댓말" in plain)
-        assertTrue("detailed enough, key point first" in plain)
+        assertTrue("short and conversational, key point first" in plain)
         assertTrue("App language: Korean" in plain)
         assertTrue(plain.contains(AgentPrompt.INSTRUCTIONS))
     }
@@ -97,7 +97,12 @@ class AgentPromptTest {
         val i = AgentPrompt.INSTRUCTIONS
         assertTrue(i.startsWith("You are DoThis bot, the user's everyday AI assistant on their phone."))
         assertTrue("Answer quality:" in i)
-        assertTrue("Reply in the language of the user's message" in i)
+        assertTrue("Reply in the language of the user's latest message" in i)
+        assertTrue("in tool results, notes or app tips" in i)
+        assertTrue("keep them short and conversational" in i)
+        assertTrue("finish's follow_up" in i)
+        assertFalse("Never trade completeness for brevity" in i)
+        assertFalse("쿠팡" in i)
         // finish's summary is the user-facing answer, not a one-liner.
         assertTrue("Never just \"Done\"" in i)
         assertFalse("call finish with a short summary" in i)
@@ -122,7 +127,7 @@ class AgentPromptTest {
         assertEquals("medium", AnswerLength.NORMAL.verbosity)
         assertEquals("high", AnswerLength.LONG.verbosity)
         val short = AgentPrompt.build(Personalization(length = AnswerLength.SHORT), memoryOn = false, autoRemember = false)
-        assertTrue("only the key point in one or two sentences" in short)
+        assertTrue("very short, one sentence" in short)
         val long = AgentPrompt.build(Personalization(length = AnswerLength.LONG), memoryOn = false, autoRemember = false)
         assertTrue("thorough" in long)
     }

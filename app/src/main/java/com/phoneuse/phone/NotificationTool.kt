@@ -25,7 +25,7 @@ sealed interface MessagingReply {
      * (PermissionCard.settings).
      */
     data class PermissionNeeded(val label: String, val permissions: List<String>, val settings: String? = null) : MessagingReply {
-        override val text get() = "권한 필요: $label"
+        override val text get() = "Permission needed: $label"
     }
 
     data class Failed(val reason: String) : MessagingReply {
@@ -65,7 +65,7 @@ class NotificationTool(private val source: NotificationSource, private val now: 
         if (!source.accessEnabled()) return ACCESS_NEEDED
         val h = hours.coerceIn(1, MAX_HOURS)
         val list = source.recent(h)
-        if (list.isEmpty()) return MessagingReply.Ok("최근 ${h}시간 동안 받은 알림이 없어요.")
+        if (list.isEmpty()) return MessagingReply.Ok("No notifications in the last $h hours.")
         val clock = now()
         val facts = source.facts(list.map { it.key })
         val groups = DigestGroups.group(list, facts, source.analysisOn())
@@ -102,7 +102,7 @@ class NotificationTool(private val source: NotificationSource, private val now: 
         if (!source.accessEnabled()) return ACCESS_NEEDED
         val known = source.recent(MAX_HOURS).associateBy { it.key }
         val targets = keys.distinct().mapNotNull { known[it] }
-        if (targets.isEmpty()) return MessagingReply.Failed("그 알림을 찾지 못했어요. notifications_recent의 key를 쓰세요.")
+        if (targets.isEmpty()) return MessagingReply.Failed("Couldn't find those notifications. Use the keys from notifications_recent.")
         // App and time only: a notification's own title is third-party text and must not word the DELETE card.
         val clock = now()
         val shown = targets.take(MAX_SHOWN).joinToString(", ") { "${it.appLabel.take(MAX_SHOWN_CHARS)} ${clockText(it.postedAt, clock)}" }
@@ -110,7 +110,7 @@ class NotificationTool(private val source: NotificationSource, private val now: 
         val more = if (extra > 0) tr(" (+$extra more)", " (외 ${extra}개)") else ""
         if (!confirm(tr("Clear ${targets.size} notifications: $shown$more", "알림 ${targets.size}개 지우기: $shown$more"))) return MessagingReply.Cancelled
         source.dismiss(targets.map { it.key })
-        return MessagingReply.Ok("OK: 알림 ${targets.size}개를 지웠어요.")
+        return MessagingReply.Ok("OK: cleared ${targets.size} notifications.")
     }
 
     private fun item(n: StoredNotification, f: NoticeFact?, clock: ZonedDateTime, withText: Boolean): JsonObject = buildJsonObject {

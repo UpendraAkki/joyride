@@ -1,0 +1,37 @@
+package com.phoneuse.agent
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TaskEndTest {
+    @Test fun aKoreanReplyToAnEnglishMessageIsCaught() {
+        assertTrue(ReplyLanguage.slippedIntoKorean("set a timer for 5 minutes", "5분 타이머를 시작했어요"))
+        // Mostly English with a Korean name in it is fine.
+        assertFalse(ReplyLanguage.slippedIntoKorean("what's on my calendar", "You have lunch with 김민수 at 1 pm and a call at 4."))
+        // The user wrote Korean, or too little to tell.
+        assertFalse(ReplyLanguage.slippedIntoKorean("5분 타이머", "5분 타이머를 시작했어요"))
+        assertFalse(ReplyLanguage.slippedIntoKorean("ok", "알겠어요, 시작할게요"))
+        assertFalse(ReplyLanguage.slippedIntoKorean("👍", "좋아요"))
+        // Other languages are left alone: only a slip into Korean is caught.
+        assertFalse(ReplyLanguage.slippedIntoKorean("pon un temporizador", "Tu temporizador está en marcha."))
+    }
+
+    @Test fun theEndChoiceNeedsConfidence() {
+        fun reply(choice: String, confidence: Double) =
+            PilotReply(mapOf(EndQuestion.NAME to PilotAnswer(choice, confidence)), 10, 1)
+        assertEquals(EndChoice.ASK, EndQuestion.choice(reply("ask", 0.9)))
+        assertEquals(EndChoice.BACK, EndQuestion.choice(reply("back", 0.6)))
+        assertEquals(EndChoice.STAY, EndQuestion.choice(reply("stay", 0.8)))
+        assertNull(EndQuestion.choice(reply("stay", 0.5)))
+        assertNull(EndQuestion.choice(reply("somewhere", 0.99)))
+        assertNull(EndQuestion.choice(null))
+    }
+
+    @Test fun askIsOfferedOnlyWithAQuestion() {
+        assertEquals(setOf("ask", "back", "stay"), EndQuestion.questions(hasFollowUp = true).getValue(EndQuestion.NAME).options.keys)
+        assertEquals(setOf("back", "stay"), EndQuestion.questions(hasFollowUp = false).getValue(EndQuestion.NAME).options.keys)
+    }
+}

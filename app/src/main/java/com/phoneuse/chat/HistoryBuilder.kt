@@ -80,13 +80,13 @@ object HistoryBuilder {
         val sb = StringBuilder(message.text)
         if (message.steps.isNotEmpty()) {
             val summary = message.steps.takeLast(MAX_STEPS).joinToString("; ") { it.text }
-            sb.append("\n(수행한 단계: ").append(summary).append(')')
+            sb.append("\n(Steps taken: ").append(summary).append(')')
         }
         // The cards' content is not in the text; without it later turns could not refer to "this event".
-        for (card in message.cards) sb.append("\n(보여준 카드: ").append(CardJson.summary(card)).append(')')
+        for (card in message.cards) sb.append("\n(Card shown: ").append(CardJson.summary(card)).append(')')
         // Domains only: a page's title and path are text the user did not write.
         val domains = message.sources.mapNotNull { CardJson.domain(it.url) }.distinct()
-        if (domains.isNotEmpty()) sb.append("\n(출처: ").append(domains.joinToString("; ")).append(')')
+        if (domains.isNotEmpty()) sb.append("\n(Sources: ").append(domains.joinToString("; ")).append(')')
         return sb.toString()
     }
 }

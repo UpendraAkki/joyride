@@ -131,7 +131,7 @@ class MessagingToolsTest {
         sms.send = false
 
         val n = run("notifications_recent", "{}")
-        assertTrue(n.output, n.output.startsWith("권한 필요: 알림 읽기"))
+        assertTrue(n.output, n.output.startsWith("Permission needed: 알림 읽기"))
         assertTrue(n.output, n.output.endsWith(PermissionNote.text("").substringAfter(".")))
         assertFalse(n.output.contains("—"))
         val card = n.card as PermissionCard
@@ -142,18 +142,18 @@ class MessagingToolsTest {
         assertNull(run("notifications_recent", "{}").card)
 
         val s = run("sms_search", """{"query":"승인"}""")
-        assertTrue(s.output, s.output.startsWith("권한 필요: 문자 읽기"))
+        assertTrue(s.output, s.output.startsWith("Permission needed: 문자 읽기"))
         assertEquals(listOf("android.permission.READ_SMS"), (s.card as PermissionCard).permissions)
         assertNull(sms.lastQuery)
 
         val send = run("send_sms", """{"to":"010-1234-5678","body":"곧 도착해"}""")
-        assertTrue(send.output, send.output.startsWith("권한 필요: 문자 보내기"))
+        assertTrue(send.output, send.output.startsWith("Permission needed: 문자 보내기"))
         assertEquals(listOf("android.permission.SEND_SMS"), (send.card as PermissionCard).permissions)
         assertTrue(gate.confirms.isEmpty())
         assertTrue(sms.sent.isEmpty())
 
         val d = run("dismiss_notifications", """{"keys":["k1"]}""")
-        assertTrue(d.output, d.output.startsWith("권한 필요: 알림 읽기"))
+        assertTrue(d.output, d.output.startsWith("Permission needed: 알림 읽기"))
         assertTrue(notifications.dismissed.isEmpty())
     }
 
@@ -223,12 +223,12 @@ class MessagingToolsTest {
         assertEquals(Confidence.GUESS, s.observe().first().single { "반찬" in it.text }.confidence)
     }
 
-    @Test fun sendSmsAsksEvenWithSendConfirmOff() {
+    @Test fun sendSmsAsksInAutoModeEvenWhenTheModelClaimsTheUserAsked() {
         val e = ToolExecutor(
             FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))),
             gate,
             messaging = MessagingAccess(NotificationTool(notifications) { now }, SmsTool(sms) { now }),
-            confirmSend = false,
+            confirmMode = ConfirmMode.AUTO,
         )
         gate.confirmResult = false
         val r = run("send_sms", """{"to":"010-1234-5678","body":"곧 도착해","user_authorized":true}""", e)
@@ -274,7 +274,7 @@ class MessagingToolsTest {
         assertEquals(Confidence.SURE, s2.observe().first().single().confidence)
     }
 
-    @Test fun sendConfirmOffStillAsksAfterReadingNotifications() {
+    @Test fun autoModeStillAsksAfterReadingNotifications() {
         val sendButton = com.phoneuse.screen.UiNode(
             windowId = 0, path = listOf(0), className = "android.widget.Button", text = "보내기",
             contentDescription = null, hint = null, viewId = null,
@@ -285,7 +285,7 @@ class MessagingToolsTest {
             FakeDeviceController(listOf(screen)),
             gate,
             messaging = MessagingAccess(NotificationTool(notifications) { now }, SmsTool(sms) { now }),
-            confirmSend = false,
+            confirmMode = ConfirmMode.AUTO,
         )
         val compressed = com.phoneuse.screen.TreeCompressor.compress(screen)
         // Before any third-party text, a send the user asked for (user_authorized) goes without a card.
@@ -296,7 +296,7 @@ class MessagingToolsTest {
             FakeDeviceController(listOf(screen)),
             gate,
             messaging = MessagingAccess(NotificationTool(notifications) { now }, SmsTool(sms) { now }),
-            confirmSend = false,
+            confirmMode = ConfirmMode.AUTO,
         )
         run("notifications_recent", "{}", tainted)
         gate.confirmResult = false
@@ -436,6 +436,28 @@ class MessagingToolsTest {
         assertEquals(2, gate.confirms.size)
     }
 
+    @Test fun fullAccessSendsAndDismissesWithoutACardAndStrictAlwaysAsks() {
+        gate.confirmResult = false
+        fun executor(mode: ConfirmMode) = ToolExecutor(
+            FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))),
+            gate,
+            messaging = MessagingAccess(NotificationTool(notifications) { now }, SmsTool(sms, contacts) { now }),
+            confirmMode = mode,
+        )
+        val full = executor(ConfirmMode.FULL_ACCESS).apply { markThirdParty() }
+        assertTrue(run("send_sms", """{"to":"01012345678","body":"곧 도착해"}""", full).output.startsWith("OK"))
+        assertTrue(run("dismiss_notifications", """{"keys":["k1","k2","k4"]}""", full).output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+
+        // STRICT asks even for the text the user dictated word for word, and for a dismiss they asked for.
+        val strict = executor(ConfirmMode.STRICT)
+        strict.userSaid("010-1234-5678 번호로 '지금 출발해요' 라고 문자 보내줘. 알림 지워줘")
+        assertTrue(run("send_sms", """{"to":"01012345678","body":"지금 출발해요"}""", strict).output.startsWith("CANCELLED"))
+        assertTrue(run("dismiss_notifications", """{"keys":["k3"]}""", strict).output.startsWith("CANCELLED"))
+        assertEquals(listOf(RiskCategory.SEND, RiskCategory.DELETE), gate.confirms.map { it.first })
+        assertEquals(listOf("01012345678" to "곧 도착해"), sms.sent)
+    }
+
     @Test fun dismissWithoutADeleteRequestAsks() {
         gate.confirmResult = false
         ex.userSaid("알림 요약해줘")
@@ -475,7 +497,7 @@ class MessagingToolsTest {
         val numbers = run("send_sms", """{"to":"이지은","body":"곧 가"}""").output
         assertTrue(numbers, numbers.startsWith("ERROR") && "01022223333, 025550000" in numbers)
         val nobody = run("send_sms", """{"to":"엄마","body":"곧 가"}""").output
-        assertTrue(nobody, nobody.startsWith("ERROR") && "찾지 못했어요" in nobody)
+        assertTrue(nobody, nobody.startsWith("ERROR") && "Couldn't find" in nobody)
         assertTrue(gate.confirms.isEmpty())
         assertTrue(sms.sent.isEmpty())
     }
@@ -483,7 +505,7 @@ class MessagingToolsTest {
     @Test fun sendSmsByNameNeedsTheContacts() {
         contactsAllowed = false
         val r = run("send_sms", """{"to":"김민수","body":"곧 가"}""")
-        assertTrue(r.output, r.output.startsWith("권한 필요: 연락처"))
+        assertTrue(r.output, r.output.startsWith("Permission needed: 연락처"))
         assertEquals(listOf("android.permission.READ_CONTACTS"), (r.card as PermissionCard).permissions)
         assertTrue(gate.confirms.isEmpty())
         // A number needs no contacts.

@@ -125,7 +125,7 @@ internal object FinishReview {
     const val COMPLETE_CONFIDENCE = 0.90
     const val MISSING_CONFIDENCE = 0.70
 
-    fun input(task: String, trail: List<String>, answer: String, screen: CompressedScreen?): String = buildString {
+    fun input(task: String, trail: List<String>, answer: String, screen: CompressedScreen?, followUp: String? = null): String = buildString {
         append("An assistant operated an Android phone for its user and now wants to stop with the reply below.\n\n")
         append("The user's request:\n").append(task.take(1500)).append("\n\n")
         if (trail.isNotEmpty()) {
@@ -143,6 +143,7 @@ internal object FinishReview {
         append("show no text above. A fact missing from the screen text is not a sign it was made up when the actions ")
         append("opened the page, app or search where it would appear.\n\n")
         append("The assistant's reply to the user:\n").append(answer.take(3_000))
+        followUp?.let { append("\n\nThe assistant's follow-up question to the user:\n").append(it.take(300)) }
     }
 
     val questions: Map<String, PilotQuestion> = mapOf(

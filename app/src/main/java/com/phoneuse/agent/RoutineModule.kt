@@ -48,11 +48,11 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
         var placeAddress: String? = null
         val trigger = raw["trigger"] as? JsonObject
         if (trigger != null && trigger.text("type")?.lowercase() == "place") {
-            if (!a.placesSupported) return fail("이 기기에서 못 씀: 장소 루틴은 Google Play 서비스가 필요해요. 사용자에게 그렇게 말하고 다른 트리거(시간 등)를 제안하세요.")
+            if (!a.placesSupported) return fail("Not available on this device: place routines need Google Play services. Tell the user so and suggest another trigger (a time, for example).")
             if (trigger.number("lat") == null || trigger.number("lng") == null) {
-                val name = trigger.text("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return fail("루틴 오류: trigger.name이 비었어요")
+                val name = trigger.text("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return fail("Routine error: trigger.name is empty")
                 val found = PlaceResolver(a.places, a.memories).resolve(name) ?: return fail(
-                    "장소 '$name'의 위치를 기억에서도 지도 검색에서도 찾지 못했어요. 사용자에게 주소를 물어본 뒤 lat/lng를 넣어 다시 부르세요.",
+                    "Couldn't find where '$name' is, neither in memories nor in a map search. Ask the user for the address, then call again with lat/lng.",
                 )
                 placeFrom = found.from
                 placeAddress = found.address
@@ -67,7 +67,7 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
         if (sentence != null) routine = JsonObject(routine + ("sentence" to JsonPrimitive(sentence.take(MAX_SENTENCE))))
         val parsed = when (val p = RoutineJson.parse(routine, fromModel = true)) {
             is RoutineParse.Ok -> p.routine
-            is RoutineParse.Error -> return fail("루틴 오류: ${p.reason}. 고쳐서 다시 부르세요.")
+            is RoutineParse.Error -> return fail("Routine error: ${p.reason}. Fix it and call again.")
         }
         val permission = try {
             a.permissionFor(parsed)

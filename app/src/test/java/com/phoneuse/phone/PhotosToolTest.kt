@@ -74,7 +74,7 @@ class PhotosToolTest {
     fun returnsPermissionNeededWhenDenied() = runBlocking {
         source.read = false
         val find = tool.find(all)
-        assertTrue(find.text, find.text.startsWith("권한 필요: 사진"))
+        assertTrue(find.text, find.text.startsWith("Permission needed: 사진"))
         assertEquals(source.readPermissions, (find as PhoneReply.PermissionNeeded).permissions)
         assertTrue(tool.look(listOf(uri(1)), "바다?") is PhoneReply.PermissionNeeded)
         assertTrue(tool.album("제주", listOf(uri(1)), confirmed = true) is PhoneReply.PermissionNeeded)
@@ -83,7 +83,7 @@ class PhotosToolTest {
         source.read = true
         source.location = false
         val near = tool.find(nearJeju)
-        assertTrue(near.text, near.text.startsWith("권한 필요: 사진 위치"))
+        assertTrue(near.text, near.text.startsWith("Permission needed: 사진 위치"))
         assertEquals(listOf("android.permission.ACCESS_MEDIA_LOCATION"), (near as PhoneReply.PermissionNeeded).permissions)
         assertTrue(tool.find(all) is PhoneReply.Ok)
     }
@@ -104,7 +104,7 @@ class PhotosToolTest {
         val r = tool.find(all)
         assertTrue(r.text, r is PhoneReply.Ok && r.text.contains("\"lat\":33.5,") && r.text.contains("\"lng\":126.53"))
         assertTrue(r.text, !r.text.contains("33.50041"))
-        assertTrue(r.text, !r.text.contains("사진 위치"))
+        assertTrue(r.text, !r.text.contains("Photo locations"))
     }
 
     @Test
@@ -112,7 +112,7 @@ class PhotosToolTest {
         source.location = false
         val r = tool.find(all)
         assertTrue(r.text, r is PhoneReply.Ok && r.text.contains(uri(2)) && !r.text.contains("\"lat\""))
-        assertTrue(r.text, r.text.contains("'사진 위치' 권한"))
+        assertTrue(r.text, r.text.contains("'Photo locations' permission"))
         assertTrue(source.located.isEmpty())
     }
 
@@ -120,7 +120,7 @@ class PhotosToolTest {
     fun placeSearchNeedsLocationPermissionBeforeGeocoding() = runBlocking {
         source.location = false
         val r = tool.find(all, "제주도")
-        assertTrue(r.text, r is PhoneReply.PermissionNeeded && r.text.startsWith("권한 필요: 사진 위치"))
+        assertTrue(r.text, r is PhoneReply.PermissionNeeded && r.text.startsWith("Permission needed: 사진 위치"))
         assertEquals(PhotosTool.LOCATION_PERMISSIONS, (r as PhoneReply.PermissionNeeded).permissions)
         assertTrue(boxes.isEmpty())
     }
@@ -138,7 +138,7 @@ class PhotosToolTest {
         val r = tool.find(all, " 제주도 ")
         assertTrue(r.text, r is PhoneReply.Ok && r.text.contains(uri(2)) && !r.text.contains(uri(1) + "\"") && !r.text.contains(uri(3)))
         assertEquals(listOf("제주도"), boxes)
-        assertTrue(r.text, r.text.contains("1장") && r.text.contains("2026-07-02 ~ 2026-07-02"))
+        assertTrue(r.text, r.text.contains("Found 1.") && r.text.contains("2026-07-02 ~ 2026-07-02"))
         // Every row in range had its location read; the scan asked for up to SCAN_MAX rows.
         assertEquals(3, source.located.size)
     }
@@ -147,8 +147,8 @@ class PhotosToolTest {
     fun summaryTellsHowManyMatchedInTotal() = runBlocking {
         val one = PhotoQuery.parse(null, null, null, null, 1, ZoneId.of("Asia/Seoul")).getOrThrow()
         val r = tool.find(one)
-        assertTrue(r.text, r.text.contains("3장 중 최신 1장"))
-        assertTrue(tool.find(all).text.contains("3장"))
+        assertTrue(r.text, r.text.contains("latest 1 of 3"))
+        assertTrue(tool.find(all).text.contains("Found 3."))
     }
 
     @Test

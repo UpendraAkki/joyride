@@ -40,7 +40,7 @@ class HistoryBuilderTest {
             listOf(msg(MessageRole.ASSISTANT, "켰어요", listOf("앱 열기: 설정", "탭: 디스플레이", "탭: 다크 모드"))),
         )
         assertEquals(
-            listOf(InputItem.AssistantText("켰어요\n(수행한 단계: 앱 열기: 설정; 탭: 디스플레이; 탭: 다크 모드)")),
+            listOf(InputItem.AssistantText("켰어요\n(Steps taken: 앱 열기: 설정; 탭: 디스플레이; 탭: 다크 모드)")),
             items,
         )
     }
@@ -49,7 +49,7 @@ class HistoryBuilderTest {
         val steps = (1..15).map { "s$it" }
         val item = HistoryBuilder.build(listOf(msg(MessageRole.ASSISTANT, "끝", steps))).single()
         val text = (item as InputItem.AssistantText).text
-        assertEquals("끝\n(수행한 단계: ${(6..15).joinToString("; ") { "s$it" }})", text)
+        assertEquals("끝\n(Steps taken: ${(6..15).joinToString("; ") { "s$it" }})", text)
     }
 
     @Test fun assistantCardsAreSummarizedAfterSteps() {
@@ -57,7 +57,7 @@ class HistoryBuilderTest {
         val m = ChatMessage(nextId++, 1L, MessageRole.ASSISTANT, "넣을게요", listOf(StepLog("a", "detail")), 0L, listOf(card))
         val text = (HistoryBuilder.build(listOf(m)).single() as InputItem.AssistantText).text
         assertEquals(
-            "넣을게요\n(수행한 단계: a)\n(보여준 카드: 일정 '치과' 2026-11-10T15:00–2026-11-10T16:00, 30분 전 알림)",
+            "넣을게요\n(Steps taken: a)\n(Card shown: Event '치과' 2026-11-10T15:00–2026-11-10T16:00, reminder 30 min before)",
             text,
         )
     }
@@ -124,6 +124,6 @@ class HistoryBuilderTest {
             ),
         )
         val text = (HistoryBuilder.build(listOf(m)).single() as InputItem.AssistantText).text
-        assertEquals("찾았어요\n(출처: example.com; news.site.kr)", text)
+        assertEquals("찾았어요\n(Sources: example.com; news.site.kr)", text)
     }
 }

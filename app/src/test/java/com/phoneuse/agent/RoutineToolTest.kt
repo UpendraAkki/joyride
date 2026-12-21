@@ -73,14 +73,14 @@ class RoutineToolTest {
         assertEquals("지도 검색", (r.card as RoutineCard).placeFrom)
         val missing = run("""{"routine":{"title":"x","trigger":{"type":"place","name":"어딘가"},"action":{"type":"notify","text":"도착"}}}""")
         assertNull(missing.card)
-        assertTrue(missing.output, missing.output.startsWith("ERROR:") && missing.output.contains("주소"))
+        assertTrue(missing.output, missing.output.startsWith("ERROR:") && missing.output.contains("address"))
     }
 
     @Test
     fun invalidRoutineGoesBackToTheModel() {
         val r = run("""{"routine":{"title":"x","trigger":{"type":"place","name":"회사","lat":37.5,"lng":127.0,"radius_m":50},"action":{"type":"notify","text":"a"}}}""")
         assertNull(r.card)
-        assertTrue(r.output, r.output.startsWith("ERROR: 루틴 오류:") && r.output.contains("150"))
+        assertTrue(r.output, r.output.startsWith("ERROR: Routine error:") && r.output.contains("150"))
     }
 
     @Test
@@ -89,7 +89,7 @@ class RoutineToolTest {
             """{"routine":{"title":"x","trigger":{"type":"place","name":"회사","lat":37.5,"lng":127.0},"action":{"type":"notify","text":"a"}}}""",
             executor(RoutineAccess(search, memories, placesSupported = false)),
         )
-        assertTrue(r.output, r.output.contains("이 기기에서 못 씀"))
+        assertTrue(r.output, r.output.contains("Not available on this device"))
         assertNull(r.card)
     }
 

@@ -25,7 +25,7 @@ interface ReminderScheduler {
     fun oneShot(at: Instant, text: String): Boolean
 
     companion object {
-        const val PERMISSION_NEEDED = "권한 필요: 알림"
+        const val PERMISSION_NEEDED = "Permission needed: Notifications"
         val PERMISSIONS = listOf("android.permission.POST_NOTIFICATIONS")
     }
 }

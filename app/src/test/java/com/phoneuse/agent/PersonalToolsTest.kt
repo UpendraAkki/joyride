@@ -119,8 +119,12 @@ class PersonalToolsTest {
 
     private fun uri(n: Int) = "content://media/external/images/media/$n"
 
-    /** A new run, as the app makes for each message; [trigger] says who sent it. */
-    private fun executor(trigger: RunTrigger = RunTrigger.Typed, historyTainted: Boolean = false) = ToolExecutor(
+    /** A new run, as the app makes for each message; [trigger] says who sent it, [mode] is Settings "Confirmations". */
+    private fun executor(
+        trigger: RunTrigger = RunTrigger.Typed,
+        historyTainted: Boolean = false,
+        mode: ConfirmMode = ConfirmMode.AUTO,
+    ) = ToolExecutor(
         FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))),
         gate,
         phone = PhoneAccess(
@@ -133,6 +137,7 @@ class PersonalToolsTest {
             trigger = trigger,
         ),
         historyTainted = historyTainted,
+        confirmMode = mode,
     )
 
     private var ex = executor()
@@ -153,7 +158,7 @@ class PersonalToolsTest {
     @Test
     fun returnsPermissionNeededWhenDenied() {
         val r = run("find_contact", """{"name":"민수"}""")
-        assertTrue(r.output, r.output.startsWith("권한 필요: 연락처"))
+        assertTrue(r.output, r.output.startsWith("Permission needed: 연락처"))
         assertEquals(listOf("android.permission.READ_CONTACTS"), (r.card as PermissionCard).permissions)
         // One card per run.
         assertNull(run("find_contact", """{"name":"민수"}""").card)
@@ -161,7 +166,7 @@ class PersonalToolsTest {
         assertTrue(run("find_contact", """{"name":"민수"}""").output.contains("김민수"))
         photosAllowed = false
         val p = run("photos_find", "{}")
-        assertTrue(p.output, p.output.startsWith("권한 필요: 사진"))
+        assertTrue(p.output, p.output.startsWith("Permission needed: 사진"))
         assertEquals(listOf("android.permission.READ_MEDIA_IMAGES"), (p.card as PermissionCard).permissions)
     }
 
@@ -245,12 +250,13 @@ class PersonalToolsTest {
         // The only photo has no location, so a place search finds nothing; an unknown place is an error.
         assertTrue(run("photos_find", "{}").output.contains(uri(1)))
         val uk = run("photos_find", """{"place":"영국","from":"2025-11-01","to":"2025-11-30"}""").output
-        assertTrue(uk, uk.startsWith("사진 없음"))
+        assertTrue(uk, uk.startsWith("No photos"))
         assertTrue(run("photos_find", """{"place":"없는곳"}""").output.startsWith("ERROR"))
     }
 
     @Test
     fun setAlarmGoesThroughConfirmationCard() {
+        ex = executor(mode = ConfirmMode.STRICT)
         gate.confirmResult = false
         assertTrue(run("set_alarm", """{"hour":7,"minute":0,"label":"기상"}""").output.startsWith("CANCELLED"))
         assertTrue(alarms.isEmpty())
@@ -287,6 +293,7 @@ class PersonalToolsTest {
 
     @Test
     fun setWallpaperGoesThroughConfirmationCard() {
+        ex = executor(mode = ConfirmMode.STRICT)
         prior = listOf(PhotosCard("바다", listOf(uri(1))))
         gate.confirmResult = false
         assertTrue(run("set_wallpaper", """{"uri":"${uri(1)}"}""").output.startsWith("CANCELLED"))
@@ -302,7 +309,7 @@ class PersonalToolsTest {
         // An earlier run here read notifications: a typed "저장해" with confirmed=true is refused.
         ex = executor(RunTrigger.Typed, historyTainted = true)
         val typed = run("calendar_add", confirmedEvent)
-        assertTrue(typed.output, typed.output.startsWith("ERROR") && "이 대화에서" in typed.output)
+        assertTrue(typed.output, typed.output.startsWith("ERROR") && "Earlier in this conversation" in typed.output)
         assertTrue(saved.isEmpty())
         // The user taps [그대로 저장] on that card: still saved.
         ex = executor(RunTrigger.CardButton(CardActions.saveEvent().text), historyTainted = true)
@@ -319,8 +326,9 @@ class PersonalToolsTest {
 
     @Test
     fun setAlarmRepeatsOnTheGivenDays() {
+        ex = executor(mode = ConfirmMode.STRICT)
         val r = run("set_alarm", """{"hour":7,"minute":0,"label":"기상","days":["fri","Monday"]}""")
-        assertTrue(r.output, r.output.startsWith("OK") && "매주 월, 금" in r.output)
+        assertTrue(r.output, r.output.startsWith("OK") && "Every Mon, Fri" in r.output)
         assertEquals(listOf("7:0 MONDAY FRIDAY"), alarms)
         assertEquals(
             listOf(RiskCategory.CHANGE to AlarmTool.alarmSummary("07:00", listOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY), "기상")),
@@ -333,22 +341,24 @@ class PersonalToolsTest {
     }
 
     @Test
-    fun alarmOrTimerTheUserAskedForNeedsNoCard() {
+    fun autoSetsAlarmsAndTimersWithoutACardAndStrictAlwaysAsks() {
         gate.confirmResult = false
+        // AUTO: a clock change needs no card, asked for in words or not.
         ex.userSaid("내일 7시에 알람 맞춰줘")
         assertTrue(run("set_alarm", """{"hour":7,"minute":0}""").output.startsWith("OK"))
-        // Asking for an alarm is not asking for a timer.
-        assertTrue(run("set_timer", """{"seconds":180}""").output.startsWith("CANCELLED"))
-        assertEquals(listOf(RiskCategory.CHANGE to AlarmTool.timerSummary(180, "")), gate.confirms)
-        assertTrue(timers.isEmpty())
-
-        ex = executor()
-        ex.userSaid("3분 타이머")
         val r = run("set_timer", """{"seconds":180,"label":"라면"}""")
-        assertTrue(r.output, r.output.startsWith("OK") && "3분" in r.output)
+        assertTrue(r.output, r.output.startsWith("OK") && "3 min" in r.output)
         assertEquals(listOf(180), timers)
+        assertTrue(gate.confirms.isEmpty())
         assertTrue(run("set_timer", """{"seconds":0}""").output.startsWith("ERROR"))
         assertTrue(run("set_timer", """{}""").output.startsWith("ERROR: invalid arguments"))
+
+        // STRICT: even the timer the user asked for shows the card.
+        ex = executor(mode = ConfirmMode.STRICT)
+        ex.userSaid("3분 타이머")
+        assertTrue(run("set_timer", """{"seconds":180}""").output.startsWith("CANCELLED"))
+        assertEquals(listOf(RiskCategory.CHANGE to AlarmTool.timerSummary(180, "")), gate.confirms)
+        assertEquals(listOf(180), timers)
     }
 
     @Test
@@ -371,16 +381,26 @@ class PersonalToolsTest {
         onCall = false
         assertTrue(run("call", """{"to":"01099998888"}""").output.startsWith("CANCELLED"))
         assertEquals(listOf("010"), dialled)
+
+        // STRICT asks even for the call the user asked for; FULL_ACCESS places one nobody asked for.
+        ex = executor(mode = ConfirmMode.STRICT)
+        ex.userSaid("김민수한테 전화해줘")
+        assertTrue(run("call", """{"to":"김민수"}""").output.startsWith("CANCELLED"))
+        ex = executor(mode = ConfirmMode.FULL_ACCESS)
+        val sizeBefore = gate.confirms.size
+        assertTrue(run("call", """{"to":"01099998888"}""").output.startsWith("OK"))
+        assertEquals(listOf("010", "01099998888"), dialled)
+        assertEquals(sizeBefore, gate.confirms.size)
     }
 
     @Test
     fun callNeedsItsPermissions() {
         callAllowed = false
         val r = run("call", """{"to":"01012345678"}""")
-        assertTrue(r.output, r.output.startsWith("권한 필요: 전화 걸기"))
+        assertTrue(r.output, r.output.startsWith("Permission needed: 전화 걸기"))
         assertEquals(listOf("android.permission.CALL_PHONE"), (r.card as PermissionCard).permissions)
         // A name needs the contacts first.
-        assertTrue(run("call", """{"to":"김민수"}""").output.startsWith("권한 필요: 연락처"))
+        assertTrue(run("call", """{"to":"김민수"}""").output.startsWith("Permission needed: 연락처"))
         assertTrue(run("call", """{}""").output.startsWith("ERROR: invalid arguments"))
         assertTrue(gate.confirms.isEmpty())
         assertTrue(dialled.isEmpty())

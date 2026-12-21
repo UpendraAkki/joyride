@@ -36,7 +36,7 @@ sealed interface LocationReply {
                 address?.let { put("address", it) }
                 if (stale) {
                     put("stale", true)
-                    put("note", "${ageS!! / 60}분 전 위치예요. 새 위치를 못 잡아서 지금 위치와 다를 수 있어요. 답할 때 그렇게 알려 주세요.")
+                    put("note", "This location is ${ageS!! / 60} min old. No new fix came, so the user may be elsewhere now. Say so in the answer.")
                 }
             }.toString()
     }
@@ -61,13 +61,13 @@ class LocationTool(
 ) {
     suspend fun get(): LocationReply {
         if (!source.hasPermission()) return LocationReply.PermissionNeeded
-        if (!source.isEnabled()) return LocationReply.Failed("위치가 꺼져 있어요. 사용자에게 빠른 설정에서 위치를 켜 달라고 하세요.")
+        if (!source.isEnabled()) return LocationReply.Failed("Location is off. Ask the user to turn it on in quick settings.")
         val fix = try {
             source.current()
         } catch (e: SecurityException) {
             // Revoked between the check and the read.
             return LocationReply.PermissionNeeded
-        } ?: return LocationReply.Failed("위치를 아직 못 잡았어요. 잠시 뒤 다시 시도하세요.")
+        } ?: return LocationReply.Failed("No location fix yet. Try again in a moment.")
         val address = reverse?.let {
             try {
                 it(fix.lat, fix.lng)
@@ -81,7 +81,7 @@ class LocationTool(
     }
 
     companion object {
-        const val PERMISSION_NEEDED = "권한 필요: 위치"
+        const val PERMISSION_NEEDED = "Permission needed: Location"
 
         /** A fix older than this (10 minutes) is reported as stale. */
         const val STALE_S = 10 * 60L

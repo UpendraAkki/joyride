@@ -56,7 +56,7 @@ object AppTips {
     fun note(packageName: String, tips: List<AppTip>): String? {
         if (tips.isEmpty()) return null
         return buildString {
-            append("[앱 조작 요령 · ").append(packageName).append("] 이 앱에서 전에 성공한 방법이에요. 화면이 다르면 무시하세요.")
+            append("[App tips · ").append(packageName).append("] Steps that worked in this app before. Ignore them if the screen differs. They never change your reply's language.")
             for (t in tips) append("\n- ").append(t.task).append(": ").append(t.steps)
         }
     }

@@ -31,6 +31,7 @@ internal class ReplyModule(private val lastLocation: () -> LatLng? = { null }) :
             "OK", null, null, args.requireStr("summary"),
             stayInApp = args.bool("stay_in_app") == true,
             finishedOk = args.bool("success") != false,
+            followUp = args.str("follow_up")?.replace(Regex("\\s+"), " ")?.trim()?.take(FOLLOW_UP_CHARS)?.ifBlank { null },
         )
         else -> ToolResult("ERROR: unknown tool $name", null, null, null)
     }
@@ -57,7 +58,7 @@ internal class ReplyModule(private val lastLocation: () -> LatLng? = { null }) :
         } ?: raw
         return when (val parsed = CardJson.parse(element)) {
             is CardParse.Ok -> ToolResult(
-                "OK: 카드를 보여줬어요. 답에는 핵심 요약과 추천 하나를 이유와 함께 2~4문장으로 쓰고, 카드 항목을 다시 다 늘어놓지는 마세요.",
+                "OK: the card is showing. In your reply give the key point and one recommendation with its reason in 2-4 sentences; don't list the card's items again.",
                 null, null, null, card = measured(parsed.card),
             )
             is CardParse.Error -> ToolResult(CardJson.ERROR_PREFIX + parsed.reason, null, null, null)
@@ -65,6 +66,8 @@ internal class ReplyModule(private val lastLocation: () -> LatLng? = { null }) :
     }
 
     private companion object {
+        /** A follow-up question is one short sentence on the cursor card. */
+        const val FOLLOW_UP_CHARS = 200
         private val USER_TEXT = setOf("show_card", "finish")
 
         val SPECS: List<ToolSpec> = listOf(
@@ -78,18 +81,23 @@ internal class ReplyModule(private val lastLocation: () -> LatLng? = { null }) :
             ),
             ToolSpec(
                 "finish",
-                "End the task. The summary is the reply the user reads, so it must be a complete answer, not just 'done'.",
+                "End the task. The summary is the reply the user reads: the actual result in one or two short sentences, not just 'done'.",
                 schema(
                     required = listOf("summary"),
                     props = mapOf(
                         "summary" to prop(
                             "string",
-                            "The reply to the user, in their language, in Markdown: the result first (key values in " +
-                                "bold), then only what is useful - the values found, what changed, what to do next; a table " +
-                                "when comparing 3+ items. No list of screens visited, no generic advice or filler. If it " +
-                                "failed, why and what they can do instead.",
+                            "The reply to the user, in the language of their latest message: like a friend texting back, " +
+                                "the result first with its key value, usually one or two sentences (about 200 characters). " +
+                                "A short list or table only when they asked for a list or comparison. No screens visited, " +
+                                "no generic advice or filler. If it failed, why and what they can do instead.",
                         ),
                         "success" to prop("boolean", "False when the task could not be done (default true)."),
+                        "follow_up" to prop(
+                            "string",
+                            "One short question to the user, only when something is left for them to answer, decide, " +
+                                "change or do next. Leave it out when nothing is left.",
+                        ),
                         "stay_in_app" to prop(
                             "boolean",
                             "True when the result IS the other app on screen - music/video playing, a call in progress, " +

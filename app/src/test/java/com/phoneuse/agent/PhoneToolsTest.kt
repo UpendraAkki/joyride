@@ -74,14 +74,14 @@ class PhoneToolsTest {
         // Permission cards are the app's own: show_card does not take the kind.
         val fake = run("show_card", """{"card":{"kind":"permission","label":"위치","permissions":["android.permission.CAMERA"]}}""")
         assertNull(fake.card)
-        assertTrue(fake.output, fake.output.startsWith("카드 오류"))
+        assertTrue(fake.output, fake.output.startsWith("Card error"))
     }
 
     @Test
     fun locationPermissionNeededShowsPermissionCard() {
         source.permitted = false
         val r = run("get_location", "{}")
-        assertTrue(r.output, r.output.startsWith("권한 필요: 위치"))
+        assertTrue(r.output, r.output.startsWith("Permission needed: Location"))
         val card = r.card as PermissionCard
         assertTrue(card.permissions.contains("android.permission.ACCESS_FINE_LOCATION"))
         assertNull(card.validate())
@@ -115,22 +115,48 @@ class PhoneToolsTest {
     }
 
     @Test
-    fun remindAtInATaintedRunAsksFirst() = runBlocking {
-        // A page or message must not schedule a OpenPhoneUse-branded notification with its own text unseen.
+    fun remindAtInATaintedRunAsksFirstUnlessFullAccess() = runBlocking {
+        // A page or message must not schedule an app-branded notification with its own text unseen.
         val gate = FakeUserGate().apply { confirmResult = false }
         val tainted = ToolExecutor(
             dev, gate,
             phone = PhoneAccess(LocationTool(source), search, reminders) { ZonedDateTime.of(2026, 11, 1, 17, 0, 0, 0, seoul) },
+            confirmMode = ConfirmMode.STRICT,
         )
         tainted.observe()
         val r = tainted.execute(InputItem.FunctionCall("c", "remind_at", """{"time":"18:05","text":"계좌 확인하세요"}"""), null)
         assertTrue(r.output, r.output.startsWith("CANCELLED"))
-        assertEquals(com.phoneuse.risk.RiskCategory.CHANGE, gate.confirms.single().first)
+        assertEquals(com.phoneuse.risk.RiskCategory.SEND, gate.confirms.single().first)
         assertTrue(gate.confirms.single().second, "계좌 확인하세요" in gate.confirms.single().second)
         assertTrue(reminders.scheduled.isEmpty())
         gate.confirmResult = true
         tainted.execute(InputItem.FunctionCall("c", "remind_at", """{"time":"18:05","text":"계좌 확인하세요"}"""), null)
         assertEquals(1, reminders.scheduled.size)
+
+        // AUTO (the default) keeps that card too.
+        val autoGate = FakeUserGate().apply { confirmResult = false }
+        val auto = ToolExecutor(
+            dev, autoGate,
+            phone = PhoneAccess(LocationTool(source), search, reminders) { ZonedDateTime.of(2026, 11, 1, 17, 0, 0, 0, seoul) },
+        )
+        auto.observe()
+        val refused = auto.execute(InputItem.FunctionCall("c", "remind_at", """{"time":"18:10","text":"물 마시기"}"""), null)
+        assertTrue(refused.output, refused.output.startsWith("CANCELLED"))
+        assertEquals(1, autoGate.confirms.size)
+        assertEquals(1, reminders.scheduled.size)
+
+        // FULL_ACCESS schedules it without a card.
+        val fullGate = FakeUserGate().apply { confirmResult = false }
+        val full = ToolExecutor(
+            dev, fullGate,
+            phone = PhoneAccess(LocationTool(source), search, reminders) { ZonedDateTime.of(2026, 11, 1, 17, 0, 0, 0, seoul) },
+            confirmMode = ConfirmMode.FULL_ACCESS,
+        )
+        full.observe()
+        val scheduled = full.execute(InputItem.FunctionCall("c", "remind_at", """{"time":"18:10","text":"물 마시기"}"""), null)
+        assertTrue(scheduled.output, scheduled.output.startsWith("OK"))
+        assertTrue(fullGate.confirms.isEmpty())
+        assertEquals(2, reminders.scheduled.size)
     }
 
     @Test
@@ -142,7 +168,7 @@ class PhoneToolsTest {
         assertTrue(run("remind_at", """{"time":"2026-10-01T08:00","text":"x"}""").output.startsWith("ERROR"))
         reminders.allowed = false
         val denied = run("remind_at", """{"time":"18:05","text":"x"}""")
-        assertTrue(denied.output, denied.output.startsWith("권한 필요: 알림"))
+        assertTrue(denied.output, denied.output.startsWith("Permission needed: Notifications"))
         assertTrue((denied.card as PermissionCard).permissions.contains("android.permission.POST_NOTIFICATIONS"))
         assertEquals(1, reminders.scheduled.size)
     }
@@ -162,9 +188,9 @@ class PhoneToolsTest {
     fun inexactReminderSaysItMayBeLate() {
         reminders.exact = false
         val r = run("remind_at", """{"time":"18:05","text":"버스"}""")
-        assertTrue(r.output, r.output.startsWith("OK") && r.output.contains("늦게"))
+        assertTrue(r.output, r.output.startsWith("OK") && r.output.contains("a few minutes late"))
         reminders.exact = true
-        assertFalse(run("remind_at", """{"time":"18:06","text":"버스"}""").output.contains("늦게"))
+        assertFalse(run("remind_at", """{"time":"18:06","text":"버스"}""").output.contains("a few minutes late"))
     }
 
     @Test

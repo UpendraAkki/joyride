@@ -48,11 +48,11 @@ class RecipientTest {
 
     @Test
     fun whatIsNeitherANumberNorANameIsRefused() {
-        assertTrue(unclear("   ").contains("비었어요"))
-        assertTrue(unclear("12").contains("전화번호가 올바르지 않아요"))
+        assertTrue(unclear("   ").contains("is empty"))
+        assertTrue(unclear("12").contains("not a valid phone number"))
         // A version or a date, not a number.
-        assertTrue(unclear("1.5.25").contains("전화번호가 올바르지 않아요"))
-        assertTrue(unclear("엄마", RecipientResolver(null)).contains("전화번호여야"))
+        assertTrue(unclear("1.5.25").contains("not a valid phone number"))
+        assertTrue(unclear("엄마", RecipientResolver(null)).contains("must be a phone number"))
     }
 
     @Test
@@ -94,7 +94,7 @@ class RecipientTest {
 
     @Test
     fun nobodyOrNoNumberSaysSo() {
-        assertTrue(unclear("엄마").contains("찾지 못했어요"))
-        assertTrue(unclear("메일만").contains("전화번호가 없어요"))
+        assertTrue(unclear("엄마").contains("Couldn't find"))
+        assertTrue(unclear("메일만").contains("has no phone number"))
     }
 }

@@ -80,7 +80,7 @@ sealed interface PhoneReply {
 
     /** The app lacks a runtime permission; the chat shows a [권한 허용] card for [permissions]. */
     data class PermissionNeeded(val label: String, val permissions: List<String>) : PhoneReply {
-        override val text get() = "권한 필요: $label"
+        override val text get() = "Permission needed: $label"
     }
 
     data class Failed(val reason: String, override val outcome: PhoneOutcome? = null) : PhoneReply {

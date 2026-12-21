@@ -19,14 +19,14 @@ class ContactAdder(private val writer: ContactWriter, private val existing: Cont
     suspend fun add(name: String, phone: String, email: String?, confirm: suspend (number: String, summary: String) -> Boolean): PhoneReply {
         val who = name.replace(Regex("\\s+"), " ").trim()
         if (who.isEmpty()) return PhoneReply.Failed("name required")
-        if (who.length > MAX_NAME) return PhoneReply.Failed("이름이 너무 길어요 (최대 ${MAX_NAME}자)")
-        val number = SmsTool.normalizeNumber(phone) ?: return PhoneReply.Failed("phone은 전화번호여야 해요 ($phone)")
+        if (who.length > MAX_NAME) return PhoneReply.Failed("name is too long (max $MAX_NAME characters)")
+        val number = SmsTool.normalizeNumber(phone) ?: return PhoneReply.Failed("phone must be a phone number ($phone)")
         val mail = email?.trim()?.takeIf { it.isNotEmpty() }
         if (mail != null && ('@' !in mail || mail.length > MAX_EMAIL || mail.any { it.isWhitespace() })) {
-            return PhoneReply.Failed("email은 이메일 주소여야 해요 ($mail)")
+            return PhoneReply.Failed("email must be an email address ($mail)")
         }
         if (!writer.canWrite()) return PhoneReply.PermissionNeeded(LABEL, PERMISSIONS)
-        if (alreadySaved(who, number)) return PhoneReply.Ok("이미 저장됨: '$who' 연락처에 $number 번호가 이미 있어요. 새로 저장하지 않았어요.")
+        if (alreadySaved(who, number)) return PhoneReply.Ok("Already saved: the contact '$who' already has $number. Didn't save it again.")
         if (!confirm(number, confirmSummary(who, number, mail))) return PhoneReply.Cancelled
         val saved = try {
             writer.insert(who, number, mail)
@@ -36,8 +36,8 @@ class ContactAdder(private val writer: ContactWriter, private val existing: Cont
         } catch (e: Exception) {
             false
         }
-        if (!saved) return PhoneReply.Failed("연락처를 저장하지 못했어요")
-        return PhoneReply.Ok("OK: '$who' ($number) 연락처를 저장했어요.")
+        if (!saved) return PhoneReply.Failed("couldn't save the contact")
+        return PhoneReply.Ok("OK: saved the contact '$who' ($number).")
     }
 
     /** Whether a contact found by [name] already has [number]. Not readable (no READ_CONTACTS) counts as no. */
