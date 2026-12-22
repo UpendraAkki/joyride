@@ -938,18 +938,20 @@ class ToolExecutor(
      */
     suspend fun livePoint(seen: CompressedScreen, element: Int?, box: List<Double>?): com.phoneuse.screen.Bounds? {
         if (seen.captureBlocked || (element == null && box == null)) return null
-        val now = try {
-            refresh()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return null
-        }
-        if (now.captureBlocked) return null
+        val now = freshScreen() ?: return null
         if (element != null && FinishPoint.element(seen, element) != null) {
             return sameElement(element, seen, now)?.let { FinishPoint.element(now, it) }
         }
         return FinishPoint.resolve(seen, null, box)?.takeIf { now.packageName == seen.packageName && now.text == seen.text }
+    }
+
+    /** The screen as it is now, read afresh; null when it cannot be read or is protected. */
+    suspend fun freshScreen(): CompressedScreen? = try {
+        refresh().takeUnless { it.captureBlocked }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     private fun liveIndex(index: Int, seen: CompressedScreen, now: CompressedScreen): Int {

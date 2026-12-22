@@ -1,0 +1,117 @@
+package com.phoneuse.agent
+
+import com.phoneuse.screen.CompressedScreen
+
+/**
+ * A tap or a link that lands somewhere the task never asked for (an ad, a sponsored shop, an unrelated site or app)
+ * or on a scam or spam page: nothing there is touched, and the phone goes back at once. The free decision model
+ * judges the new page, and only when the page changed (another site in the browser, or another app), so ordinary
+ * steps cost nothing. Unsure, the page stands.
+ */
+internal object PageGuard {
+    const val NAME = "page"
+    const val ON_TASK = "on_task"
+    const val OFF_TASK = "off_task"
+    const val SCAM = "scam"
+    /** Going back from a page the task needed would undo work: only a clear verdict counts. */
+    const val CONFIDENCE = 0.75
+
+    /** The steps that can land on a page by themselves: a tap on a link or an ad, a link opened. */
+    val TOOLS = setOf("tap", "open_uri", "batch")
+
+    /** Touching a page found off the task or unsafe is refused while the phone is still on it. */
+    val TOUCH_TOOLS = setOf("tap", "long_press", "type_text", "swipe", "batch")
+
+    /** System screens a step opens on purpose (a permission dialog, an installer): never judged. */
+    private val SYSTEM = setOf(
+        "android", "com.android.systemui", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+        "com.android.packageinstaller", "com.google.android.packageinstaller", "com.phoneuse",
+    )
+    private val URL_IDS = listOf("url_bar", "location_bar", "omnibox", "url_field", "address_bar", "mozac_browser_toolbar_url_view")
+
+    enum class Verdict(val note: String) {
+        OFF("is not part of the task (an ad, a sponsored page, or a site or app the request has nothing to do with)"),
+        SCAM("looks like a scam or spam page"),
+    }
+
+    /** Where the screen is: its app, and the site when a browser's address bar shows one. */
+    fun page(screen: CompressedScreen?): String? {
+        val s = screen ?: return null
+        val pkg = s.packageName ?: return null
+        val host = address(s)?.let(::host)
+        return if (host != null) "$pkg|$host" else pkg
+    }
+
+    /** The browser address bar's text, if the screen has one. */
+    fun address(screen: CompressedScreen): String? =
+        screen.elements.values.firstOrNull { n -> n.viewId?.let { id -> URL_IDS.any { it in id } } == true }
+            ?.let { it.text ?: it.contentDescription }?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** "jiomart.com" from "https://www.jiomart.com/collection?x=1"; null for a search typed in the bar. */
+    fun host(url: String): String? {
+        val t = url.trim().lowercase().removePrefix("https://").removePrefix("http://")
+            .substringBefore('/').substringBefore('?').substringBefore('#').removePrefix("www.").removePrefix("m.")
+        return t.takeIf { it.contains('.') && t.none { c -> c.isWhitespace() } }
+    }
+
+    /**
+     * True when [after] is another site or app than [before]: a different app (not a system screen), or in the same
+     * browser a different site (both addresses known).
+     */
+    fun landed(before: CompressedScreen?, after: CompressedScreen?): Boolean {
+        val b = before ?: return false
+        val a = after ?: return false
+        val pkg = a.packageName ?: return false
+        if (pkg in SYSTEM || a.captureBlocked) return false
+        if (pkg != b.packageName) return b.packageName != null
+        val was = address(b)?.let(::host) ?: return false
+        val now = address(a)?.let(::host) ?: return false
+        return was != now
+    }
+
+    val questions: Map<String, PilotQuestion> = mapOf(
+        NAME to PilotQuestion(
+            "The assistant just tapped something or opened a link, and this page opened. Is it a page the user's " +
+                "request calls for?",
+            linkedMapOf(
+                ON_TASK to "Yes: part of the task or a normal step toward it (a result, a page or an app it needs)",
+                OFF_TASK to "No: an ad, a sponsored shop or offer, or a site or app the request has nothing to do with",
+                SCAM to "A scam or spam page: fake prizes, phishing or sign-in traps, fake virus warnings, pushy pop-ups",
+            ),
+        ),
+    )
+
+    fun input(task: String, trail: List<String>, screen: CompressedScreen): String = buildString {
+        append("An assistant is operating an Android phone for its user.\n\n")
+        append("The user's request:\n").append(task.take(1500)).append("\n\n")
+        if (trail.isNotEmpty()) {
+            append("Its last actions, oldest first:\n")
+            trail.takeLast(6).forEach { append("- ").append(it.take(160)).append('\n') }
+            append('\n')
+        }
+        append("The page that opened (app ").append(screen.packageName ?: "unknown")
+        address(screen)?.let { append(", address ").append(it.take(200)) }
+        append("):\n").append(screen.text.take(6_000))
+    }
+
+    /** The verdict when the decision model is sure the page is off the task or unsafe; null to let it stand. */
+    fun verdict(reply: PilotReply?): Verdict? {
+        val a = reply?.answers?.get(NAME) ?: return null
+        if (a.confidence < CONFIDENCE) return null
+        return when (a.choice) {
+            OFF_TASK -> Verdict.OFF
+            SCAM -> Verdict.SCAM
+            else -> null
+        }
+    }
+
+    /** What the model is told in place of the step's result. */
+    fun note(verdict: Verdict, screen: CompressedScreen): String {
+        val where = address(screen)?.let(::host) ?: screen.packageName ?: "the page"
+        return "That step opened $where, which ${verdict.note}. Nothing there was touched and the phone went back. " +
+            "Pick what the task needs instead."
+    }
+
+    /** Refused at once: the phone is still on a page found off the task or unsafe. */
+    const val REFUSED = "ERROR: this page is off the task or unsafe, so nothing on it is touched. Go back, or open the right app or link."
+}

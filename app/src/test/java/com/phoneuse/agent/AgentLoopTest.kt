@@ -1471,6 +1471,53 @@ class AgentLoopTest {
         assertTrue(options.toString(), options.values.any { "Back" in it })
     }
 
+    private fun browserPage(address: String, label: String) = ScreenSnapshot(
+        "com.android.chrome", 1080, 2400,
+        listOf(
+            UiNode(
+                windowId = 0, path = listOf(0), className = "android.widget.Button", text = label, contentDescription = null,
+                hint = null, viewId = null, bounds = Bounds(0, 500, 1080, 600), clickable = true,
+            ),
+            UiNode(
+                windowId = 0, path = listOf(1), className = "android.widget.EditText", text = address, contentDescription = null,
+                hint = null, viewId = "com.android.chrome:id/url_bar", bounds = Bounds(0, 150, 1080, 250), clickable = true, editable = true,
+            ),
+        ),
+    )
+
+    /** Results until a tap; the shop that tap opens; the results again after back. */
+    private fun shopRig(): FakeDeviceController {
+        val results = browserPage("google.com/search?q=dal+tadka", "Dal Tadka Recipe")
+        val shop = browserPage("jiomart.com/collection/dal", "Buy now")
+        val dev = FakeDeviceController(listOf(results))
+        dev.snapshotHook = { s ->
+            val last = dev.calls.lastOrNull { it.startsWith("click(") || it.startsWith("tap(") || it.startsWith("globalAction(") }
+            if (last != null && !last.startsWith("globalAction(")) shop else s
+        }
+        return dev
+    }
+
+    @Test fun aTapThatLandsOnAnOffTaskShopGoesBackWithoutTouchingIt() = runTest {
+        val dev = shopRig()
+        val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
+        val model = FakeModelClient(listOf(tap(), finish()))
+        val events = pilotLoop(model, pilot, dev = dev).run(emptyList(), "find a dal tadka recipe", observeFirst = true).toList()
+        assertEquals(AgentEvent.Finished("완료"), events.last())
+        assertTrue(dev.calls.toString(), dev.calls.count { it.startsWith("globalAction(") } == 1)
+        val told = model.inputs[1].filterIsInstance<InputItem.FunctionOutput>().last().output
+        assertTrue(told, told.contains("jiomart.com") && told.contains("Nothing there was touched"))
+        // Asked once, on the shop: not on the results it came back to.
+        assertEquals(1, pilot.asked.count { PageGuard.NAME in it })
+    }
+
+    @Test fun aPageTheTaskNeedsStands() = runTest {
+        val dev = shopRig()
+        val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.ON_TASK, 0.9)) else emptyMap() }
+        val model = FakeModelClient(listOf(tap(), finish()))
+        pilotLoop(model, pilot, dev = dev).run(emptyList(), "buy dal on jiomart", observeFirst = true).toList()
+        assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("globalAction(") })
+    }
+
     @Test fun thePilotScrollsOnlyTheWayTheRunWasScrolling() {
         val list = UiNode(
             windowId = 0, path = listOf(1), className = "android.webkit.WebView", text = null,

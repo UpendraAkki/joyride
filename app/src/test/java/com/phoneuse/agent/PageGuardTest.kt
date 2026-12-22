@@ -1,0 +1,54 @@
+package com.phoneuse.agent
+
+import com.phoneuse.screen.Bounds
+import com.phoneuse.screen.ScreenSnapshot
+import com.phoneuse.screen.TreeCompressor
+import com.phoneuse.screen.UiNode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PageGuardTest {
+    private fun node(text: String, y: Int, viewId: String? = null, editable: Boolean = false) = UiNode(
+        windowId = 0, path = listOf(y), className = if (editable) "android.widget.EditText" else "android.widget.Button",
+        text = text, contentDescription = null, hint = null, viewId = viewId, bounds = Bounds(0, y, 1080, y + 100),
+        clickable = true, editable = editable,
+    )
+
+    private fun browser(address: String, vararg rest: String, pkg: String = "com.android.chrome") = TreeCompressor.compress(
+        ScreenSnapshot(pkg, 1080, 2400, listOf(node(address, 150, "com.android.chrome:id/url_bar", editable = true)) +
+            rest.mapIndexed { i, t -> node(t, 400 + i * 150) }),
+    )
+
+    private fun app(pkg: String, vararg labels: String) =
+        TreeCompressor.compress(ScreenSnapshot(pkg, 1080, 2400, labels.mapIndexed { i, t -> node(t, 300 + i * 150) }))
+
+    @Test fun theSiteIsReadFromTheAddressBar() {
+        assertEquals("jiomart.com", PageGuard.host("https://www.jiomart.com/collection?x=1"))
+        assertEquals("indianhealthyrecipes.com", PageGuard.host("indianhealthyrecipes.com/dal-tadka/"))
+        assertNull(PageGuard.host("simple dal tadka recipe"))
+        assertEquals("com.android.chrome|google.com", PageGuard.page(browser("google.com/search?q=dal", "Dal recipe")))
+    }
+
+    @Test fun anotherSiteOrAnotherAppIsANewPage() {
+        val results = browser("google.com/search?q=dal", "Dal recipe")
+        assertTrue(PageGuard.landed(results, browser("jiomart.com/collection/dal", "Buy now")))
+        assertTrue(PageGuard.landed(results, app("com.android.vending", "Install")))
+        // The same site, a search typed in the bar, or a system dialog: not judged.
+        assertFalse(PageGuard.landed(results, browser("google.com/search?q=dal&start=10", "More")))
+        assertFalse(PageGuard.landed(results, browser("simple dal", "Suggestion")))
+        assertFalse(PageGuard.landed(results, app("com.google.android.permissioncontroller", "Allow")))
+        assertFalse(PageGuard.landed(app("com.app", "A"), app("com.app", "B")))
+    }
+
+    @Test fun onlyASureVerdictSendsThePhoneBack() {
+        fun reply(choice: String, confidence: Double) = PilotReply(mapOf(PageGuard.NAME to PilotAnswer(choice, confidence)), 0, 0)
+        assertEquals(PageGuard.Verdict.OFF, PageGuard.verdict(reply(PageGuard.OFF_TASK, 0.9)))
+        assertEquals(PageGuard.Verdict.SCAM, PageGuard.verdict(reply(PageGuard.SCAM, 0.8)))
+        assertNull(PageGuard.verdict(reply(PageGuard.OFF_TASK, 0.6)))
+        assertNull(PageGuard.verdict(reply(PageGuard.ON_TASK, 0.99)))
+        assertNull(PageGuard.verdict(null))
+    }
+}

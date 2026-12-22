@@ -499,16 +499,56 @@ class AgentLoop(
         // The element the decision model said the reply is about, asked in the same request when the reply named
         // none: the actions so far and the element (see PointQuestion).
         var reviewedPoint: Pair<Int, Int?>? = null
+        // A page found off the task or unsafe that back could not leave: nothing on it is touched (see PageGuard).
+        var blockedPage: String? = null
+        // The last step landed on such a page and the phone went back: the main model picks the next step.
+        var pageGuarded = false
+        /**
+         * A tap or link that landed on a page the task never asked for, or on a scam or spam page: the phone goes
+         * back at once and the model hears why, in place of the step's result. One free decision request, only when
+         * the step changed the site or app; never after the user's no.
+         */
+        suspend fun guardPage(call: InputItem.FunctionCall, before: CompressedScreen?, result: ToolResult): ToolResult {
+            val landed = result.screen
+            if (declined || call.name !in PageGuard.TOOLS || landed == null || !PageGuard.landed(before, landed)) return result
+            val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions)) ?: return result
+            TRACE.info("page guard step=$step ${PageGuard.page(landed)} -> $verdict")
+            val back = executor.execute(InputItem.FunctionCall("guard$step", "press_key", """{"key":"back"}"""), landed)
+            // Back did not leave it (a page that traps back): nothing on it is touched while the phone is there.
+            blockedPage = PageGuard.page(landed)?.takeIf { it == PageGuard.page(back.screen) }
+            pageGuarded = true
+            trail += "went back from ${PageGuard.page(landed)}"
+            return back.copy(output = PageGuard.note(verdict, landed) + "\n\n" + back.output)
+        }
+        /** True when [call] would touch the page found off the task or unsafe, which the phone is still on. */
+        fun blockedHere(call: InputItem.FunctionCall): Boolean {
+            val b = blockedPage ?: return false
+            if (PageGuard.page(current) != b) {
+                blockedPage = null
+                return false
+            }
+            return call.name in PageGuard.TOUCH_TOOLS
+        }
+        // What the reply is about is picked on the screen as it is at the finish, read once: the last step's screen
+        // can be a moment old (results still loading under the keyboard), and the outline goes on the same read.
+        var pointRead: Pair<Int, CompressedScreen?>? = null
+        suspend fun pointScreen(): CompressedScreen? {
+            pointRead?.takeIf { it.first == trail.size }?.let { return it.second }
+            val s = if (current == null) null else executor.freshScreen() ?: current
+            pointRead = trail.size to s
+            return s
+        }
         suspend fun finishCheckFor(answer: String, followUp: String? = null, wantPoint: Boolean = false): String? {
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
             // After the user's no, the request is meant to stay part-done: no review pushes to finish it.
             if (declined || !finishCheck || finishChecked || !deviceUsed || step < minSteps) return null
             // One request: the review, and where the screen goes if the reply stands.
+            val pointOn = if (wantPoint && pilot != null && !pilotDown) pointScreen() else null
             val reply = decide(
-                FinishReview.input(asked.toString(), trail, answer, current, followUp),
+                FinishReview.input(asked.toString(), trail, answer, pointOn ?: current, followUp),
                 FinishReview.questions + EndQuestion.questions(followUp != null) +
-                    (if (wantPoint) PointQuestion.questions(current) else emptyMap()),
+                    (pointOn?.let { PointQuestion.questions(it) } ?: emptyMap()),
             )
             // The end choice holds even when the review is unsure: the model often sends its reply back after the
             // check, the same or reworded, with nothing done in between, and then the end needs no second request.
@@ -534,9 +574,10 @@ class AgentLoop(
                 if (actions == trail.size && offered == (followUp != null) && (!wantPoint || reviewedPoint?.first == actions)) return choice
             }
             if (!deviceUsed) return null
+            val pointOn = if (wantPoint && pilot != null && !pilotDown) pointScreen() else null
             val reply = decide(
-                FinishReview.input(asked.toString(), trail, answer, current, followUp),
-                EndQuestion.questions(followUp != null) + (if (wantPoint) PointQuestion.questions(current) else emptyMap()),
+                FinishReview.input(asked.toString(), trail, answer, pointOn ?: current, followUp),
+                EndQuestion.questions(followUp != null) + (pointOn?.let { PointQuestion.questions(it) } ?: emptyMap()),
             )
             if (reply != null && wantPoint) reviewedPoint = trail.size to PointQuestion.element(reply)
             return EndQuestion.choice(reply)
@@ -584,7 +625,7 @@ class AgentLoop(
                 val call = move?.call
                 val pilotAction = call?.let { describe(it, pilotScreen) }
                 // The pilot is held to the same loop checks as the main model: never a third round of the same steps.
-                if (call != null && pilotAction != null &&
+                if (call != null && pilotAction != null && !blockedHere(call) &&
                     (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotAction, pilotScreen) == null) &&
                     (repeatsAsked || call.name !in TIP_ACTIONS || cycleRounds(cycleTrail + cycleKey(pilotAction, pilotScreen)) < 3)
                 ) {
@@ -593,15 +634,19 @@ class AgentLoop(
                     stepStarts += input.size
                     if (call.name in WORK_TOOLS) worked = true
                     val actionId = if (call.name !in QUIET_TOOLS) progress.start(pilotAction, call) else null
-                    val result = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
-                        .also { recorder.step(call, pilotScreen, it.output) }
+                    val result = guardPage(
+                        call, pilotScreen,
+                        executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
+                            .also { recorder.step(call, pilotScreen, it.output) },
+                    )
                     progress.complete(actionId, call.name, result, observations)
                     trail += pilotAction
                     noteScroll(call, pilotScreen)
                     if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(pilotAction, pilotScreen)
                     recordTip(call, pilotScreen, pilotAction, result.output, pilotScreen.packageName)
                     // A step that failed or was refused goes to the main model, which sees why.
-                    if (result.output.startsWith("ERROR") || result.output.startsWith("CANCELLED")) pilotStreak = PILOT_STREAK
+                    if (result.output.startsWith("ERROR") || result.output.startsWith("CANCELLED") || pageGuarded) pilotStreak = PILOT_STREAK
+                    pageGuarded = false
                     val from = pilotScreen.takeIf { call.name in LOOP_GUARDED }
                     val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
                     if (UserDeclined.inOutput(result.output)) declined = true
@@ -808,9 +853,10 @@ class AgentLoop(
                 val onFact: suspend (ActionFact) -> Unit = { progress.recordFact(actionId, it) }
                 val result = if (call.name == RouteReplay.TOOL && routes != null) {
                     withActionFacts(onFact) { record -> RouteReplay.run(call, current, routes, executor, recorder, record) }
+                } else if (blockedHere(call)) {
+                    ToolResult(PageGuard.REFUSED, current, null, null)
                 } else {
-                    executor.execute(call, current, onFact = onFact)
-                        .also { recorder.step(call, screenBefore, it.output) }
+                    guardPage(call, screenBefore, executor.execute(call, current, onFact = onFact).also { recorder.step(call, screenBefore, it.output) })
                 }
                 progress.complete(actionId, call.name, result, observations)
                 if (call.name !in IDLE_TOOLS) toolActed = true
@@ -854,7 +900,8 @@ class AgentLoop(
                 recordTip(call, screenBefore, description, result.output,
                     if (call.name == "open_app" || call.name == "open_uri") current?.packageName else before)
                 // The pilot may take the next step only after screen actions that ran (see pilotMayAct).
-                if (call.name !in PILOT_AFTER || result.finishedSummary != null || NOT_DONE.any { result.output.startsWith(it) }) {
+                if (call.name !in PILOT_AFTER || result.finishedSummary != null || NOT_DONE.any { result.output.startsWith(it) } || pageGuarded) {
+                    pageGuarded = false
                     pilotBlocked = true
                 } else if (call.name in PILOT_SCREEN_ACTIONS) {
                     screenActed = true
@@ -880,9 +927,13 @@ class AgentLoop(
                     val (summary, named) = ElementMentions.strip(result.finishedSummary, current)
                     val unpointed = result.pointElement == null && result.pointBox == null && named == null
                     val end = endFor(summary, result.followUp, wantPoint = unpointed)
-                    val element = result.pointElement ?: named ?: if (unpointed) pickedPoint() else null
-                    // Placed on a fresh read: the screen may have moved since the model saw it.
-                    val point = current?.let { executor.livePoint(it, element, result.pointBox) }
+                    val point = if (unpointed) {
+                        // Picked on the fresh read the decision model was shown: placed on that same read.
+                        pickedPoint()?.let { e -> pointRead?.takeIf { it.first == trail.size }?.second?.let { FinishPoint.element(it, e) } }
+                    } else {
+                        // Placed on a fresh read: the screen may have moved since the model saw it.
+                        current?.let { executor.livePoint(it, result.pointElement ?: named, result.pointBox) }
+                    }
                     emit(AgentEvent.Finished(summary, stayHonoured, result.followUp, end, point))
                     return
                 }
