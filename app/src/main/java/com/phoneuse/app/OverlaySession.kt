@@ -153,6 +153,7 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
             guarded("setBlocking") { manager.setBlocking(false) }
             manager.onSteer = { false }
             manager.onStop = { hideIfStillOurs() }
+            kept = ::hideIfStillOurs
             // Detached from this run: releaseNow() at its completion leaves the overlay alone.
             overlay = null
             overlayGate = null
@@ -190,23 +191,35 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         overlayGate = null
     }
 
-    private companion object {
+    companion object {
+        /**
+         * Hides the overlay a finished run kept up (its reply, or its question and reply bar), unless a later run has
+         * taken it since. Safe from any thread.
+         */
+        fun dropKept() {
+            keepScope.launch { kept?.invoke() }
+        }
+
+        /** Hides the overlay the last [keep] left up, if it is still that run's. */
+        @Volatile
+        private var kept: (() -> Unit)? = null
+
         /** Engagements so far: an overlay kept after its run goes only if no later run has engaged it since. */
         @Volatile
-        var engagements = 0
+        private var engagements = 0
 
         /** Hides kept overlays later; on the main thread, outliving any run. */
-        val keepScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val keepScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-        const val ENGAGE_TRIES = 3
-        const val ENGAGE_RETRY_MS = 300L
+        private const val ENGAGE_TRIES = 3
+        private const val ENGAGE_RETRY_MS = 300L
 
         /** How long a retry waits for a live connection (a toggled service reconnects within about 2 s). */
-        const val ENGAGE_WAIT_MS = 2000L
-        const val ENGAGE_POLL_MS = 100L
+        private const val ENGAGE_WAIT_MS = 2000L
+        private const val ENGAGE_POLL_MS = 100L
 
         /** How often a kept card that is being held is checked for being let go. */
-        const val KEEP_POLL_MS = 200L
+        private const val KEEP_POLL_MS = 200L
     }
 
     private inline fun guarded(what: String, block: () -> Unit) {

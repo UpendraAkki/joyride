@@ -208,6 +208,9 @@ class AgentRunner(
         // A card left from a previous process can no longer be answered.
         guarded("needs-ok cleanup") { Notifier.cancelNeedsOk(context) }
         scope.launch { announceCards() }
+        // Our chat shows the reply and its question itself: a card and reply bar kept up after a run would only
+        // cover the chat's own composer.
+        scope.launch { uiVisible.collect { if (it) OverlaySession.dropKept() } }
         // The screen stays on from a run's first use of the device (engage) to the run's end; chat-only runs
         // never hold it.
         scope.launch { running.collect { if (!it) awake.release() } }
