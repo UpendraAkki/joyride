@@ -21,6 +21,10 @@ MAX_CALLS_PER_TASK = "400"
 MAX_CALLS_PER_TRIAL_TASK = "150"
 # Setup runs per install, ever: the bot fetching the person's free Gemini key. They never use a demo task.
 SETUP_TASKS = "2"
+# "open" once the Play products exist (needs the Play payments profile): the app then shows the plans and the free
+# limits (3 shortcuts, no phone routines). Anything else is early access: no plans, no limits, own key free.
+# The app reads it from GET /v1/config at start, so changing it needs a deploy, not an app update.
+SALES = "closed"
 # New installs per IP (IPv6: per /64) per UTC day; past it POST /v1/register answers 429.
 REGISTRATIONS_PER_IP_PER_DAY = "10"
 # New free trials per hour across everyone; past it new installs start with the trial used up (they can still subscribe).

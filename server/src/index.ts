@@ -16,6 +16,7 @@ import {
   productKind,
   productPlan,
   refusal,
+  salesOpen,
   secondsUntil,
   setupRefusal,
   taskKind,
@@ -188,12 +189,12 @@ async function register(req: Request, env: Env, now: number): Promise<Response> 
   const installId = crypto.randomUUID();
   await store.createInstall(env.DB, installId, now, used);
   const token = await signToken({ iid: installId, iat: Math.floor(now / 1000) }, env.TOKEN_SECRET);
-  return Response.json({ token, install_id: installId, ...usageView("trial", used, limits, now) });
+  return Response.json({ token, install_id: installId, ...usageView("trial", used, limits, now), sales: salesOpen(env.SALES) });
 }
 
 async function usage(c: Caller, env: Env, now: number): Promise<Response> {
   const used = await store.tasksUsed(env.DB, c.owner, c.period);
-  const body: Record<string, unknown> = { ...usageView(c.plan, used, limitsOf(env), now) };
+  const body: Record<string, unknown> = { ...usageView(c.plan, used, limitsOf(env), now), sales: salesOpen(env.SALES) };
   if (c.plan !== "trial" && c.install.plan_expires_at) body.expires_at = new Date(c.install.plan_expires_at).toISOString();
   return Response.json(body);
 }
@@ -284,6 +285,10 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
 
   if (path === "/" && method === "GET") return Response.json({ ok: true, service: "dothis-api" });
   if (path === "/v1/register" && method === "POST") return register(req, env, now);
+  // No token: an install on its own key never registers, and still needs to know whether plans are on sale.
+  if (path === "/v1/config" && method === "GET") {
+    return Response.json({ sales: salesOpen(env.SALES) }, { headers: { "cache-control": "public, max-age=300" } });
+  }
 
   // Everything below needs a token.
   const known =

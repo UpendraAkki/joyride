@@ -88,6 +88,10 @@ internal object ModelRetry {
             "I can't fetch the key for you again. Open aistudio.google.com/apikey, copy your key, and paste it in Settings > AI model.",
             "키를 다시 대신 받을 수 없어요. aistudio.google.com/apikey에서 키를 복사해 설정 > AI 모델에 붙여 넣어 주세요.",
         )
+        e.code == ModelException.HOSTED_TRIAL_OVER -> tr(
+            "Your free tries on our AI are used up. Tasks on your own free Gemini key are free, always: in Settings, tap \"Get my free key for me\" and I'll fetch it.",
+            "우리 AI 무료 체험을 다 썼어요. 내 무료 Gemini 키로 하는 작업은 언제나 무료예요: 설정에서 \"무료 키를 대신 받아 줘\"를 누르면 받아 올게요.",
+        )
         e.code == ModelException.HOSTED_LIMIT -> tr(
             "You've used all the tasks your plan includes for now. See Plans in Settings to keep going.",
             "지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.",
@@ -116,5 +120,6 @@ internal object ModelRetry {
     private val USAGE_CODES = setOf("usage_limit_reached", "usage_not_included", ModelException.QUOTA)
     private val HOSTED_FINAL = setOf(
         ModelException.HOSTED_LIMIT, ModelException.HOSTED_BYOK, ModelException.HOSTED_TASK_TOO_LONG, ModelException.HOSTED_SETUP_LIMIT,
+        ModelException.HOSTED_TRIAL_OVER,
     )
 }

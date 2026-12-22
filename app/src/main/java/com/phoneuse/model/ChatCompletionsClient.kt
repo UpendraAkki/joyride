@@ -304,7 +304,10 @@ class ChatCompletionsClient(
         val said = (error as? JsonPrimitive)?.contentOrNull
         val message = (error as? JsonObject)?.string("message") ?: said?.let { root?.string("message") ?: it }
         // Only our server's codes are trusted: another server's "limit" means nothing to the app.
-        val code = said?.takeIf { hosted } ?: ModelException.QUOTA.takeIf { status == 429 && PER_DAY_QUOTA.containsMatchIn(body) }
+        val code = said?.takeIf { hosted }
+            // Out of free tries (not Pro's month): the way on is the person's own free key.
+            ?.let { if (it == ModelException.HOSTED_LIMIT && root?.string("plan") == "trial") ModelException.HOSTED_TRIAL_OVER else it }
+            ?: ModelException.QUOTA.takeIf { status == 429 && PER_DAY_QUOTA.containsMatchIn(body) }
         return code to (message ?: body).take(ERROR_BODY_LIMIT)
     }
 

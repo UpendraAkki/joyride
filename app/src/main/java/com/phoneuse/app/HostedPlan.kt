@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -54,8 +55,32 @@ object HostedPlan {
     /** Why the paywall is open, for its first line; null for the plain "keep going". */
     val paywallReason = MutableStateFlow<String?>(null)
 
-    /** Opens the paywall saying why (a fourth shortcut, a first routine). */
+    /**
+     * Whether plans are on sale (the server's SALES switch, from GET /v1/config). Until they are (early access: no
+     * Play products yet) the app shows no plans and no limits. Null until read; kept, so it holds offline.
+     */
+    private val _sales = MutableStateFlow<Boolean?>(null)
+    val sales: StateFlow<Boolean?> = _sales
+
+    /** [sales], read from what was kept when the server hasn't been asked yet (early access when never told). */
+    fun salesOpen(context: Context): Boolean = _sales.value ?: prefs(context).getBoolean("sales", false)
+
+    /** Plus's extras (more shortcuts, routines that work the phone) are free: early access, or a paid plan. */
+    fun unlocked(context: Context): Boolean = !salesOpen(context) || paid(context)
+
+    /** Tests: what the server said about sales (null: not asked yet). */
+    internal fun overrideSales(open: Boolean?) {
+        _sales.value = open
+    }
+
+    private fun setSales(open: Boolean) {
+        _sales.value = open
+        appContext?.let { it.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("sales", open).apply() }
+    }
+
+    /** Opens the paywall saying why (a fourth shortcut, a first routine). Nothing while plans aren't on sale. */
     fun offer(reason: String) {
+        if (_sales.value != true) return
         paywallReason.value = reason
         paywall.value = true
     }
@@ -77,12 +102,20 @@ object HostedPlan {
 
     fun isHosted(baseUrl: String) = baseUrl.startsWith(BASE)
 
-    /** Called by the model client on a 402 from our server. */
-    fun limitReached() { paywall.value = true }
+    /**
+     * Called by the model client on a 402 from our server. While plans aren't on sale nothing opens: the message
+     * points to the person's own free key instead (ModelRetry).
+     */
+    fun limitReached() {
+        if (_sales.value == true) paywall.value = true
+    }
 
     private fun newId() = UUID.randomUUID().toString().replace("-", "")
 
-    private fun prefs(context: Context) = context.applicationContext.also { appContext = it }.getSharedPreferences("hosted_plan", Context.MODE_PRIVATE)
+    private const val PREFS = "hosted_plan"
+
+    private fun prefs(context: Context) = context.applicationContext.also { appContext = it }.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .also { p -> if (_sales.value == null) _sales.value = p.getBoolean("sales", false) }
 
     fun token(context: Context): String? = prefs(context).getString("token", null)
 
@@ -136,8 +169,15 @@ object HostedPlan {
 
     private class Refused(val status: Int) : Exception("register refused: $status")
 
-    /** Refreshes [usage] from the server; quietly does nothing offline. */
+    /** Refreshes [sales] and [usage] from the server; quietly does nothing offline. */
     suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
+        prefs(context)
+        // No token needed: an install on its own key never registers, and still learns when plans go on sale.
+        runCatching {
+            http.newCall(Request.Builder().url(BASE + "config").build()).execute().use {
+                if (it.isSuccessful) json.parseToJsonElement(it.body!!.string()).jsonObject["sales"]?.jsonPrimitive?.booleanOrNull?.let(::setSales)
+            }
+        }
         val token = token(context) ?: return@withContext
         runCatching {
             http.newCall(Request.Builder().url(BASE + "usage").header("Authorization", "Bearer $token").build()).execute().use {
@@ -172,14 +212,14 @@ object HostedPlan {
      * a routine already saved is always allowed (nothing a person has is ever locked).
      */
     fun mayAddRoutine(context: Context, isNew: Boolean, needsDevice: Boolean): Boolean =
-        !isNew || !needsDevice || paid(context)
+        !isNew || !needsDevice || unlocked(context)
 
     /**
      * Whether the shortcut [name] may be saved: free saves up to [FREE_SHORTCUTS] named shortcuts (saving one again
      * under the same name is a change, not a new one). Shortcuts already saved keep working whatever the plan.
      */
     fun mayAddShortcut(context: Context, name: String): Boolean {
-        if (paid(context)) return true
+        if (unlocked(context)) return true
         val taught = prefs(context).getStringSet("shortcuts", emptySet()).orEmpty()
         return name.lowercase() in taught || taught.size < FREE_SHORTCUTS
     }
@@ -198,6 +238,7 @@ object HostedPlan {
     private var appContext: Context? = null
 
     private fun read(o: JsonObject) {
+        o["sales"]?.jsonPrimitive?.booleanOrNull?.let(::setSales)
         val plan = o["plan"]?.jsonPrimitive?.content ?: return
         _usage.value = Usage(plan, o["used"]?.jsonPrimitive?.intOrNull ?: 0, o["limit"]?.jsonPrimitive?.intOrNull ?: 0)
         appContext?.let { prefs(it).edit().putString("plan", plan).apply() }

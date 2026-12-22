@@ -17,6 +17,8 @@ export interface Env {
   TRIALS_PER_HOUR?: string;
   MAX_OUTPUT_TOKENS?: string;
   SETUP_TASKS?: string;
+  /** "open" once the Play products exist: the app shows the plans and their limits. Anything else: early access. */
+  SALES?: string;
 }
 
 export function list(value: string | undefined): string[] {

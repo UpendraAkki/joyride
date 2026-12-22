@@ -65,6 +65,14 @@ export function paidPlan(stored: string): boolean {
 /** X-Task-Kind: "setup" marks the bot's own setup run (fetching a free Gemini key); anything else is a normal task. */
 export type TaskKind = "task" | "setup";
 
+/**
+ * Whether plans are on sale (wrangler.toml SALES = "open"). Until then (early access: no Play payments profile, so
+ * no products) the app shows no plans and no limits: everything on the person's own key is free.
+ */
+export function salesOpen(value: string | undefined): boolean {
+  return (value ?? "").trim().toLowerCase() === "open";
+}
+
 export function taskKind(header: string | null): TaskKind {
   return header?.trim().toLowerCase() === "setup" ? "setup" : "task";
 }

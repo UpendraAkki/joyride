@@ -488,3 +488,19 @@ describe("setup runs (the bot fetching the person's own key)", () => {
     expect((await chat(plus.token, "t1")).status).toBe(402);
   });
 });
+
+describe("sales switch (early access until the Play products exist)", () => {
+  it("is told without a token, and with the usage, so the app can hide the plans", async () => {
+    const closed = await fetchWorker("/v1/config");
+    expect(closed.status).toBe(200);
+    expect(await closed.json()).toEqual({ sales: false });
+    const install = await newInstall();
+    expect(await usageOf(install.token)).toMatchObject({ plan: "trial", sales: false });
+
+    vars.SALES = "open";
+    expect(await (await fetchWorker("/v1/config")).json()).toEqual({ sales: true });
+    expect(await usageOf(install.token)).toMatchObject({ plan: "trial", sales: true });
+    const registered = await (await register()).json();
+    expect(registered).toMatchObject({ plan: "trial", sales: true });
+  });
+});

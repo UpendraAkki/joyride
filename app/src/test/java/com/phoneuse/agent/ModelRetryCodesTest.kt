@@ -18,6 +18,7 @@ class ModelRetryCodesTest {
             hosted(402, ModelException.HOSTED_LIMIT),
             hosted(402, ModelException.HOSTED_BYOK),
             hosted(402, ModelException.HOSTED_SETUP_LIMIT),
+            hosted(402, ModelException.HOSTED_TRIAL_OVER),
         )) {
             assertFalse(e.code, ModelRetry.shouldRetry(e, 0))
         }
@@ -52,6 +53,11 @@ class ModelRetryCodesTest {
         Lang.korean = false
         try {
             assertEquals("This task got too long, so it stopped. Start it again in a new message.", ModelRetry.message(hosted(429, ModelException.HOSTED_TASK_TOO_LONG)))
+            // Out of free tries: the way on is the person's own free key, which the bot can fetch.
+            assertEquals(
+                "Your free tries on our AI are used up. Tasks on your own free Gemini key are free, always: in Settings, tap \"Get my free key for me\" and I'll fetch it.",
+                ModelRetry.message(hosted(402, ModelException.HOSTED_TRIAL_OVER)),
+            )
             assertEquals("Plus runs on your own free Gemini key. Add it in Settings > AI model, or tap \"Get my free key for me\" there.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
         } finally {
             Lang.korean = before

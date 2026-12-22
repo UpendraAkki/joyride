@@ -91,6 +91,11 @@ class ModelException(
         const val HOSTED_BYOK = "byok"
         /** The install used its setup runs (the bot fetching a key) (402): the person pastes the key; no paywall. */
         const val HOSTED_SETUP_LIMIT = "setup_limit"
+        /**
+         * The free tries on our AI are used up: our server's "limit" (402) on the trial plan, told apart by the app.
+         * The way on is the person's own free key (the plans too, once on sale).
+         */
+        const val HOSTED_TRIAL_OVER = "trial_over"
         /** One task made too many model calls (429). */
         const val HOSTED_TASK_TOO_LONG = "task_too_long"
     }

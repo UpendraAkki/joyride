@@ -10,6 +10,7 @@ import {
   productKind,
   productPlan,
   refusal,
+  salesOpen,
   setupRefusal,
   taskKind,
   resetsAt,
@@ -288,5 +289,15 @@ describe("play status", () => {
     expect(productStatus({ purchaseState: 1 })).toEqual({ active: false, state: "CANCELED", needsAck: false });
     expect(productStatus({ purchaseState: 2 })).toEqual({ active: false, state: "PENDING", needsAck: false });
     expect(productStatus({})).toEqual({ active: false, state: "UNKNOWN", needsAck: false });
+  });
+});
+
+describe("sales switch", () => {
+  it("is open only when SALES says open", () => {
+    expect(salesOpen("open")).toBe(true);
+    expect(salesOpen(" Open ")).toBe(true);
+    expect(salesOpen("closed")).toBe(false);
+    expect(salesOpen("")).toBe(false);
+    expect(salesOpen(undefined)).toBe(false);
   });
 });

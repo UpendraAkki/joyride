@@ -340,9 +340,12 @@ fun SettingsScreen(
                 ) { v -> pointOn = v; com.phoneuse.service.PointPicker.allow(pctx, v) }
             }
 
-            Section(tr("Plan", "요금제"))
-            Group {
-                SubRow(tr("Plans", "요금제"), tr("Plus on your own key, Own it once, or Pro on our AI", "내 키로 플러스, 한 번 결제 평생 소장, 또는 우리 AI의 프로"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)
+            // Early access (no plans on sale yet): no Plans row at all.
+            if (com.phoneuse.app.HostedPlan.sales.collectAsState().value == true) {
+                Section(tr("Plan", "요금제"))
+                Group {
+                    SubRow(tr("Plans", "요금제"), tr("Plus on your own key, Own it once, or Pro on our AI", "내 키로 플러스, 한 번 결제 평생 소장, 또는 우리 AI의 프로"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)
+                }
             }
 
             Section(tr("Display and voice", "화면과 음성"))
@@ -904,7 +907,17 @@ private fun AccountCard(
                 }
                 error?.let { Text(it, fontSize = 12.5.sp, color = c.danger) }
             }
-            AuthMode.COMPATIBLE -> CompatibleServerFields(settings, account, scope, onAccountChanged)
+            AuthMode.COMPATIBLE -> {
+                // On our AI (the free tries): the way to free, unlimited tasks is the person's own key; the bot fetches it.
+                if (com.phoneuse.app.HostedPlan.isHosted(account.compatibleBaseUrl)) {
+                    Text(
+                        tr("You're on our AI. Tasks on your own free Gemini key are free, always.", "지금은 우리 AI를 쓰고 있어요. 내 무료 Gemini 키로 하는 작업은 언제나 무료예요."),
+                        fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub,
+                    )
+                    com.phoneuse.ui.setup.KeySetupButton(settings)
+                }
+                CompatibleServerFields(settings, account, scope, onAccountChanged)
+            }
             AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val title = if (account.mode == AuthMode.API_KEY) tr("OpenAI API key", "OpenAI API 키") else ModelProviders.label(account.mode) + tr(" API key", " API 키")
