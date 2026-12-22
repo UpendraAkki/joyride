@@ -280,4 +280,5 @@ internal object LiveDeviceController : DeviceController {
 
     /** Read without waiting for voice input: the speculation watch must not hold up while the user speaks. */
     override suspend fun screenHash(): Int? = device().screenHash()
+    override suspend fun frontPackage(): String? = device().frontPackage()
 }

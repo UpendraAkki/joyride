@@ -95,6 +95,9 @@ interface DeviceController {
     /** The hash of the screen text the model would see now, read without waiting; null when unknown. */
     suspend fun screenHash(): Int? = null
 
+    /** The app in front, from the window list only (no tree read), the way a screen read names it; null when unknown. */
+    suspend fun frontPackage(): String? = null
+
     /** Times the user took the screen over (dock voice input); a change means element indices are stale. */
     fun interruptions(): Int = 0
 }

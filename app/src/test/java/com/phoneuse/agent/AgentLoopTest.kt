@@ -879,6 +879,41 @@ class AgentLoopTest {
         assertTrue(done.summary.startsWith("엄마에게"))
     }
 
+    private fun reviewedTipLoop(model: FakeModelClient, review: String, confidence: Double) = AgentLoop(
+        model, ToolExecutor(FakeDeviceController(wordPages), FakeUserGate()), SteeringQueue(), 60, finishCheck = true, appTips = { null },
+        pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer(review, confidence)) else emptyMap() },
+    )
+
+    // A tip is labelled with the reply: one the review doubted, even below the bar that sends it back, is not kept
+    // (on the phone a made-up amount came back word for word in the next run of the same question).
+    @Test fun aReplyTheReviewDoubtedIsNotKeptAsATip() = runTest {
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
+        val events = reviewedTipLoop(model, FinishReview.UNSUPPORTED, 0.6).run(emptyList(), "t", observeFirst = true).toList()
+        assertTrue(events.none { it is AgentEvent.DeviceTaskDone })
+        assertEquals("완료", (events.last() as AgentEvent.Finished).summary)
+    }
+
+    @Test fun aReplyTheReviewFoundCompleteIsKeptAsATip() = runTest {
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
+        val events = reviewedTipLoop(model, "complete", 0.9).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(1, events.count { it is AgentEvent.DeviceTaskDone })
+    }
+
+    // A step stopped because the screen changed did nothing: it is not a step of the tip.
+    @Test fun aStoppedStepIsNotATipStep() = runTest {
+        val a = ScreenSnapshot("com.app", 1080, 2400, listOf(button("A", 300)))
+        val b = ScreenSnapshot("com.app", 1080, 2400, listOf(button("B", 300)))
+        // The model saw A; by the time its tap runs the screen shows B: that tap is stopped, the next one runs.
+        val dev = FakeDeviceController(listOf(a, b))
+        val model = FakeModelClient(listOf(tap(), tap(), finish()))
+        val loop = AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), appTips = { null })
+        val events = loop.run(emptyList(), "t", observeFirst = true).toList()
+        val outputs = model.inputs.last().filterIsInstance<InputItem.FunctionOutput>().map { it.output }
+        assertTrue(outputs.toString(), outputs.count { it.startsWith("STOPPED") } >= 1)
+        val done = events.filterIsInstance<AgentEvent.DeviceTaskDone>().singleOrNull()
+        assertEquals(outputs.toString(), 2 - outputs.count { it.startsWith("STOPPED") }, done?.actions?.size ?: 0)
+    }
+
     @Test fun noDeviceTaskDoneWhenTipsAreOff() = runTest {
         // An AgentLoop without appTips (memory off) neither records nor reports a tip.
         val model = FakeModelClient(listOf(tap(), finish()))
@@ -1546,6 +1581,27 @@ class AgentLoopTest {
         assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("click(") || it.startsWith("tap(") })
         val told = model.inputs[2].filterIsInstance<InputItem.FunctionOutput>().last().output
         assertTrue(told, told.contains("com.flipkart.android a moment later") && told.contains("Do not open it again"))
+    }
+
+    // As on the phone: the shop's app came up while the model chose its next step. The app in front is asked before
+    // the step, and the shop is judged and left before the scroll runs.
+    @Test fun aShopThatCameUpWhileTheModelChoseIsLeftBeforeTheNextStep() = runTest {
+        val model = FakeModelClient(listOf(tap(), turn(call("scroll", """{"direction":"down"}""")), finish()))
+        val dev = lateShopRig(model)
+        dev.frontHook = { if (model.calls >= 2 && dev.calls.none { it.startsWith("launchApp(") }) "com.flipkart.android" else null }
+        val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
+        pilotLoop(model, pilot, dev = dev).run(emptyList(), "how much ginger does this chai recipe need", observeFirst = true).toList()
+        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("launchApp(com.android.chrome)") })
+        assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("scroll(") || it.startsWith("swipe(") })
+    }
+
+    // Not known in time (no window list): the scroll's own read shows the shop, and it is judged and left then.
+    @Test fun aShopAStepFindsItselfInIsLeftAfterIt() = runTest {
+        val model = FakeModelClient(listOf(tap(), turn(call("scroll", """{"direction":"down"}""")), finish()))
+        val dev = lateShopRig(model)
+        val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
+        pilotLoop(model, pilot, dev = dev).run(emptyList(), "how much ginger does this chai recipe need", observeFirst = true).toList()
+        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("launchApp(com.android.chrome)") })
     }
 
     // A wait in between keeps the tap's page under watch: the scroll that would touch the shop does not run.

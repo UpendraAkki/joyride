@@ -47,8 +47,8 @@ internal object PilotMoves {
     const val ACT_CONFIDENCE = 0.80
     const val STATE_CONFIDENCE = 0.60
     const val LOADING_CONFIDENCE = 0.75
-    /** How sure the step check must be that the run is going nowhere (see [stuck]). */
-    const val STUCK_CONFIDENCE = 0.70
+    /** How sure the step check must be that the run is going nowhere (see [stuck]); on the phone it said so at 0.68-0.82. */
+    const val STUCK_CONFIDENCE = 0.60
 
     /**
      * Told once, when the step check found the run going nowhere twice in a row: on the phone the bot looked for a

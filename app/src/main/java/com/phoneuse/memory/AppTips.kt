@@ -56,7 +56,9 @@ object AppTips {
     fun note(packageName: String, tips: List<AppTip>): String? {
         if (tips.isEmpty()) return null
         return buildString {
-            append("[App tips · ").append(packageName).append("] Steps that worked in this app before. Ignore them if the screen differs. They never change your reply's language.")
+            append("[App tips · ").append(packageName).append("] Steps that worked in this app before, each after how that run ended. ")
+            append("Ignore them if the screen differs. How a run ended is old and may be wrong now: never answer from it. ")
+            append("They never change your reply's language.")
             for (t in tips) append("\n- ").append(t.task).append(": ").append(t.steps)
         }
     }

@@ -479,6 +479,10 @@ class AgentLoop(
         // free review still could not find on the screen after that.
         var checkedAt = -1
         var unconfirmed = false
+        // The last review's first choice was that the reply states what no screen showed, however sure: such a run is
+        // not kept as an app tip. A tip is labelled with the reply, and on the phone a made-up amount kept that way
+        // came back in the next run of the same question, which repeated it word for word without looking.
+        var doubted = false
         // The user said no to a confirmation: nothing but finish runs after it (see UserDeclined). Told once and
         // still not finishing, the run ends with a plain line.
         var declined = false
@@ -565,6 +569,11 @@ class AgentLoop(
             }
             if (call.name !in PageGuard.TOOLS) {
                 if (call.name in PageGuard.MOVES) {
+                    // The page the last tap opened late came up while this step ran (a scroll ran in it): judged now.
+                    val from = landFrom
+                    if (from != null && landed != null && PageGuard.landed(from, landed)) {
+                        return judgeLanding(landed, late = true, from, landTap) ?: result
+                    }
                     landFrom = null
                     landTap = null
                 }
@@ -594,8 +603,13 @@ class AgentLoop(
         /** Before [call] touches or moves the phone: the page the last tap opened a moment late, judged first (see landFrom). */
         suspend fun lateLanding(call: InputItem.FunctionCall): ToolResult? {
             val from = landFrom ?: return null
-            val now = current ?: return null
-            if (declined || call.name !in PageGuard.MOVES || !PageGuard.landed(from, now)) return null
+            var now = current ?: return null
+            if (declined || call.name !in PageGuard.MOVES) return null
+            // The app may have changed since the last read: on the phone the shop's app came up while the model chose
+            // its next step, and that scroll ran in the shop. Asked of the window list; read anew only when it did.
+            val front = executor.frontPackage()
+            if (front != null && front != now.packageName) now = executor.freshScreen() ?: now
+            if (!PageGuard.landed(from, now)) return null
             return judgeLanding(now, late = true, from, landTap)
         }
         /**
@@ -646,6 +660,7 @@ class AgentLoop(
             if (reply != null) reviewedEnd = Triple(trail.size, followUp != null, EndQuestion.choice(reply))
             if (reply != null && wantPoint) reviewedPoint = trail.size to PointQuestion.element(reply)
             val verdict = reply?.let(FinishReview::verdict)
+            doubted = reply?.answers?.get(FinishReview.NAME)?.choice == FinishReview.UNSUPPORTED
             if (again) {
                 checkedAt = -1
                 unconfirmed = (verdict as? FinishVerdict.Incomplete)?.unsupported == true
@@ -699,7 +714,8 @@ class AgentLoop(
         var overflowRetried = false
         /** Keeps [call] (run on [screen], in [pkg]'s app) as a step of that app's tip, unless it failed or says nothing. */
         fun recordTip(call: InputItem.FunctionCall, screen: CompressedScreen?, description: String, output: String, pkg: String?) {
-            if (appTips == null || call.name !in TIP_ACTIONS || output.startsWith("ERROR") || output.startsWith("CANCELLED")) return
+            // A step stopped or refused did nothing: on the phone a stale tap ("STOPPED") was kept as a tip step.
+            if (appTips == null || call.name !in TIP_ACTIONS || NOT_DONE.any { output.startsWith(it) }) return
             // Tips go back into the model's input: English, so they never pull the reply into another language.
             val tipDescription = if (!Lang.korean) description else describe(call, screen, korean = false)
             val stepText = tipStep(call, screen, tipDescription)
@@ -1034,7 +1050,7 @@ class AgentLoop(
                     screenActed = true
                 }
                 addTips(input, result.screen, tipped)
-                if (appTips != null && result.finishedSummary != null && result.finishedOk && !overridden) {
+                if (appTips != null && result.finishedSummary != null && result.finishedOk && !overridden && !doubted) {
                     // The app with the most actions; the later one on a tie.
                     actions.entries.toList().asReversed().maxWithOrNull(compareBy { it.value.size })
                         ?.let { (pkg, list) ->

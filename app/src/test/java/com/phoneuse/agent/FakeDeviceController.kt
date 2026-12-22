@@ -22,6 +22,10 @@ class FakeDeviceController(snapshots: List<ScreenSnapshot> = emptyList()) : Devi
 
     override fun playingOrInCall(): Boolean = playing
 
+    /** The app in front without a read (see DeviceController.frontPackage); null by default, as when unknown. */
+    var frontHook: (() -> String?)? = null
+    override suspend fun frontPackage(): String? = frontHook?.invoke()
+
     private fun record(call: String) {
         calls += call
         if (unavailable) throw ServiceUnavailableException()

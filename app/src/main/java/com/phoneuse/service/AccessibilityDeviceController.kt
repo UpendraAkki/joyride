@@ -830,6 +830,23 @@ class AccessibilityDeviceController(
         }
     }
 
+    /** As a read names the app in front (the active window, else the first app window), from the window roots only. */
+    override suspend fun frontPackage(): String? = try {
+        val s = service()
+        var active: String? = null
+        var firstApp: String? = null
+        for (w in s.windows) {
+            if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD || w.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue
+            val pkg = w.root?.packageName?.toString() ?: continue
+            if (pkg == s.packageName) continue
+            if (w.isActive && active == null) active = pkg
+            if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION && firstApp == null) firstApp = pkg
+        }
+        active ?: firstApp
+    } catch (e: RuntimeException) {
+        null
+    }
+
     /** An app's window with something in it is up, asked of the window list (its roots only, no tree walk). */
     private fun appWindowUp(s: PhoneUseAccessibilityService): Boolean = try {
         s.windows.any { w ->

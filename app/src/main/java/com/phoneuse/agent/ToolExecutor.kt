@@ -1027,6 +1027,15 @@ class ToolExecutor(
         }
     }
 
+    /** The app in front now, from the window list (no screen read); null when it cannot tell. */
+    suspend fun frontPackage(): String? = try {
+        device.frontPackage()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
     suspend fun freshScreen(): CompressedScreen? = try {
         refresh().takeUnless { it.captureBlocked || protectedApps[it.packageName] == true }
     } catch (e: CancellationException) {
