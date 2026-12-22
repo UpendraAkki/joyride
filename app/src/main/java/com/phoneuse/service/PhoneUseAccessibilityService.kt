@@ -101,6 +101,10 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         }
         // IdleWaiter keeps only the event types that mean the app's screen changed.
         idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
+        // The person scrolling or leaving the app takes the reply's outline away.
+        if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            overlay?.onAppEvent(type, e.packageName)
+        }
         // "Show me once": the person's own taps, typing and scrolls, while they record a task.
         UserRecorder.onEvent(e, packageName)
     }

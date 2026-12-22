@@ -2,6 +2,8 @@ package com.phoneuse.overlay
 
 import com.phoneuse.i18n.tr
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.collectAsState
@@ -46,9 +48,14 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -186,6 +193,16 @@ fun DockContent(
     onCollapse: (Boolean) -> Unit = {},
     atTop: Boolean = false,
     onMovePanel: () -> Unit = {},
+    /** Stop on the screen: only when notifications are off. Otherwise it is in the running notification. */
+    stopOnScreen: Boolean = false,
+    /** After the run: the reply bar is folded into a small button (the user went on using the app). */
+    replyFolded: Boolean = false,
+    onUnfoldReply: () -> Unit = {},
+    /** Drags the folded dock: (true, 0, 0) when a drag starts, then the finger's travel on the screen since then. */
+    onIslandDrag: (start: Boolean, dx: Float, dy: Float) -> Unit = { _, _, _ -> },
+    /** After the person dragged the cursor onto something: a question about it, sent by one tap. */
+    pointSuggestion: String? = null,
+    onPointSuggestion: () -> Unit = {},
 ) {
     val card = state.card
     if (card is DockCard.HandOff) {
@@ -239,8 +256,17 @@ fun DockContent(
     }
 
     if (afterRun && card == null) {
-        if (replyOpen) {
+        if (replyOpen && replyFolded) {
+            // Folded out of the way of the app's buttons; a tap brings the bar back, a drag moves it.
+            FoldedReply(onOpen = onUnfoldReply, onDrag = onIslandDrag)
+        } else if (replyOpen) {
             ReplyBar(
+                suggestion = pointSuggestion,
+                onSuggestion = {
+                    onPointSuggestion()
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                },
                 draft = draft,
                 onText = onDraftChange,
                 onSend = {
@@ -270,7 +296,7 @@ fun DockContent(
     }
 
     if (compactDock(collapsed, card, sendRefused)) {
-        CompactDock(state, onExpand = { onCollapse(false) }, onStop = onStop)
+        CompactDock(state, onExpand = { onCollapse(false) }, onStop = onStop.takeIf { stopOnScreen }, onDrag = onIslandDrag)
         return
     }
 
@@ -307,7 +333,7 @@ fun DockContent(
                     draft = draft,
                     onText = onDraftChange,
                     placeholder = placeholder,
-                    stopInPill = stopInPill,
+                    stopInPill = stopInPill && stopOnScreen,
                     onSend = { send() },
                     onStop = onStop,
                     onVoice = onVoice,
@@ -318,7 +344,7 @@ fun DockContent(
                 )
             }
             if (card == null) {
-                StatusHeader(state.phase, onStop, onCollapse = { onCollapse(true) })
+                StatusHeader(state.phase, onStop.takeIf { stopOnScreen }, onCollapse = { onCollapse(true) })
                 LogLines(state)
                 input(tr("Add instruction…", "지시 추가…"), false)
             } else {
@@ -345,11 +371,17 @@ private fun phaseLabel(phase: AgentPhase): String = when (phase) {
 }
 
 /**
- * The folded dock (#18): one line with the status and Stop, so the app underneath stays visible, in landscape
- * above all. Tapping the line opens the full panel again.
+ * The folded dock (#18): one line with the status (and Stop only when notifications are off: otherwise Stop is in
+ * the running notification), so the app underneath stays visible, in landscape above all. Tapping the line opens the
+ * full panel again.
  */
 @Composable
-private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () -> Unit) {
+private fun CompactDock(
+    state: AgentUiState,
+    onExpand: () -> Unit,
+    onStop: (() -> Unit)?,
+    onDrag: (start: Boolean, dx: Float, dy: Float) -> Unit = { _, _, _ -> },
+) {
     // Always dark, whatever the theme: it floats over other apps.
     val shape = RoundedCornerShape(28.dp)
     val context = LocalContext.current
@@ -378,7 +410,7 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
         }
     }
     if (!(open || speaking || handsOn || (liveOn && notice.isNotBlank()))) {
-        Orb(working, liveOn, onTap = { open = true })
+        Orb(working, liveOn, onTap = { open = true }, onDrag = onDrag)
         return
     }
     // Slides up once when the run starts.
@@ -440,16 +472,18 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
             ) {
                 Icon(PuIcons.ChevronUp, null, tint = Color(0xB3FFFFFF), modifier = Modifier.size(20.dp))
             }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x33FF6B5E))
-                    .clickable(role = Role.Button, onClick = onStop)
-                    .semantics { contentDescription = tr("Stop", "중단") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFFF6B5E)))
+            if (onStop != null) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33FF6B5E))
+                        .clickable(role = Role.Button, onClick = onStop)
+                        .semantics { contentDescription = tr("Stop", "중단") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFFF6B5E)))
+                }
             }
         }
     }
@@ -463,6 +497,8 @@ private const val BAR_OPEN_MS = 6_000L
  */
 @Composable
 private fun ReplyBar(
+    suggestion: String? = null,
+    onSuggestion: () -> Unit = {},
     draft: TextFieldValue,
     onText: (TextFieldValue) -> Unit,
     onSend: () -> Unit,
@@ -514,6 +550,30 @@ private fun ReplyBar(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { onSend() }),
                 )
+                // Where the person dragged the cursor: the question about it, one tap away (typing hides it).
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = suggestion != null && draft.text.isEmpty(),
+                    enter = fadeIn(tween(180)) + androidx.compose.animation.scaleIn(initialScale = 0.9f),
+                    exit = fadeOut(tween(140)),
+                ) {
+                    val shown = remember { mutableStateOf("") }
+                    suggestion?.let { shown.value = it }
+                    Row(
+                        Modifier
+                            .padding(end = 4.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF242C3A))
+                            .border(1.dp, Color(0x80347AFF), RoundedCornerShape(18.dp))
+                            .clickable(role = Role.Button, onClick = onSuggestion)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("✦", color = Color(0xFF67B3FF), fontSize = 13.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(shown.value, color = Color.White, fontSize = 14.sp, fontFamily = PlexSans, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             Spacer(Modifier.width(6.dp))
             // One button in one place: OK closes the card while the box is empty; once something is typed it is the
@@ -555,7 +615,7 @@ private fun ReplyBar(
  * on, a blue ring shows it is listening. One tap opens the full bar.
  */
 @Composable
-private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit) {
+private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit, onDrag: (Boolean, Float, Float) -> Unit) {
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val pop by animateFloatAsState(if (entered) 1f else 0f, Motion.Card, label = "orb")
@@ -578,8 +638,8 @@ private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit) {
             .glass(CircleShape, elevation = 10.dp)
             .clip(CircleShape)
             .then(if (live) Modifier.border(2.dp, Color(0xFF347AFF), CircleShape) else Modifier)
-            .clickable(role = Role.Button, onClick = onTap)
-            .semantics { contentDescription = tr("Show controls: voice, type, stop", "조작 보기: 음성, 입력, 중단") },
+            .tapOrDrag(onTap, onDrag)
+            .semantics { contentDescription = tr("Show controls: voice and typing. Drag to move", "조작 보기: 음성, 입력. 끌어서 옮기기") },
         contentAlignment = Alignment.Center,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -597,6 +657,94 @@ private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * After the run, the reply bar folded away because the user went on using the app: a small round button where it
+ * covers none of the app's buttons. Tap to reply again; drag to move it.
+ */
+@Composable
+private fun FoldedReply(onOpen: () -> Unit, onDrag: (Boolean, Float, Float) -> Unit) {
+    val pop = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, Motion.Card) }
+    Box(
+        Modifier
+            .padding(4.dp)
+            .graphicsLayer {
+                val p = pop.value
+                scaleX = 0.6f + 0.4f * p
+                scaleY = 0.6f + 0.4f * p
+                alpha = p.coerceIn(0f, 1f)
+            }
+            .size(48.dp)
+            .glass(CircleShape, elevation = 10.dp)
+            .clip(CircleShape)
+            .tapOrDrag(onOpen, onDrag)
+            .semantics { contentDescription = tr("Reply. Drag to move", "답장. 끌어서 옮기기") },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(PuIcons.Bubble, null, tint = Color(0xFF67B3FF), modifier = Modifier.size(22.dp))
+    }
+}
+
+/**
+ * A tap calls [onTap]; moving past the touch slop drags instead: [onDrag] (true, 0, 0) once, then the finger's
+ * travel on the screen since it went down. Screen coordinates, because the window itself moves under the finger.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun Modifier.tapOrDrag(onTap: () -> Unit, onDrag: (Boolean, Float, Float) -> Unit): Modifier = composed {
+    val slop = androidx.compose.ui.platform.LocalViewConfiguration.current.touchSlop
+    val latestTap by rememberUpdatedState(onTap)
+    val latestDrag by rememberUpdatedState(onDrag)
+    val down = remember { FloatArray(2) }
+    var dragging by remember { mutableStateOf(false) }
+    this
+        .semantics { role = Role.Button; onClick { latestTap(); true } }
+        .pointerInteropFilter { e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    down[0] = e.rawX
+                    down[1] = e.rawY
+                    dragging = false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - down[0]
+                    val dy = e.rawY - down[1]
+                    if (!dragging && dx * dx + dy * dy > slop * slop) {
+                        dragging = true
+                        latestDrag(true, 0f, 0f)
+                    }
+                    if (dragging) latestDrag(false, dx, dy)
+                }
+                android.view.MotionEvent.ACTION_UP -> if (!dragging) latestTap()
+            }
+            true
+        }
+}
+
+/**
+ * The touch area over the agent's cursor after a run: the person picks the cursor up and drags it onto something.
+ * [onGrab]: 0 down, 1 move, 2 up, 3 cancel, with raw screen coordinates (the window moves under the finger).
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+internal fun CursorGrab(onGrab: (Int, Float, Float) -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .semantics { contentDescription = tr("Drag me onto something to ask about it", "저를 끌어다 놓고 물어보세요") }
+            .pointerInteropFilter { e ->
+                val action = when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> 0
+                    android.view.MotionEvent.ACTION_MOVE -> 1
+                    android.view.MotionEvent.ACTION_UP -> 2
+                    android.view.MotionEvent.ACTION_CANCEL -> 3
+                    else -> return@pointerInteropFilter false
+                }
+                onGrab(action, e.rawX, e.rawY)
+                true
+            },
+    )
 }
 
 /** Four bars that follow the voice. They move only while there is sound, so an idle bar costs nothing. */
@@ -630,7 +778,7 @@ private fun IslandDot(live: Boolean) {
 }
 
 @Composable
-private fun StatusHeader(phase: AgentPhase, onStop: () -> Unit, onCollapse: () -> Unit) {
+private fun StatusHeader(phase: AgentPhase, onStop: (() -> Unit)?, onCollapse: () -> Unit) {
     val c = pu
     val live = phase == AgentPhase.THINKING || phase == AgentPhase.ACTING
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -653,8 +801,10 @@ private fun StatusHeader(phase: AgentPhase, onStop: () -> Unit, onCollapse: () -
         ) {
             Icon(PuIcons.ChevronDown, null, tint = c.textSub, modifier = Modifier.size(18.dp))
         }
-        Spacer(Modifier.width(4.dp))
-        StopChip(onStop)
+        if (onStop != null) {
+            Spacer(Modifier.width(4.dp))
+            StopChip(onStop)
+        }
     }
 }
 

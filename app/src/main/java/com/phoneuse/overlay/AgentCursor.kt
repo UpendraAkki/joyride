@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.phoneuse.i18n.tr
 import com.phoneuse.ui.theme.BubbleInk
 import com.phoneuse.ui.theme.CursorBubble
+import com.phoneuse.ui.theme.Reveal
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.EYE_CURSOR_TIP
 import com.phoneuse.ui.theme.EyeCursor
@@ -38,7 +39,8 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** Where the agent's cursor points, in screen pixels, and the few words it carries ("Tap Search"). */
-data class CursorState(val x: Int, val y: Int, val label: String)
+/** [held]: the person is dragging the cursor, so it follows the finger at once instead of gliding. */
+data class CursorState(val x: Int, val y: Int, val label: String, val held: Boolean = false)
 
 /** How long the cursor takes to glide to its next target: long enough to follow, short enough not to slow a run. */
 const val CURSOR_GLIDE_MS = 220
@@ -61,8 +63,8 @@ private data class CardFace(
     val lines: Int,
     val mine: Boolean = false,
     val page: Int = -1,
-    /** What [text] is being typed out of: the card is laid out for all of it from the start. */
-    val full: String? = null,
+    /** The card types [text] in (see CursorBubble's reveal); false shows it at once. */
+    val reveal: Boolean = false,
 )
 
 /** Keys for faces that are not a spoken line: the action label, and pages while the card is held ([page] added). */
@@ -80,11 +82,15 @@ private const val PAGE_KEY = Long.MIN_VALUE / 2
 fun AgentCursor(
     cursor: CursorState?,
     showLabel: Boolean = true,
+    /** A screenshot is being taken: the card is gone at once (no fade, which read as a glitch) and back right after. */
+    capturing: Boolean = false,
     phase: AgentPhase = AgentPhase.ACTING,
     say: Speech? = null,
     pager: CardPager? = null,
     pages: List<String> = emptyList(),
     onBubble: (BubbleBox?) -> Unit = {},
+    /** What the cursor points at (the outlined thing), in screen pixels: the card keeps off it where it can. */
+    avoid: com.phoneuse.screen.Bounds? = null,
 ) {
     val browsing = pager != null && pager.browsing && pages.isNotEmpty()
     // Before any touch and after the run it still shows while it has something to say (the final reply, a question).
@@ -110,7 +116,16 @@ fun AgentCursor(
             // The entrance: a swoop up from below with a little overshoot, eyes wide, then settling.
             entrance.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
         }
-        LaunchedEffect(target) {
+        LaunchedEffect(target, cursor?.held) {
+            if (cursor?.held == true) {
+                // Under the person's finger: no glide, no touch squash; the eyes stay on what is under the tip.
+                from = null
+                to = target
+                flight.snapTo(1f)
+                look = Offset.Zero
+                mood = EyeMood.FOCUS
+                return@LaunchedEffect
+            }
             val start = currentPos(from, to, flight.value)
             val dx = target.x - start.x
             val dy = target.y - start.y
@@ -177,14 +192,14 @@ fun AgentCursor(
                 CardFace(PAGE_KEY + i, pages[i], lines = 5, page = i)
             }
             say != null -> CardFace(
-                say.key, say.typed,
+                say.key, say.full,
                 lines = when {
                     say.kept || phase == AgentPhase.WAITING_USER -> 6
                     say.whole -> 5
                     else -> 3
                 },
                 mine = say.mine,
-                full = say.full,
+                reveal = say.reveal,
             )
             greeting -> CardFace(LABEL_KEY, tr("Let's go!", "가볼게요!"), lines = 3)
             labelFresh -> CardFace(LABEL_KEY, cursor?.label.orEmpty(), lines = 3)
@@ -219,31 +234,50 @@ fun AgentCursor(
         val cursorBottom = cursorTop + sizePx
         val rightX = cursorRight + gap
         val leftX = cursorLeft - gap - pill.width
-        val side = when {
-            rightX + pill.width <= w - gap -> CardSide.RIGHT
-            leftX >= gap -> CardSide.LEFT
-            cursorBottom + gap + pill.height <= h - gap -> CardSide.BELOW
+        fun fits(s: CardSide) = when (s) {
+            CardSide.RIGHT -> rightX + pill.width <= w - gap
+            CardSide.LEFT -> leftX >= gap
+            CardSide.BELOW -> cursorBottom + gap + pill.height <= h - gap
+            CardSide.ABOVE -> cursorTop - gap - pill.height >= gap
+        }
+        fun at(s: CardSide): Offset {
+            val rawX = when (s) {
+                CardSide.RIGHT -> rightX
+                CardSide.LEFT -> leftX
+                else -> (cursorLeft + cursorRight) / 2f - pill.width / 2f
+            }
+            val rawY = when (s) {
+                CardSide.BELOW -> cursorBottom + gap
+                CardSide.ABOVE -> cursorTop - gap - pill.height
+                else -> eyesY - pill.height / 2f
+            }
+            return Offset(
+                rawX.coerceIn(edge, (w - pill.width - edge).coerceAtLeast(edge)),
+                rawY.coerceIn(gap, (h - pill.height - gap).coerceAtLeast(gap)),
+            )
+        }
+        // Pointing at something: the first side that fits and leaves it in view.
+        val clear = avoid?.let { a ->
+            CardSide.entries.firstOrNull { s ->
+                fits(s) && at(s).let { o ->
+                    o.x >= a.right || o.x + pill.width <= a.left || o.y >= a.bottom || o.y + pill.height <= a.top
+                }
+            }
+        }
+        val side = clear ?: when {
+            fits(CardSide.RIGHT) -> CardSide.RIGHT
+            fits(CardSide.LEFT) -> CardSide.LEFT
+            fits(CardSide.BELOW) -> CardSide.BELOW
             else -> CardSide.ABOVE
         }
-        val rawX = when (side) {
-            CardSide.RIGHT -> rightX
-            CardSide.LEFT -> leftX
-            else -> (cursorLeft + cursorRight) / 2f - pill.width / 2f
-        }
-        val rawY = when (side) {
-            CardSide.BELOW -> cursorBottom + gap
-            CardSide.ABOVE -> cursorTop - gap - pill.height
-            else -> eyesY - pill.height / 2f
-        }
-        val px = rawX.coerceIn(edge, (w - pill.width - edge).coerceAtLeast(edge))
-        val py = rawY.coerceIn(gap, (h - pill.height - gap).coerceAtLeast(gap))
+        val (px, py) = at(side)
         val maxWidth = with(density) { (w * 0.68f).toDp() }
         Box(
             Modifier
                 .offset { IntOffset(px.roundToInt(), py.roundToInt()) }
                 .onSizeChanged { pill = it }
                 .graphicsLayer {
-                    alpha = appear.coerceIn(0f, 1f)
+                    alpha = if (capturing) 0f else appear.coerceIn(0f, 1f)
                     val s = 0.92f + 0.08f * appear
                     scaleX = s
                     scaleY = s
@@ -280,7 +314,7 @@ fun AgentCursor(
                     maxLines = f.lines,
                     container = if (f.mine) JoyrideBlue else BubbleInk,
                     animateSize = true,
-                    full = f.full,
+                    reveal = if (f.reveal) Reveal(f.key) else null,
                 )
             }
         }

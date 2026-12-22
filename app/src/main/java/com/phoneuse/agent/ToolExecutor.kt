@@ -41,6 +41,12 @@ data class ToolResult(
     val finishedOk: Boolean = true,
     /** finish's follow_up: one short question for the user about what is left to answer, decide or do. */
     val followUp: String? = null,
+    /** finish's point: the element number on the current screen the reply is about (see [FinishPoint]). */
+    val pointElement: Int? = null,
+    /** finish's box: [ymin, xmin, ymax, xmax] in 0..1000 of the screenshot, for a thing with no element number. */
+    val pointBox: List<Double>? = null,
+    /** A scan's pictures, in order (part 1, then the strip each later part added); shown together, after [screenshot]. */
+    val extraShots: List<ByteArray> = emptyList(),
     /** A memory remember saved; the reply shows "기억했어요 · <text> [취소]" for it. */
     val remembered: MemoryRef? = null,
     /** A memory forget removed; the reply shows "잊었어요 · <text> [되돌리기]" for it. */
@@ -462,6 +468,12 @@ class ToolExecutor(
 
         override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {
             val current = context.screen
+            if (name == "scroll") {
+                val back = runCatching { args.int("back_to_part") }.getOrNull()
+                if (back != null) return scanBack(back, context)
+                val parts = runCatching { args.int("parts") }.getOrNull() ?: 1
+                if (parts > 1) return scan(args, parts, context)
+            }
             return when (name) {
                 "list_apps" -> listApps(args.str("query"))
                 "screenshot" -> screenshotTool()
@@ -1366,6 +1378,114 @@ class ToolExecutor(
         return ToolResult(apps.joinToString("\n") { "${it.label} (${it.packageName})" }, null, null, null, fact = ActionFact.Returned)
     }
 
+    /** The last scan: the list it scrolled, which way, and how many scrolls each later part took. */
+    private class ScanRecord(val list: UiNode?, val direction: String, val parts: Int)
+    private var lastScan: ScanRecord? = null
+
+    /**
+     * scroll with parts: scrolls [parts] - 1 times in one call and returns everything seen. Part 1 is the screen as
+     * it was; each later part lists only what that scroll revealed, with its place on the page (y counted from the
+     * top of part 1's screen, measured from how far the page really moved: see [ScrollMeasure]). With screenshots on,
+     * one picture of part 1 and, for each later part, a strip of only the rows it revealed: the page read in one call
+     * and without the same rows sent twice. The screen ends on the last part; back_to_part returns to an earlier one.
+     */
+    private suspend fun scan(args: JsonObject, parts: Int, context: ToolContext): ToolResult {
+        val direction = args.str("direction") ?: "down"
+        if (direction != "down" && direction != "up") return error("parts scans up or down only")
+        val count = parts.coerceIn(2, MAX_SCAN_PARTS)
+        var screen = readNow()
+        if (screen.captureBlocked) return error("the screen is protected; scroll one screen at a time")
+        val w = screen.displayWidth
+        val h = screen.displayHeight
+        val list = args.int("index")?.let { screen.elements[it] }?.takeIf { it.scrollable }
+            ?: screen.elements.values.filter { it.scrollable && !it.horizontal && !it.covered }
+                .maxByOrNull { (it.bounds.right - it.bounds.left).toLong() * (it.bounds.bottom - it.bounds.top) }
+        val area = (list?.uncovered ?: list?.bounds ?: Bounds(0, 0, w, h)).clippedTo(w, h)
+        val pictures = screenshots && args.bool("pictures") != false
+        val shots = ArrayList<ByteArray>()
+        var frame = if (pictures) device.captureFrame() else null
+        frame?.jpeg(0, h)?.let(shots::add)
+        val down = direction == "down"
+        val out = StringBuilder()
+        out.append("Part 1: the screen before scanning (page y 0-").append(h).append(").\n")
+        var page = 0
+        var done = 1
+        var ended = false
+        try {
+            for (k in 2..count) {
+                if (!device.scroll(list, direction)) break
+                context.recordFact(dispatchedFact("scroll"))
+                val next = refresh("scroll", screen)
+                val nextFrame = if (pictures) device.captureFrame() else null
+                val measured = ScrollMeasure.byNodes(screen, next, area)?.let { if (down) it else -it }
+                    ?: frame?.let { f -> nextFrame?.let { n ->
+                        if (down) ScrollMeasure.byRows(f.rows(area), n.rows(area), area.bottom - area.top)
+                        else ScrollMeasure.byRows(n.rows(area), f.rows(area), area.bottom - area.top)
+                    } }
+                if (measured == 0) {
+                    nextFrame?.recycle()
+                    ended = true
+                    break
+                }
+                val moved = measured ?: (area.bottom - area.top)
+                page += if (down) moved else -moved
+                done = k
+                // What this scroll revealed: the band at the area's leading edge as tall as the move.
+                val band = if (down) Bounds(area.left, (area.bottom - moved).coerceAtLeast(area.top), area.right, area.bottom)
+                    else Bounds(area.left, area.top, area.right, (area.top + moved).coerceAtMost(area.bottom))
+                out.append("\nPart ").append(k).append(": scrolled ").append(direction).append(' ').append(moved).append("px")
+                if (measured == null) out.append(" (about: the move could not be measured)")
+                out.append("; new on the page at y ").append(band.top + page).append('-').append(band.bottom + page).append(":\n")
+                var lines = 0
+                for ((i, node) in next.elements) {
+                    val b = node.bounds
+                    if (b.centerY < band.top || b.centerY >= band.bottom || b.centerX < area.left || b.centerX > area.right) continue
+                    val label = next.fullLabels[i]?.trim().orEmpty().take(SCAN_LABEL_CHARS)
+                    if (label.isEmpty()) continue
+                    out.append("- \"").append(label).append("\" (").append(b.centerX).append(',').append(b.centerY + page).append(")\n")
+                    if (++lines >= SCAN_LINES_PER_PART) break
+                }
+                if (lines == 0) out.append("(no text here: see its picture)\n")
+                nextFrame?.jpeg(band.top, band.bottom)?.let(shots::add)
+                frame?.recycle()
+                frame = nextFrame
+                screen = next
+            }
+        } finally {
+            frame?.recycle()
+        }
+        lastScan = ScanRecord(list, direction, done)
+        val head = buildString {
+            append("OK: scanned ").append(done).append(" part").append(if (done == 1) "" else "s")
+            if (ended) append("; the page ends here")
+            append(". Page y counts from the top of part 1's screen; the screen now shows part ").append(done)
+            append(", so page y Y is at screen y Y - (").append(page).append("). ")
+            append("To point at or tap a thing from an earlier part, first scroll with back_to_part.")
+            if (shots.isNotEmpty()) append(" Pictures, in order: part 1, then the new strip of each later part.")
+        }
+        val result = ToolResult(
+            "$head\n\n$out\n# Screen (part $done, now)\n${screen.text}",
+            screen, null, null, deviceTool = true, extraShots = shots,
+        )
+        return result.copy(fact = dispatchedFact("scroll", result))
+    }
+
+    /** scroll with back_to_part: the same scrolls the last scan made, the other way, back to part [part]. */
+    private suspend fun scanBack(part: Int, context: ToolContext): ToolResult {
+        val scan = lastScan ?: return error("no scan to go back in; scroll with parts first")
+        val steps = scan.parts - part.coerceIn(1, scan.parts)
+        val back = if (scan.direction == "down") "up" else "down"
+        var screen = readNow()
+        for (i in 0 until steps) {
+            if (!device.scroll(scan.list, back)) break
+            context.recordFact(dispatchedFact("scroll"))
+            screen = refresh("scroll", screen)
+        }
+        lastScan = ScanRecord(scan.list, scan.direction, scan.parts - steps)
+        val result = ToolResult("OK: back at part ${scan.parts - steps}.\n\n# Screen\n${screen.text}", screen, null, null, deviceTool = true)
+        return result.copy(fact = dispatchedFact("scroll", result))
+    }
+
     private suspend fun screenshotTool(): ToolResult {
         if (!screenshots) return error("screenshots are off in settings (text only); use get_screen")
         val (screen, shot) = checkedScreen(readNow(), Capture.PLAIN)
@@ -1604,6 +1724,10 @@ class ToolExecutor(
         const val MIN_LABELS = 6
         /** Half-stroke of a sized scroll, as a share of the box: a few lines, about half, about a page. */
         private const val SCROLL_NUDGE = 0.1f
+        /** A scan reads at most this many parts in one call (the screen plus three scrolls). */
+        const val MAX_SCAN_PARTS = 4
+        private const val SCAN_LINES_PER_PART = 60
+        private const val SCAN_LABEL_CHARS = 160
         private const val SCROLL_HALF = 0.22f
         private const val SCROLL_PAGE = 0.38f
         private const val GAP_BANDS = 40

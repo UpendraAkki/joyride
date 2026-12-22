@@ -52,6 +52,7 @@ object PuIcons {
         stroke("route", 2.2f, circle(6f, 18f, 2.2f), circle(18f, 6f, 2.2f), "M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8")
     }
     val Photo by lazy { stroke("photo", 2.2f, rect(3.5f, 4.5f, 17f, 15f, 2.5f), "m3.5 16 5-4.5 4 3.5 3-2.5 5 4") }
+    val Bubble by lazy { stroke("bubble", 2.1f, "M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-8l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z") }
     val Lines by lazy { stroke("lines", 2.2f, "M4 6h16M4 12h10M4 18h7") }
     val Calendar by lazy { stroke("calendar", 2.2f, rect(3.5f, 5f, 17f, 15f, 2.5f), "M3.5 10h17M8 3v4M16 3v4") }
     val Folder by lazy {

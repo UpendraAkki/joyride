@@ -114,6 +114,8 @@ sealed interface AgentEvent {
         val stayInApp: Boolean = false,
         val followUp: String? = null,
         val end: EndChoice? = null,
+        /** What the reply is about on the screen, in screen pixels: the cursor points at it and outlines it. */
+        val point: com.phoneuse.screen.Bounds? = null,
     ) : AgentEvent
     /** [code]: the model error's code, when a model call is what failed. */
     data class Failed(val message: String, val code: String? = null) : AgentEvent
@@ -823,6 +825,7 @@ class AgentLoop(
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
                 addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, journalAction, result.screen, from, circling)), result.screen)
                 result.screenshot?.let { addImage(input, it) }
+                if (result.extraShots.isNotEmpty()) addImages(input, result.extraShots)
                 result.screen?.let { current = it }
                 result.card?.let { emit(AgentEvent.Card(it)) }
                 result.remembered?.let { emit(AgentEvent.Remembered(it)) }
@@ -854,7 +857,8 @@ class AgentLoop(
                     // not something the user stays to watch, so after working in an app only live media or a call keeps it.
                     val stayHonoured = result.stayInApp && (!worked || executor.playingOrInCall())
                     val end = endFor(result.finishedSummary, result.followUp)
-                    emit(AgentEvent.Finished(result.finishedSummary, stayHonoured, result.followUp, end))
+                    val point = FinishPoint.resolve(current, result.pointElement, result.pointBox)
+                    emit(AgentEvent.Finished(result.finishedSummary, stayHonoured, result.followUp, end, point))
                     return
                 }
             }
@@ -1104,11 +1108,14 @@ class AgentLoop(
         }
     }
 
-    private fun addImage(input: MutableList<InputItem>, bytes: ByteArray) {
+    private fun addImage(input: MutableList<InputItem>, bytes: ByteArray) = addImages(input, listOf(bytes))
+
+    /** Like [addImage] for a scan's pictures: all of them stay together until the next picture replaces them. */
+    private fun addImages(input: MutableList<InputItem>, shots: List<ByteArray>) {
         for (i in input.indices) {
             if (input[i] is InputItem.UserImage) input[i] = InputItem.UserText(OMITTED_SCREENSHOT)
         }
-        input += InputItem.UserImage(Base64.getEncoder().encodeToString(bytes), "image/jpeg")
+        for (bytes in shots) input += InputItem.UserImage(Base64.getEncoder().encodeToString(bytes), "image/jpeg")
     }
 
     /**

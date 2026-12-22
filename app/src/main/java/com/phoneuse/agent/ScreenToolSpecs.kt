@@ -90,6 +90,12 @@ internal object ScreenToolSpecs {
                     "amount" to enumProp("How far: nudge, half or page (default page).", listOf("nudge", "half", "page")),
                     "x" to prop("integer", "X of a point inside the area to scroll (instead of index)."),
                     "y" to prop("integer", "Y of a point inside the area to scroll (instead of index)."),
+                    "parts" to prop(
+                        "integer",
+                        "2-4: read a long page in one call. Scrolls parts-1 pages and returns each part's new " +
+                            "text with its place on the page (and a picture strip of only the new rows).",
+                    ),
+                    "back_to_part" to prop("integer", "After a scan: scroll back to that part, to tap or point at something in it."),
                 ),
             ),
         ),

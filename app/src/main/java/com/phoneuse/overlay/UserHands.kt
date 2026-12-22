@@ -29,6 +29,9 @@ object UserHands {
 
     private fun busy() = SystemClock.uptimeMillis() - lastTouch < IDLE_MS
 
+    /** The person touched the screen in the last [ms]. */
+    fun touchedWithin(ms: Long): Boolean = SystemClock.uptimeMillis() - lastTouch < ms
+
     /** Suspends while the person is using the screen. */
     suspend fun awaitIdle() {
         if (!busy()) return

@@ -37,10 +37,12 @@ data class Speech(
     val whole: Boolean = false,
     val kept: Boolean = false,
     val mine: Boolean = false,
+    /** The card types it in ([CursorBubble]'s reveal); false shows it whole at once. */
+    val reveal: Boolean = true,
 )
 
-/** Typing speed of the card: about 90 characters a second. */
-private const val TYPE_MS_PER_CHAR = 11L
+/** Typing speed of the card: about 90 characters a second (the card draws the letters, see CursorBubble's reveal). */
+const val TYPE_MS_PER_CHAR = 11L
 
 /**
  * How long a finished line stays to be read: a second to look at it, then a typical adult's silent reading speed of
@@ -77,31 +79,26 @@ fun typeMs(text: String): Long = text.length * TYPE_MS_PER_CHAR
 fun readMs(text: String): Long = READ_BASE_MS + text.length * READ_MS_PER_CHAR
 
 /**
- * Types [text] out from [from] characters in step with the display's frames, at the card's typing speed: [show] gets
- * the count typed so far, once for each frame that adds to it, so letters never come in bursts or stalls. [tick] (the
- * typing sound) plays on a letter at most every [TICK_MS]. Call from a composition's coroutine (it needs the frame
- * clock).
+ * Waits while the card types [text] from letter [from] (the card draws the letters itself, see CursorBubble's
+ * reveal, on the same frame clock), with a soft [tick] every [TICK_MS] on a letter. Nothing is recomposed per frame.
  */
-suspend fun typeOut(text: String, from: Int = 0, tick: () -> Unit = {}, show: (Int) -> Unit) {
-    if (from >= text.length) return
-    var now = withFrameMillis { it }
-    val start = now
-    var shown = from
+suspend fun typeAlong(text: String, from: Int = 0, tick: () -> Unit = {}) {
+    val total = (text.length - from).coerceAtLeast(0) * TYPE_MS_PER_CHAR
+    if (total <= 0) return
+    val start = withFrameMillis { it }
     var lastTick = Long.MIN_VALUE / 2
     while (true) {
-        val n = (from + 1 + (now - start) / TYPE_MS_PER_CHAR).toInt().coerceAtMost(text.length)
-        if (n > shown) {
-            shown = n
-            show(n)
-            if (now - lastTick >= TICK_MS && !text[n - 1].isWhitespace()) {
-                tick()
-                lastTick = now
-            }
+        val now = withFrameMillis { it }
+        val elapsed = now - start
+        if (elapsed >= total) return
+        val i = (from + elapsed / TYPE_MS_PER_CHAR).toInt().coerceIn(0, text.length - 1)
+        if (now - lastTick >= TICK_MS && !text[i].isWhitespace()) {
+            tick()
+            lastTick = now
         }
-        if (shown >= text.length) return
-        now = withFrameMillis { it }
     }
 }
+
 
 /**
  * How long the cursor's card takes to show a final reply [text] whole: each of its pages ([cardPages] of its plain
@@ -300,7 +297,7 @@ fun rememberSpeech(said: Said?, keep: Boolean = false, stay: Boolean = false): S
         val pages = cardPages(s.text).filter { it.isNotEmpty() }
         val last = pages.lastIndex.takeIf { it >= 0 } ?: return@LaunchedEffect
         val text = pages[last]
-        speech = Speech(text, text, moodOf(text), s.id * KEY_PAGES + last.coerceAtMost(KEY_PAGES.toInt() - 1), last, pages.size, true, false)
+        speech = Speech(text, text, moodOf(text), s.id * KEY_PAGES + last.coerceAtMost(KEY_PAGES.toInt() - 1), last, pages.size, true, false, reveal = false)
     }
     LaunchedEffect(said?.id) {
         val s = said
@@ -310,7 +307,7 @@ fun rememberSpeech(said: Said?, keep: Boolean = false, stay: Boolean = false): S
         }
         if (s.mine) {
             val t = s.text.trim()
-            speech = Speech(t, t, EyeMood.THINK, key = s.id * KEY_PAGES, kept = true, mine = true)
+            speech = Speech(t, t, EyeMood.THINK, key = s.id * KEY_PAGES, kept = true, mine = true, reveal = false)
             return@LaunchedEffect
         }
         val pages = when {
@@ -326,9 +323,9 @@ fun rememberSpeech(said: Said?, keep: Boolean = false, stay: Boolean = false): S
         for ((p, text) in pages.withIndex()) {
             val mood = if (keep) EyeMood.ASK else moodOf(text)
             val key = s.id * KEY_PAGES + p.coerceAtMost(KEY_PAGES.toInt() - 1)
-            typeOut(text, tick = ticks::tick) { i ->
-                speech = Speech(text.substring(0, i), text, mood, key, p, pages.size, s.whole, keep)
-            }
+            // Set once per page: the card types it in on its own (no state change per letter).
+            speech = Speech(text, text, mood, key, p, pages.size, s.whole, keep)
+            typeAlong(text, tick = ticks::tick)
             if (keep) return@LaunchedEffect
             val lastPage = s.whole && p == pages.lastIndex
             if (lastPage && staying) return@LaunchedEffect
@@ -355,16 +352,23 @@ internal class TypeTicks(context: Context) {
                 .build(),
         )
         .build()
-    private val sound = pool.load(context, R.raw.type_tick, 1)
+    @Volatile private var loaded = false
+    private val sound = pool.apply { setOnLoadCompleteListener { _, _, status -> loaded = status == 0 } }
+        .load(context, R.raw.type_tick, 1)
     private var flip = false
 
+    /**
+     * Plays on the media stream, so it follows the media route: with Bluetooth audio connected it is heard there, not
+     * on the phone. Never when the phone is set to silent.
+     */
     fun tick() {
-        if (audio?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
+        if (!loaded || audio?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
         flip = !flip
-        pool.play(sound, 0.35f, 0.35f, 0, 0, if (flip) 1.0f else 1.08f)
+        pool.play(sound, TICK_VOLUME, TICK_VOLUME, 0, 0, if (flip) 1.0f else 1.08f)
     }
 
     companion object {
+        private const val TICK_VOLUME = 0.5f
         @Volatile private var instance: TypeTicks? = null
         fun get(context: Context): TypeTicks =
             instance ?: synchronized(this) { instance ?: TypeTicks(context.applicationContext).also { instance = it } }

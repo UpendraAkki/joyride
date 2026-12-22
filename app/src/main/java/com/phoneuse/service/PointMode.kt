@@ -79,7 +79,7 @@ import com.phoneuse.overlay.PagedCard
 import com.phoneuse.overlay.PagerMath
 import com.phoneuse.overlay.TypeTicks
 import com.phoneuse.overlay.readMs
-import com.phoneuse.overlay.typeOut
+import com.phoneuse.overlay.typeAlong
 import com.phoneuse.overlay.rememberHoldToPage
 import com.phoneuse.screen.Bounds
 import com.phoneuse.screen.TreeCompressor
@@ -111,6 +111,8 @@ import kotlinx.coroutines.withContext
  */
 object PointMode {
     private const val CURSOR_DP = 56
+    /** How long the cursor rests before the chips are worked out for what it points at. */
+    private const val SUGGEST_SETTLE_MS = 350L
     private const val MAX_TURNS = 6
     /** The narrowest the answer bubble may be and still read well. */
     private const val MIN_READ_DP = 220
@@ -166,6 +168,61 @@ object PointMode {
     }
     private val saving = kotlinx.coroutines.sync.Mutex()
     private val busy = MutableStateFlow(false)
+
+    /** The chips under the bar (see [PointSuggestions]); refreshed when the cursor is put down and after each answer. */
+    private val suggestions = MutableStateFlow<List<Suggestion>>(emptyList())
+    private var suggesting: Job? = null
+
+    /**
+     * Works out the chips for what the cursor points at now: the code's candidates for that kind of thing, ranked by
+     * the free decision model when there is one (Gemini key, pilot on). Costs no paid call. [lastAnswer]: what the
+     * cursor just said, so a follow-up does not repeat it.
+     */
+    private fun refreshSuggestions(lastAnswer: String? = null) {
+        val service = PhoneUseAccessibilityService.instance ?: return
+        suggesting?.cancel()
+        suggesting = scope?.launch {
+            // Let the cursor settle: a drag that goes on replaces this.
+            delay(SUGGEST_SETTLE_MS)
+            val (x, y) = tip(service)
+            val found = withContext(Dispatchers.Default) { runCatching { targetAt(service, x, y) }.getOrNull() }
+                ?: return@launch
+            val (target, label) = found
+            val candidates = PointSuggestions.candidates(target, answered = lastAnswer != null)
+            // The code's own order shows at once; the decision model's pick replaces it when it comes.
+            suggestions.value = PointSuggestions.choose(candidates, null, 0.0)
+            val pilot = decider() ?: return@launch
+            val reply = runCatching {
+                val screen = withContext(Dispatchers.Default) {
+                    val wb = service.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+                    TreeCompressor.compress(AccessibilityTreeReader(service).snapshot(wb.width(), wb.height())).text
+                }
+                pilot.decide(
+                    PointSuggestions.input(label ?: "the spot $x,$y (no label)", lastAnswer, screen),
+                    PointSuggestions.question(candidates),
+                )
+            }.getOrNull() ?: return@launch
+            val best = reply.answers[PointSuggestions.QUESTION] ?: return@launch
+            suggestions.value = PointSuggestions.choose(candidates, best.choice, best.confidence)
+        }
+    }
+
+    /** The free decision model on the person's own Gemini key, when they have the pilot on; null otherwise. */
+    private suspend fun decider(): com.phoneuse.agent.Pilot? {
+        val backend = AppGraph.runner.automaticBackend() ?: return null
+        if (backend.mode != com.phoneuse.app.AuthMode.GEMINI || !AppGraph.settings.pilot.first()) return null
+        val key = AppGraph.settings.providerKey(com.phoneuse.app.AuthMode.GEMINI).first().takeIf { it.isNotBlank() } ?: return null
+        return com.phoneuse.model.DecisionsClient(key, AppGraph.http)
+    }
+
+    private fun onSuggestion(s: Suggestion) {
+        suggestions.value = emptyList()
+        when {
+            s.key == PointSuggestions.DO_IT -> doIt()
+            s.act -> run(s.prompt)
+            else -> ask(s.prompt)
+        }
+    }
 
     private var scope: CoroutineScope? = null
     private var asking: Job? = null
@@ -253,6 +310,8 @@ object PointMode {
             bar = b
         }.onFailure { stop(); return }
         placeBubble(wm)
+        suggestions.value = emptyList()
+        refreshSuggestions()
         // Any run (a routine, the assist sheet, a typed task, "Do it" here) taps and swipes by position: point mode's
         // windows would take those touches while the gesture still reports success, so they step aside meanwhile.
         scope?.launch { AppGraph.runner.running.collect { running -> if (running) hideForRun() else showViews() } }
@@ -308,6 +367,8 @@ object PointMode {
         owner = null
         scope?.cancel()
         scope = null
+        suggesting = null
+        suggestions.value = emptyList()
         on.value = false
     }
 
@@ -392,6 +453,7 @@ object PointMode {
             busy.value = false
             mood.value = EyeMood.HAPPY
             say(split(reply))
+            refreshSuggestions(lastAnswer = reply)
         }
     }
 
@@ -440,10 +502,31 @@ object PointMode {
     }
 
     /** The smallest element with words under (x, y): its words, and its bounds for the picture's mark. */
-    private fun pointedAt(service: PhoneUseAccessibilityService, x: Int, y: Int): Pair<String?, Bounds?> {
+    private fun pointedAt(service: PhoneUseAccessibilityService, x: Int, y: Int): Pair<String?, Bounds?> =
+        pointedNode(service, x, y).let { (label, bounds, _) -> label to bounds }
+
+    /** What kind of thing is under the tip, for the suggestions, and its label. Off the main thread. */
+    internal fun targetAt(service: PhoneUseAccessibilityService, x: Int, y: Int): Pair<PointTarget, String?> {
+        val (label, _, node) = pointedNode(service, x, y)
+        val words = node?.let { (it.text ?: it.contentDescription)?.toString() }
+        var tappable = false
+        var n: AccessibilityNodeInfo? = node
+        // The words are often in a text inside the button that takes the tap.
+        for (i in 0 until 4) {
+            val cur = n ?: break
+            if (cur.isClickable || cur.isLongClickable) { tappable = true; break }
+            n = cur.parent
+        }
+        val cls = node?.className?.toString().orEmpty()
+        val editable = node?.isEditable == true || cls.endsWith("EditText")
+        val picture = node == null || cls.endsWith("ImageView") || cls.endsWith("Image")
+        return PointTarget(words, tappable, editable, picture) to label
+    }
+
+    private fun pointedNode(service: PhoneUseAccessibilityService, x: Int, y: Int): Triple<String?, Bounds?, AccessibilityNodeInfo?> {
         val root = windowUnder(service, x, y)
             ?: service.rootInActiveWindow?.takeIf { it.packageName?.toString() != service.packageName }
-            ?: return null to null
+            ?: return Triple(null, null, null)
         var best: AccessibilityNodeInfo? = null
         var bestArea = Long.MAX_VALUE
         var any: Rect? = null
@@ -465,7 +548,7 @@ object PointMode {
             val words = (n.text ?: n.contentDescription).toString().trim().replace(Regex("\\s+"), " ").take(160)
             "“$words” (${n.className?.toString()?.substringAfterLast('.')?.lowercase().orEmpty()})"
         }
-        return label to bounds
+        return Triple(label, bounds, best)
     }
 
     /**
@@ -510,7 +593,7 @@ object PointMode {
         no markdown, in the language of the question. Say what it is, what it does or means, and anything useful about it.
         When there is a picture and they ask who or what something is (a character, person, place, plant, product),
         identify it from the picture: name it and where it is from (for a character, the series), and say how sure you are.
-        If they want something done, say in one sentence what you would tap, and that they can tap "Do it" to let you.
+        If they want something done, say in one sentence what you would tap, and that they can ask you to do it.
         Never claim you did anything.
     """.trimIndent()
 
@@ -670,6 +753,7 @@ object PointMode {
                         else -> {
                             dragging = false
                             if (!busy.value) mood.value = EyeMood.ASK
+                            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) refreshSuggestions()
                         }
                     }
                     true
@@ -688,9 +772,8 @@ object PointMode {
         shown.value = next
     }
 
-    /** One line as the bubble shows it: [index] in the session, its words so far. */
-    /** [full]: the line [text] is being typed out of, so the card is laid out for all of it from the start. */
-    private data class Face(val index: Int, val text: String, val mine: Boolean, val full: String = text)
+    /** One line as the bubble shows it: [index] in the session, its words, and whether the card types it in. */
+    private data class Face(val index: Int, val text: String, val mine: Boolean, val typeIn: Boolean = false)
 
     /**
      * The answer beside the cursor, one line at a time. Tap it for the next line; hold it for the arrows and slide
@@ -724,12 +807,15 @@ object PointMode {
         LaunchedEffect(Unit) { appear.animateTo(1f, Motion.Card) }
         val line = list.getOrNull(index) ?: return
         val live = index >= liveFrom
-        // A new line types out letter by letter, then stays for as long as it takes to read; an old one shows at once.
-        var typed by remember(line, index) { mutableStateOf(if (live && !line.mine) "" else line.text) }
+        // A new line types out (the card draws the letters), then stays for as long as it takes to read; an old one
+        // shows at once. Typed once per line: a recomposition or a new answer arriving never types it again.
+        val typeIn = live && !line.mine
+        val typedOut = remember(line, index) { booleanArrayOf(!typeIn) }
         LaunchedEffect(line, index, thinking) {
-            if (live && !line.mine && typed.length < line.text.length) {
+            if (!typedOut[0]) {
                 val ticks = TypeTicks.get(context)
-                typeOut(line.text, typed.length, ticks::tick) { typed = line.text.take(it) }
+                typeAlong(line.text, tick = ticks::tick)
+                typedOut[0] = true
             }
             if (live && !thinking && index < list.size - 1) {
                 delay(if (line.mine) 900L else readMs(line.text))
@@ -763,7 +849,8 @@ object PointMode {
                 .widthIn(max = maxW),
         ) {
             PagedCard(
-                face = Face(index, typed, line.mine, line.text),
+                // Once typed, coming back to the line shows it at once.
+                face = Face(index, line.text, line.mine, typeIn && !typedOut[0]),
                 contentKey = { it.index },
                 turn = { from, to -> (to.index - from.index).coerceIn(-1, 1) },
                 pager = pager,
@@ -786,7 +873,7 @@ object PointMode {
                     fontSize = 15.sp,
                     container = if (f.mine) Color(0xFF347AFF) else BubbleInk,
                     animateSize = true,
-                    full = f.full,
+                    reveal = if (f.typeIn) com.phoneuse.ui.theme.Reveal(f.index) else null,
                 )
             }
         }
@@ -843,12 +930,19 @@ object PointMode {
                             color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         )
                     } else {
-                        Text(
-                            tr("Do it", "해 줘"),
-                            Modifier.clip(CircleShape).background(Color.White).clickable(role = Role.Button) { doIt() }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
-                            color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        )
+                        // At most two: the most useful question or request for what is pointed at, never a menu.
+                        val chips by suggestions.collectAsState()
+                        chips.forEachIndexed { i, s ->
+                            Text(
+                                s.label,
+                                Modifier.clip(CircleShape)
+                                    .background(if (i == 0) Color.White else Color(0x33FFFFFF))
+                                    .clickable(role = Role.Button) { onSuggestion(s) }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                color = if (i == 0) Color.Black else Color.White,
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

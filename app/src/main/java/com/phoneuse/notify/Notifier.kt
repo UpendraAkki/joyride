@@ -35,10 +35,24 @@ object Notifier {
     private const val ACCENT = 0xFFE4572E.toInt()
 
     /** The ids are the ones the app always used, so the user's per-channel settings survive. */
-    enum class Channel(val id: String, val importance: Int, private val en: String, private val ko: String, val quietable: Boolean = true) {
+    /** [silent]: no sound or vibration even at default importance (shown in full, but never alerting). */
+    enum class Channel(
+        val id: String,
+        val importance: Int,
+        private val en: String,
+        private val ko: String,
+        val quietable: Boolean = true,
+        val silent: Boolean = false,
+    ) {
         RESULTS("phoneuse_results", NotificationManager.IMPORTANCE_DEFAULT, "Task results", "작업 결과"),
         NEEDS_OK("phoneuse_needs_ok", NotificationManager.IMPORTANCE_HIGH, "Needs your OK", "확인 필요"),
         PROGRESS("phoneuse_progress", NotificationManager.IMPORTANCE_LOW, "Running task", "진행 중인 작업", quietable = false),
+        // The task's Stop lives here, not on the screen: shown in full with its button (a low-importance one is folded
+        // into the silent section), and still silent. A new id: an existing channel's importance cannot be raised.
+        RUNNING(
+            "phoneuse_running", NotificationManager.IMPORTANCE_DEFAULT, "Task in progress (Stop)", "진행 중인 작업 (중단)",
+            quietable = false, silent = true,
+        ),
         ROUTINES("phoneuse_routines", NotificationManager.IMPORTANCE_DEFAULT, "Routines", "루틴"),
         DAILY_SUMMARY("phoneuse_daily_summary", NotificationManager.IMPORTANCE_DEFAULT, "Today's summary", "오늘 요약"),
         NUDGES("phoneuse_nudges", NotificationManager.IMPORTANCE_DEFAULT, "Smart nudges", "알아서 챙기기"),
@@ -70,7 +84,15 @@ object Notifier {
         val nm = context.getSystemService(NotificationManager::class.java)
         // Upgraded installs keep the old "Usage" channel, which nothing posts to any more.
         if (retiredChannelGone.compareAndSet(false, true)) nm?.deleteNotificationChannel("phoneuse_usage")
-        nm?.createNotificationChannel(NotificationChannel(channel.id, channel.label, channel.importance))
+        nm?.createNotificationChannel(
+            NotificationChannel(channel.id, channel.label, channel.importance).apply {
+                if (channel.silent) {
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                }
+            },
+        )
         val id = if (nm != null && channel.quietable) QuietChannel.pick(nm, quiet, channel.id) else channel.id
         return Notification.Builder(context, id)
             .setSmallIcon(R.drawable.ic_stat_phoneuse)
@@ -296,11 +318,12 @@ object Notifier {
 
     /**
      * The run in progress, while the app is not in front: the task's title, the step it is on (the overlay's
-     * progress lines), an indeterminate bar, the time since it started, and Stop. Silent; updated in place.
+     * progress lines), an indeterminate bar, the time since it started, and Stop, the run's only Stop button while
+     * it works in other apps (none on the screen). Silent; updated in place.
      */
     fun progress(context: Context, conversationId: Long?, title: String, line: String, steps: Int, startedAtWall: Long): Boolean {
         if (!canPost(context)) return false
-        val builder = builder(context, Channel.PROGRESS)
+        val builder = builder(context, Channel.RUNNING)
             .setContentTitle(NotifyText.title(title, tr("Working", "작업 중")))
             .setContentText(NotifyText.clip(NotifyText.plain(line), NotifyText.LINE_CHARS))
             .setSubText(if (steps > 0) tr("Step $steps", "${steps}단계") else null)

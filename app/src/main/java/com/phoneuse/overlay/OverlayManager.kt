@@ -38,9 +38,11 @@ import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.isDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -131,6 +133,15 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     /** True while a screenshot is being taken: the cursor's label steps aside, the rest stays put. */
     private val capturing = MutableStateFlow(false)
     private var dockAtTop by mutableStateOf(false)
+
+    /** Where the user dragged the folded dock (window top-left, display coordinates); wins over [islandSpot]. */
+    private var islandAt: Pair<Int, Int>? = null
+
+    /** After the run: the reply bar folded into a small round button, because the user went on using the app. */
+    private var replyFolded by mutableStateOf(false)
+
+    /** Where the folded dock was when the current drag began (window coordinates). */
+    private var dragFrom: Pair<Int, Int> = 0 to 0
     private val dockGravity get() = if (dockAtTop) Gravity.TOP else Gravity.BOTTOM
     private var passDepth = 0
     private var dockHideDepth = 0
@@ -164,6 +175,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
         shown = true
         closing = false
+        focus.value = null
+        // The typing sound loads now, so the first line's ticks are not lost to a sound still loading.
+        TypeTicks.get(service)
         dockCollapsed = true
         island = false
         owner.resume()
@@ -193,6 +207,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             // After the run the glow goes: the phone is the person's again, the cursor only waits for their reply.
             BorderGlow(s.phase, shown = !lingering)
             TouchMarks(marks)
+            val box by focus.collectAsState()
+            FocusRing(box) { id -> if (focus.value?.id == id) focus.value = null }
             // While a card waits, the cursor asks its question; otherwise it says the agent's latest words (after the
             // run, its follow-up question, which stays until answered; the final reply before it plays out first).
             val asking = s.card?.let { c -> c.spoken()?.let { Said(ASK_ID_BASE + c.id, it) } }
@@ -220,7 +236,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                     pg.browsing = false
                 }
             }
-            AgentCursor(pointer, showLabel = !shooting, phase = s.phase, say = speech, pager = pg, pages = run.pages, onBubble = ::setBubble)
+            AgentCursor(
+                pointer, capturing = shooting, phase = s.phase, say = speech, pager = pg, pages = run.pages, onBubble = ::setBubble,
+                avoid = box?.takeIf { !it.leaving }?.bounds,
+            )
         }
         wm.addView(borderView, gp)
         border = borderView
@@ -313,6 +332,15 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 collapsed = dockCollapsed,
                 onCollapse = { dockCollapsed = it },
                 atTop = dockAtTop,
+                stopOnScreen = !com.phoneuse.notify.Notifier.canPost(service),
+                replyFolded = replyFolded,
+                onUnfoldReply = { replyFolded = false },
+                pointSuggestion = pointAsk?.question,
+                onPointSuggestion = { pointAsk?.let { a -> answerReply(a.message, shownAs = a.question) } },
+                onIslandDrag = { start, dx, dy ->
+                    if (start) dragFrom = islandOrigin()
+                    if (!start) dragIsland(dragFrom, dx, dy)
+                },
                 onMovePanel = {
                     if (shown && !closing && state.value.card !is DockCard.HandOff && handoffId == null) {
                         dockAtTop = !dockAtTop
@@ -324,7 +352,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
         dockView.setOnTouchListener { _, e ->
             // A touch outside the dock that is not one of the agent's own gestures is the person's.
-            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && passDepth == 0) UserHands.touched()
+            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && passDepth == 0) {
+                UserHands.touched()
+                // After the run, using the app folds the reply bar into a small button, out of the way of its buttons.
+                if (lingering && replyHold != null && !inputFocusable && draft.value.text.isBlank()) replyFolded = true
+            }
             false
         }
         wm.addView(dockView, dp)
@@ -333,7 +365,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         dockFitInsets = dp.fitInsetsTypes
         syncIsland(dockCollapsed)
         dockView.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
-            if (r - l != oldR - oldL || b - t != oldB - oldT) positionHandoff()
+            if (r - l != oldR - oldL || b - t != oldB - oldT) {
+                positionHandoff()
+                placeIsland()
+            }
         }
 
         displayManager.registerDisplayListener(displayListener, main)
@@ -345,11 +380,17 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         shown = false
         island = false
         cursor.value = null
+        focus.value = null
         // A question still waiting for its reply is dropped without its callbacks: whoever hides the overlay (the
         // run releasing it, the next run taking it over) already knows.
         val dropped = replyHold
         replyHold = null
+        replyFolded = false
         lingering = false
+        grabJob?.cancel()
+        grabJob = null
+        pointAsk = null
+        syncGrab()
         main.removeCallbacks(answerTimeout)
         askLater?.let(main::removeCallbacks)
         askLater = null
@@ -440,6 +481,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         val previous = replyHold
         val hold = ReplyHold(q, onAnswer, onClose, onDropped)
         replyHold = hold
+        replyFolded = false
         lingering = true
         closing = false
         blocking = false
@@ -450,8 +492,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         state.update { it.copy(phase = AgentPhase.IDLE, card = null) }
         // The final reply just said is read first (the reply bar is already up); the question follows it. Without a
         // question the reply itself stays on the card (see rememberSpeech's stay).
+        pointAsk = null
         if (q.isEmpty()) {
             applyState()
+            syncGrab()
             previous?.let { guardedCallback("reply hold replaced", it.onDropped) }
             return@onMain
         }
@@ -467,6 +511,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             ask.run()
         }
         applyState()
+        syncGrab()
         previous?.let { guardedCallback("reply hold replaced", it.onDropped) }
     }
 
@@ -484,7 +529,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     }
 
     /** The reply bar's send: true when [text] went to the waiting question (the composer then clears). */
-    private fun answerReply(text: String): Boolean {
+    private fun answerReply(text: String, shownAs: String? = null): Boolean {
         val t = text.trim()
         val hold = replyHold ?: return false
         if (t.isEmpty() || !shown) return false
@@ -492,7 +537,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         askLater?.let(main::removeCallbacks)
         askLater = null
         // The person's line, in blue, until the next run takes over.
-        state.update { it.copy(said = Said((it.said?.id ?: 0) + 1, t, mine = true)) }
+        state.update { it.copy(said = Said((it.said?.id ?: 0) + 1, shownAs ?: t, mine = true)) }
+        pointAsk = null
+        syncGrab()
         main.removeCallbacks(answerTimeout)
         main.postDelayed(answerTimeout, ANSWER_WAIT_MS)
         dropInputFocus()
@@ -575,6 +622,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
         onMain {
             hide()
+            work.cancel()
             owner.destroy()
         }
     }
@@ -679,6 +727,185 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     /** The agent's cursor (see [AgentCursor]); null until its first touch of a run. */
     val cursor = MutableStateFlow<CursorState?>(null)
 
+    /** What the final reply is about, outlined (see [FocusRing]); null when there is none. */
+    val focus = MutableStateFlow<FocusBox?>(null)
+    private var focusIds = 0L
+    /** The app the outlined thing is in: another app coming to the front takes the outline away. */
+    private var focusPackage: String? = null
+
+    /**
+     * The reply is about [bounds] (screen pixels): the cursor glides to point at it, its tip at the thing's lower
+     * right corner so the cursor itself covers as little of it as it can, and the outline draws itself around it.
+     */
+    fun showFocus(bounds: Bounds): Unit = onMain {
+        if (!shown) return@onMain
+        focusPackage = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        focus.value = FocusBox(++focusIds, bounds)
+        val m = wm.currentWindowMetrics.bounds
+        val size = CURSOR_SIZE.value * service.resources.displayMetrics.density
+        val w = bounds.right - bounds.left
+        val h = bounds.bottom - bounds.top
+        val inset = minOf(10f * service.resources.displayMetrics.density, w / 4f, h / 4f)
+        val x = (bounds.right - inset).coerceIn(0f, (m.width() - size * 0.8f).coerceAtLeast(0f))
+        val y = (bounds.bottom - inset).coerceIn(0f, (m.height() - size * 0.8f).coerceAtLeast(0f))
+        cursor.value = CursorState(x.roundToInt(), y.roundToInt(), "")
+        syncGrab()
+    }
+
+    /**
+     * After the run, a small touchable window over the cursor so the person can pick it up and drag it onto
+     * something; while a run acts there is none (the agent's own taps land where the cursor is).
+     */
+    private var grab: ComposeView? = null
+    private var grabParams: WindowManager.LayoutParams? = null
+    private val grabFrom = FloatArray(4)
+    private var grabMoved = false
+    private var grabJob: kotlinx.coroutines.Job? = null
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+
+    /** What the person dragged the cursor onto, as a question the reply bar offers (see [PointSuggestions]). */
+    private data class PointAsk(val question: String, val message: String)
+    private var pointAsk by mutableStateOf<PointAsk?>(null)
+
+    /** The cursor's tip on the screen now (its resting spot before any touch). */
+    private fun cursorTip(): Pair<Int, Int> {
+        cursor.value?.let { return it.x to it.y }
+        val m = wm.currentWindowMetrics.bounds
+        return (m.width() * 0.34f).roundToInt() to (m.height() * 0.42f).roundToInt()
+    }
+
+    /** Adds, moves or removes the grab window to match the cursor. Main thread. */
+    private fun syncGrab() {
+        val want = shown && !isClosed && lingering && replyHold != null && handoffId == null
+        if (!want) {
+            grab?.let { v -> runCatching { wm.removeView(v) } }
+            grab = null
+            grabParams = null
+            return
+        }
+        val dm = service.resources.displayMetrics
+        val size = (CURSOR_SIZE.value * dm.density).roundToInt()
+        val (tx, ty) = cursorTip()
+        val x = (tx - size * com.phoneuse.ui.theme.EYE_CURSOR_TIP).roundToInt()
+        val y = (ty - size * com.phoneuse.ui.theme.EYE_CURSOR_TIP).roundToInt()
+        val p = grabParams
+        val v = grab
+        if (p == null || v == null) {
+            val np = WindowManager.LayoutParams(
+                size, size,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                this.x = x
+                this.y = y
+                title = "PhoneUse cursor grab"
+            }
+            val nv = composeView { CursorGrab(::onGrab) }
+            try {
+                wm.addView(nv, np)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "cursor grab refused", e)
+                return
+            }
+            grab = nv
+            grabParams = np
+            return
+        }
+        if (p.x == x && p.y == y) return
+        p.x = x
+        p.y = y
+        update(v, p)
+    }
+
+    /** The person's finger on the cursor: [action] 0 down, 1 move, 2 up, 3 cancel; raw screen coordinates. */
+    private fun onGrab(action: Int, rawX: Float, rawY: Float) {
+        if (!shown || !lingering) return
+        UserHands.touched()
+        when (action) {
+            0 -> {
+                val (tx, ty) = cursorTip()
+                grabFrom[0] = rawX
+                grabFrom[1] = rawY
+                grabFrom[2] = tx.toFloat()
+                grabFrom[3] = ty.toFloat()
+                grabMoved = false
+            }
+            1 -> {
+                val dx = rawX - grabFrom[0]
+                val dy = rawY - grabFrom[1]
+                val slop = android.view.ViewConfiguration.get(service).scaledTouchSlop
+                if (!grabMoved && dx * dx + dy * dy < slop * slop) return
+                if (!grabMoved) {
+                    grabMoved = true
+                    // Pointing somewhere else: the reply's outline goes.
+                    dropFocus()
+                    grabJob?.cancel()
+                    pointAsk = null
+                }
+                val m = wm.currentWindowMetrics.bounds
+                val x = (grabFrom[2] + dx).roundToInt().coerceIn(0, m.width() - 1)
+                val y = (grabFrom[3] + dy).roundToInt().coerceIn(0, m.height() - 1)
+                cursor.value = CursorState(x, y, "", held = true)
+                syncGrab()
+            }
+            else -> {
+                if (!grabMoved) return
+                grabMoved = false
+                val (x, y) = cursorTip()
+                cursor.value = CursorState(x, y, "")
+                syncGrab()
+                suggestFor(x, y)
+            }
+        }
+    }
+
+    /**
+     * Works out what the cursor was dropped on and offers the most fitting question about it in the reply bar (see
+     * [PointSuggestions]): one tap asks the bot, which sees the screen and where the cursor points. No model call.
+     */
+    private fun suggestFor(x: Int, y: Int) {
+        grabJob?.cancel()
+        grabJob = work.launch {
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { com.phoneuse.service.PointMode.targetAt(service, x, y) }.getOrNull()
+            } ?: return@launch
+            val (target, label) = found
+            val pick = com.phoneuse.service.PointSuggestions.candidates(target, answered = false).firstOrNull { !it.act } ?: return@launch
+            if (!shown || replyHold == null) return@launch
+            val where = label ?: "the spot $x,$y"
+            pointAsk = PointAsk(pick.label, "${pick.prompt} (I'm pointing at $where on the screen, at $x,$y.)")
+            // Folded away: the bar comes back to offer it.
+            replyFolded = false
+        }
+    }
+
+    /** The outline animates away (see [FocusBox.leaving]). Any thread. */
+    fun dropFocus(): Unit = onMain {
+        val f = focus.value ?: return@onMain
+        if (!f.leaving) focus.value = f.copy(leaving = true)
+    }
+
+    /**
+     * An event from the app under the overlay. The person scrolling it (a scroll right after their touch) or another
+     * app coming to the front means the outlined thing has moved or gone: the outline animates away. A scroll with no
+     * touch of theirs (a carousel turning by itself) leaves it.
+     */
+    internal fun onAppEvent(type: Int, packageName: CharSequence?) {
+        if (focus.value == null) return
+        val pkg = packageName?.toString() ?: return
+        if (pkg == service.packageName) return
+        val drop = when (type) {
+            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SCROLLED -> UserHands.touchedWithin(SCROLL_AFTER_TOUCH_MS)
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
+                pkg != focusPackage || UserHands.touchedWithin(SCROLL_AFTER_TOUCH_MS)
+            else -> false
+        }
+        if (drop) dropFocus()
+    }
+
     override suspend fun pointAt(x: Int, y: Int, label: String, wait: Boolean) {
         if (!shown) return
         val from = cursor.value
@@ -716,7 +943,59 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (focusable && state.value.card is DockCard.HandOff) return
         if (inputFocusable == focusable) return
         inputFocusable = focusable
+        placeIsland()
         applyState()
+    }
+
+    /**
+     * Puts the folded dock (or the reply bar) where it covers none of the app's buttons, or where the user dragged it
+     * (see [islandSpot]). While its text field has the keyboard, it sits at the bottom as before: the system keeps a
+     * bottom window above the keyboard. Main thread.
+     */
+    private fun placeIsland() {
+        if (!shown || !island || handoffId != null) return
+        val v = dock ?: return
+        val p = dockParams ?: return
+        if (inputFocusable) {
+            if (p.gravity == Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL && p.x == 0 && p.y == 0) return
+            p.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            p.x = 0
+            p.y = 0
+            p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, false)
+            p.fitInsetsTypes = dockFitInsets
+            update(v, p)
+            return
+        }
+        if (v.width <= 0 || v.height <= 0) return
+        val metrics = wm.currentWindowMetrics
+        val display = metrics.bounds
+        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val area = Bounds(display.left + insets.left, display.top + insets.top, display.right - insets.right, display.bottom - insets.bottom)
+        val controls = service.controller.lastShownTargets(display.width(), display.height())
+        val margin = (ISLAND_MARGIN_DP * service.resources.displayMetrics.density).roundToInt()
+        val (x, y) = islandSpot(area, v.width, v.height, controls, margin, islandAt)
+        val gravity = Gravity.TOP or Gravity.START
+        if (p.gravity == gravity && p.x == x - display.left && p.y == y - display.top && p.fitInsetsTypes == 0) return
+        p.gravity = gravity
+        p.x = x - display.left
+        p.y = y - display.top
+        p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, true)
+        p.fitInsetsTypes = 0
+        update(v, p)
+    }
+
+    /** The user drags the folded dock by ([dx], [dy]) since the drag began at [from] (its top-left on screen then). */
+    private fun dragIsland(from: Pair<Int, Int>, dx: Float, dy: Float) {
+        if (!shown || !island || inputFocusable) return
+        islandAt = (from.first + dx.roundToInt()) to (from.second + dy.roundToInt())
+        placeIsland()
+    }
+
+    /** The folded dock's top-left on the screen now, for a drag to start from. */
+    private fun islandOrigin(): Pair<Int, Int> {
+        val at = IntArray(2)
+        dock?.getLocationOnScreen(at)
+        return at[0] to at[1]
     }
 
     /**
@@ -736,8 +1015,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         params.y = 0
         params.width = if (want) WindowManager.LayoutParams.WRAP_CONTENT else WindowManager.LayoutParams.MATCH_PARENT
         params.gravity = if (want) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else dockGravity
+        // The full panel lays out inside the system bars as always; the island is placed in display coordinates.
+        params.flags = withFlag(params.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, false)
+        params.fitInsetsTypes = dockFitInsets
         if (want) inputFocusable = false
         applyState()
+        if (want) main.post { placeIsland() }
     }
 
     private fun setHandoff(id: Long?) {
@@ -967,6 +1250,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val CURSOR_NEAR_PX = 24
         /** The pill's touch layer follows it after this pause, not on every letter typed. */
         const val TALK_SETTLE_MS = 180L
+
+        /** Space between the folded dock and the screen's edges or the app's buttons. */
+        const val ISLAND_MARGIN_DP = 12f
+
+        /** A scroll this soon after the person's touch is theirs. */
+        const val SCROLL_AFTER_TOUCH_MS = 1_500L
         /** While the card is held, its touch layer reaches this far beside it (the arrows) and below it (the dots). */
         const val TALK_ARROW_DP = 46f
         const val TALK_DOTS_DP = 24f

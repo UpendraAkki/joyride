@@ -111,6 +111,8 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
 
     fun update(event: AgentEvent) {
         overlay?.state?.update { reduce(it, event) }
+        // The reply is about one thing on the screen: the cursor points at it and outlines it.
+        if (event is AgentEvent.Finished) event.point?.let { overlay?.showFocus(it) }
     }
 
     fun addLine(line: String) {
@@ -245,6 +247,7 @@ internal object LiveDeviceController : DeviceController {
     override suspend fun screenshot(): ByteArray? = ready().screenshot()
     override suspend fun canCaptureScreen(): Boolean = ready().canCaptureScreen()
     override suspend fun markedScreenshot(marks: List<ScreenMark>): ByteArray? = ready().markedScreenshot(marks)
+    override suspend fun captureFrame(): com.phoneuse.agent.ScreenFrame? = ready().captureFrame()
     override suspend fun tap(x: Int, y: Int): Boolean = readyToAct().tap(x, y)
     override suspend fun longPress(x: Int, y: Int): Boolean = readyToAct().longPress(x, y)
     override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean =

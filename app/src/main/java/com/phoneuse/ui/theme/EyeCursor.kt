@@ -23,6 +23,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import com.phoneuse.overlay.TYPE_MS_PER_CHAR
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -240,11 +243,25 @@ fun CursorBubble(
     fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp),
     container: Color = BubbleInk,
     animateSize: Boolean = false,
-    full: String? = null,
+    reveal: Reveal? = null,
 ) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+    // Typing: the whole text is laid out once and only uncovered, left to right with a soft edge, in the draw phase.
+    // No relayout and no recomposition per frame: the edge glides between letters instead of stepping.
+    val layout = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }
+    val progress = remember(reveal?.key) { Animatable((reveal?.from ?: text.length).toFloat()) }
+    LaunchedEffect(reveal?.key, text.length) {
+        if (reveal == null) return@LaunchedEffect
+        val left = text.length - progress.value
+        if (left <= 0f) return@LaunchedEffect
+        progress.animateTo(
+            text.length.toFloat(),
+            tween((left * TYPE_MS_PER_CHAR).toInt().coerceAtLeast(1), easing = LinearEasing),
+        )
+    }
+    val fadePx = with(androidx.compose.ui.platform.LocalDensity.current) { (fontSize * REVEAL_FADE_EM).toPx() }
     androidx.compose.material3.Text(
-        typing(text, full),
+        text,
         modifier
             .glass(shape, container.takeUnless { it == BubbleInk }, elevation = 12.dp)
             .clip(shape)
@@ -256,7 +273,21 @@ fun CursorBubble(
                     )
                 } else Modifier,
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .then(
+                if (reveal == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        // Its own layer, so the mask below erases letters only, never the card under them.
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            layout[0]?.let { maskUntyped(it, progress.value, fadePx) }
+                        }
+                },
+            ),
+        onTextLayout = { layout[0] = it },
         color = Color.White,
         fontSize = fontSize,
         lineHeight = fontSize * 1.18f,
@@ -268,30 +299,52 @@ fun CursorBubble(
 }
 
 /**
- * [typed] so far, followed by the rest of [full] in transparent ink so the layout is already final; the last few
- * typed letters are drawn fainter, so the words stream in rather than snap. Just [typed] when it is not a start of
- * [full].
+ * The card types its text: [key] is the line or page (a new key types again), [from] the letters already shown.
+ * The speed is the card's typing speed ([TYPE_MS_PER_CHAR]).
  */
-private fun typing(typed: String, full: String?): androidx.compose.ui.text.AnnotatedString {
-    if (full == null || full.length <= typed.length || !full.startsWith(typed)) {
-        return androidx.compose.ui.text.AnnotatedString(typed)
-    }
-    val fresh = minOf(TYPING_FADE.size, typed.length)
-    return androidx.compose.ui.text.buildAnnotatedString {
-        append(typed, 0, typed.length - fresh)
-        for (k in fresh downTo 1) {
-            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = TYPING_FADE[k - 1])))
-            append(typed[typed.length - k])
-            pop()
-        }
-        pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.Transparent))
-        append(full, typed.length, full.length)
-        pop()
-    }
-}
+data class Reveal(val key: Any, val from: Int = 0)
 
-/** Opacity of the newest typed letters, newest first. */
-private val TYPING_FADE = floatArrayOf(0.35f, 0.6f, 0.85f)
+/** How far back from the typing edge letters fade in, in em: about two letters. */
+private const val REVEAL_FADE_EM = 1.1f
+
+/**
+ * Erases what is not typed yet at [progress] letters (fractional: the edge moves between letters): the rest of the
+ * current line, with a soft fade just behind the edge, and every line after it. Right-to-left lines erase leftwards.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.maskUntyped(
+    layout: androidx.compose.ui.text.TextLayoutResult,
+    progress: Float,
+    fadePx: Float,
+) {
+    val n = layout.layoutInput.text.length
+    if (n == 0 || progress >= n) return
+    val i = progress.toInt().coerceIn(0, n - 1)
+    val line = layout.getLineForOffset(i)
+    // Past what the card can show (cut at its last line): nothing left to uncover.
+    if (layout.hasVisualOverflow && line >= layout.lineCount - 1 && i >= layout.getLineEnd(line, visibleEnd = true)) return
+    val box = layout.getBoundingBox(i)
+    val f = progress - i
+    val rtl = layout.getBidiRunDirection(i) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl
+    val edge = if (rtl) box.right - box.width * f else box.left + box.width * f
+    val top = layout.getLineTop(line)
+    val bottom = layout.getLineBottom(line)
+    val out = androidx.compose.ui.graphics.BlendMode.DstOut
+    val ink = Color.Black
+    if (rtl) {
+        drawRect(ink, Offset(0f, top), Size(edge.coerceAtLeast(0f), bottom - top), blendMode = out)
+        drawRect(
+            Brush.horizontalGradient(listOf(ink, Color.Transparent), startX = edge, endX = edge + fadePx),
+            Offset(edge, top), Size(fadePx, bottom - top), blendMode = out,
+        )
+    } else {
+        drawRect(
+            Brush.horizontalGradient(listOf(Color.Transparent, ink), startX = edge - fadePx, endX = edge),
+            Offset(edge - fadePx, top), Size(fadePx, bottom - top), blendMode = out,
+        )
+        drawRect(ink, Offset(edge, top), Size((size.width - edge).coerceAtLeast(0f), bottom - top), blendMode = out)
+    }
+    if (bottom < size.height) drawRect(ink, Offset(0f, bottom), Size(size.width, size.height - bottom), blendMode = out)
+}
 
 /** Fill of the speech pill: #111 at 96%. */
 val BubbleInk = Color(0xF5111111)

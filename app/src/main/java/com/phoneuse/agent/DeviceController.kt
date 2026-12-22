@@ -34,6 +34,9 @@ interface DeviceController {
      * can match what it sees to the numbered screen list. JPEG; null on a secure screen.
      */
     suspend fun markedScreenshot(marks: List<ScreenMark>): ByteArray? = screenshot()
+
+    /** The screen as pixels for a scroll scan (see [ScreenFrame]); null on a secure screen or where unsupported. */
+    suspend fun captureFrame(): ScreenFrame? = null
     suspend fun tap(x: Int, y: Int): Boolean
     suspend fun longPress(x: Int, y: Int): Boolean
 

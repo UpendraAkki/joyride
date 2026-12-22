@@ -41,6 +41,9 @@ internal class ReplyModule(
             stayInApp = args.bool("stay_in_app") == true,
             finishedOk = args.bool("success") != false,
             followUp = FollowUp.clean(args.str("follow_up")),
+            pointElement = runCatching { args.int("point") }.getOrNull(),
+            pointBox = (args["box"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toDoubleOrNull() }
+                ?.takeIf { it.size == 4 },
         )
         else -> ToolResult("ERROR: unknown tool $name", null, null, null)
     }
@@ -159,6 +162,16 @@ internal class ReplyModule(
                             "string",
                             "One short question to the user: the natural next step you could do for them, or what " +
                                 "they must answer or decide. The app decides whether to show it. \"\" only when nothing follows.",
+                        ),
+                        "point" to prop(
+                            "integer",
+                            "Optional: the number of the one element on the screen now that your reply is about. " +
+                                "The app points at it and outlines it. Leave it out otherwise.",
+                        ),
+                        "box" to arr(
+                            num(),
+                            "Optional, only for a thing with no element number (part of a picture or video): its box " +
+                                "on the latest screenshot as [ymin, xmin, ymax, xmax], each 0-1000.",
                         ),
                         "stay_in_app" to prop(
                             "boolean",

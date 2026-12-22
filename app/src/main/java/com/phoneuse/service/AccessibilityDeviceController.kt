@@ -119,6 +119,13 @@ class AccessibilityDeviceController(
     private var typedInto: Triple<UiNode, AccessibilityNodeInfo, String>? = null
 
     /** Place the handoff using the last screen we already showed, without reading the app during private input. */
+    /** The app's buttons and fields on the last screen read (any app window), for placing the folded dock. */
+    internal fun lastShownTargets(width: Int, height: Int): List<com.phoneuse.screen.Bounds> {
+        val screen = synchronized(shown) { shown.firstOrNull()?.snap } ?: return emptyList()
+        if (screen.displayWidth != width || screen.displayHeight != height) return emptyList()
+        return HandoffWindows(screen.appRoots.map { it.windowId }.toSet()).controlsFrom(screen, width, height).targets
+    }
+
     internal fun lastShownControls(windows: HandoffWindows, width: Int, height: Int): HandoffControls {
         val screen = synchronized(shown) { shown.firstOrNull()?.snap } ?: return HandoffControls()
         return windows.controlsFrom(screen, width, height)
@@ -237,6 +244,64 @@ class AccessibilityDeviceController(
         return out.toByteArray()
     }
 
+    override suspend fun captureFrame(): com.phoneuse.agent.ScreenFrame? {
+        val bitmap = (capture(copyPixels = true) as? ShotResult.Ok)?.bitmap ?: return null
+        return BitmapFrame(bitmap)
+    }
+
+    /** A captured screen kept for a scan: brightness rows to measure a scroll, JPEG strips at the screenshot scale. */
+    private class BitmapFrame(private val bitmap: Bitmap) : com.phoneuse.agent.ScreenFrame {
+        override val width: Int get() = bitmap.width
+        override val height: Int get() = bitmap.height
+
+        override fun rows(box: Bounds): IntArray {
+            val l = box.left.coerceIn(0, width - 1)
+            val r = box.right.coerceIn(l + 1, width)
+            val t = box.top.coerceIn(0, height - 1)
+            val b = box.bottom.coerceIn(t + 1, height)
+            val bands = com.phoneuse.agent.ScrollMeasure.BANDS
+            val line = IntArray(r - l)
+            val out = IntArray((b - t) * bands)
+            val bandWidth = ((r - l) / bands).coerceAtLeast(1)
+            for (y in t until b) {
+                bitmap.getPixels(line, 0, r - l, l, y, r - l, 1)
+                for (k in 0 until bands) {
+                    var sum = 0L
+                    var n = 0
+                    var x = k * bandWidth
+                    val end = if (k == bands - 1) r - l else minOf(r - l, (k + 1) * bandWidth)
+                    // Every other pixel is plenty for a row's brightness.
+                    while (x < end) {
+                        val c = line[x]
+                        sum += ((c shr 16 and 0xFF) * 3 + (c shr 8 and 0xFF) * 6 + (c and 0xFF)) / 10
+                        n++
+                        x += 2
+                    }
+                    out[(y - t) * bands + k] = if (n == 0) 0 else (sum / n).toInt()
+                }
+            }
+            return out
+        }
+
+        override fun jpeg(top: Int, bottom: Int): ByteArray? {
+            val t = top.coerceIn(0, height - 1)
+            val b = bottom.coerceIn(t + 1, height)
+            // The same scale as a whole screenshot, so a strip's text is as easy to read as the screen's.
+            val f = minOf(1f, MAX_EDGE.toFloat() / maxOf(width, height))
+            val strip = Bitmap.createBitmap(bitmap, 0, t, width, b - t)
+            val scaled = if (f < 1f) {
+                Bitmap.createScaledBitmap(strip, (width * f).toInt().coerceAtLeast(1), ((b - t) * f).toInt().coerceAtLeast(1), true)
+            } else strip
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
+            if (scaled !== strip) scaled.recycle()
+            if (strip !== bitmap) strip.recycle()
+            return out.toByteArray()
+        }
+
+        override fun recycle() = bitmap.recycle()
+    }
+
     private sealed interface ShotResult {
         class Ok(val bitmap: Bitmap) : ShotResult
         data object Allowed : ShotResult
@@ -253,7 +318,9 @@ class AccessibilityDeviceController(
             } else first
         }
         val o = overlay
-        return if (o != null) o.hiddenForCapture(run) else run()
+        // Only a capture whose pixels are kept needs the overlay off the screen. The check that the screen can be
+        // captured at all (every step) reads none: hiding the card for it made the card blink on every step.
+        return if (o != null && copyPixels) o.hiddenForCapture(run) else run()
     }
 
     /** The GPU readback and copy run off the main thread, so the overlay and event delivery do not stall. */
