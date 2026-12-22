@@ -1552,9 +1552,10 @@ class AgentLoopTest {
         val model = FakeModelClient(listOf(tap(), turn(call("finish", """{"summary":"Found 3 rides.","follow_up":"Want me to book the cheapest?"}"""))))
         val events = pilotLoop(model, pilot).run(emptyList(), "find a ride home", observeFirst = true).toList()
         assertEquals(AgentEvent.Finished("Found 3 rides.", false, "Want me to book the cheapest?", EndChoice.ASK), events.last())
-        // Asked once, with "ask" offered because there is a question to ask.
+        // Asked once, with "ask" offered because there is a question to ask; the reply named nothing to point at, so
+        // the same request asks what it is about.
         val end = pilot.asked.single { EndQuestion.NAME in it }
-        assertTrue(end.toString(), end.size == 1)
+        assertEquals(setOf(EndQuestion.NAME, PointQuestion.NAME), end)
         assertTrue(pilot.inputs.last(), "Want me to book the cheapest?" in pilot.inputs.last())
     }
 
