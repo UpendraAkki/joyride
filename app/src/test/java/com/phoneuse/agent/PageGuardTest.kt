@@ -49,6 +49,9 @@ class PageGuardTest {
         assertFalse(PageGuard.landed(results, app("com.google.android.apps.nexuslauncher", "Phone")))
         assertFalse(PageGuard.landed(results, app("com.google.android.gms", "Choose an account")))
         assertFalse(PageGuard.landed(results, app("com.android.settings", "Allow from this source")))
+        // A call coming in is never a page the bot opened.
+        assertFalse(PageGuard.landed(results, app("com.android.incallui", "Incoming call")))
+        assertFalse(PageGuard.landed(results, app("com.google.android.dialer", "Incoming call")))
     }
 
     @Test fun onlyAStepThatRanOrWasNotAskedForIsJudged() {

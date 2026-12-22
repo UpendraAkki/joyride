@@ -1510,6 +1510,67 @@ class AgentLoopTest {
         assertEquals(1, pilot.asked.count { PageGuard.NAME in it })
     }
 
+    /**
+     * As on the phone: Chrome hands the tapped link to a shop's app a moment after the tap, so the tap's own read still
+     * shows the recipe page and every read from the next model step on shows the shop (until back).
+     */
+    private fun lateShopRig(model: FakeModelClient): FakeDeviceController {
+        val recipe = browserPage("127.0.0.1:8765/chai.html", "Continue reading the full recipe")
+        val shop = ScreenSnapshot(
+            "com.flipkart.android", 1080, 2400,
+            listOf(
+                UiNode(
+                    windowId = 0, path = listOf(0), className = "android.view.ViewGroup", text = "Chai Masala Powder ₹199",
+                    contentDescription = null, hint = null, viewId = null, bounds = Bounds(0, 500, 1080, 600), clickable = true,
+                ),
+            ),
+        )
+        val dev = FakeDeviceController(listOf(recipe))
+        dev.snapshotHook = {
+            val tapAt = dev.calls.indexOfLast { it.startsWith("click(") || it.startsWith("tap(") }
+            val backAt = dev.calls.indexOfLast { it.startsWith("globalAction(") }
+            if (tapAt >= 0 && backAt < tapAt && model.calls >= 2) shop else recipe
+        }
+        return dev
+    }
+
+    // The next step would tap a stale element: stopped because the screen changed, and the shop that changed it is
+    // judged then: back, and the model is told its last tap opened it.
+    @Test fun aShopThatOpensLateIsJudgedWhenItStopsTheNextStep() = runTest {
+        val model = FakeModelClient(listOf(tap(), tap(), finish()))
+        val dev = lateShopRig(model)
+        val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
+        pilotLoop(model, pilot, dev = dev).run(emptyList(), "how much ginger does this chai recipe need", observeFirst = true).toList()
+        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("globalAction(") })
+        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("click(") || it.startsWith("tap(") })
+        val told = model.inputs[2].filterIsInstance<InputItem.FunctionOutput>().last().output
+        assertTrue(told, told.contains("com.flipkart.android a moment later") && told.contains("Do not open it again"))
+    }
+
+    // A wait in between keeps the tap's page under watch: the scroll that would touch the shop does not run.
+    @Test fun aShopThatOpensLateIsNotTouched() = runTest {
+        val model = FakeModelClient(listOf(tap(), turn(call("wait", """{"ms":500}""")), turn(call("scroll", """{"direction":"down"}""")), finish()))
+        val dev = lateShopRig(model)
+        val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
+        pilotLoop(model, pilot, dev = dev).run(emptyList(), "how much ginger does this chai recipe need", observeFirst = true).toList()
+        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("globalAction(") })
+        assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("swipe(") || it.startsWith("scroll") })
+        val told = model.inputs[3].filterIsInstance<InputItem.FunctionOutput>().last().output
+        assertTrue(told, told.contains("This step did not run"))
+        assertEquals(1, pilot.asked.count { PageGuard.NAME in it })
+    }
+
+    // The same late page, found on the task: nothing goes back and the step runs.
+    @Test fun aLatePageTheTaskNeedsIsTouchedAsUsual() = runTest {
+        val model = FakeModelClient(listOf(tap(), turn(call("wait", """{"ms":500}""")), tap(), finish()))
+        val dev = lateShopRig(model)
+        val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.ON_TASK, 0.9)) else emptyMap() }
+        pilotLoop(model, pilot, dev = dev).run(emptyList(), "buy chai masala on flipkart", observeFirst = true).toList()
+        assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("globalAction(") })
+        assertEquals(dev.calls.toString(), 2, dev.calls.count { it.startsWith("click(") || it.startsWith("tap(") })
+        assertEquals(1, pilot.asked.count { PageGuard.NAME in it })
+    }
+
     @Test fun aPageTheTaskNeedsStands() = runTest {
         val dev = shopRig()
         val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.ON_TASK, 0.9)) else emptyMap() }
@@ -1606,6 +1667,39 @@ class AgentLoopTest {
         val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
         assertEquals(AgentEvent.Finished("완료"), events.last())
         assertEquals(4, model.calls)
+    }
+
+    // Sent back as unsupported, the bot went to look and answered again: the free review looks once more. Still
+    // unsupported (a price not the one on the page), the reply ends the run marked unconfirmed: no second main-model call.
+    @Test fun aReplyStillUnsupportedAfterLookingAgainIsMarkedUnconfirmed() = runTest {
+        val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer(FinishReview.UNSUPPORTED, 0.9)) else emptyMap() }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish(), tap(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(6, model.calls)
+        assertEquals(2, pilot.asked.count { FinishReview.NAME in it })
+        assertEquals("완료\n\n${FinishReview.UNCONFIRMED}", (events.last() as AgentEvent.Finished).summary)
+    }
+
+    @Test fun aReplyBackedAfterLookingAgainStandsAsItIs() = runTest {
+        var reviews = 0
+        val pilot = FakePilot { q ->
+            if (FinishReview.NAME !in q) emptyMap()
+            else mapOf(FinishReview.NAME to PilotAnswer(if (reviews++ == 0) FinishReview.UNSUPPORTED else "complete", 0.9))
+        }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish(), tap(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(6, model.calls)
+        assertEquals("완료", (events.last() as AgentEvent.Finished).summary)
+    }
+
+    // The same reply sent again with nothing done in between: not reviewed a second time, and never marked.
+    @Test fun aReplySentBackAndRepeatedIsNotReviewedTwice() = runTest {
+        val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer(FinishReview.UNSUPPORTED, 0.9)) else emptyMap() }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(5, model.calls)
+        assertEquals(1, pilot.asked.count { FinishReview.NAME in it })
+        assertEquals("완료", (events.last() as AgentEvent.Finished).summary)
     }
 
     @Test fun withoutAReviewTheUsualCheckStays() = runTest {

@@ -203,7 +203,7 @@ fun AgentCursor(
                 mine = say.mine,
                 reveal = say.reveal,
             )
-            greeting -> CardFace(LABEL_KEY, tr("Let's go!", "가볼게요!"), lines = 3)
+            greeting -> CardFace(LABEL_KEY, tr("Let's Do this!", "가볼게요!"), lines = 3)
             labelFresh -> CardFace(LABEL_KEY, cursor?.label.orEmpty(), lines = 3)
             else -> CardFace(LABEL_KEY, "", lines = 3)
         }

@@ -68,9 +68,15 @@ internal object FollowUp {
     const val MAX_CHARS = 200
 
     fun clean(text: String?): String? {
-        val q = text?.replace(Regex("\\s+"), " ")?.trim()?.take(MAX_CHARS)?.ifBlank { null } ?: return null
+        val q = text?.replace(Regex("\\s+"), " ")?.trim()?.trim(*QUOTES)?.trim()?.take(MAX_CHARS)?.ifBlank { null } ?: return null
+        // No question at all: quote marks or dashes only (the model wrote `""` for none), or a word for none.
+        if (q.count { it.isLetter() } < MIN_LETTERS || NONE.matches(q.lowercase())) return null
         return q.takeUnless { FILLER.containsMatchIn(it.lowercase()) }
     }
+
+    private const val MIN_LETTERS = 2
+    private val QUOTES = charArrayOf('"', '\'', '`', '\u201C', '\u201D', '\u2018', '\u2019')
+    private val NONE = Regex("""(?:none|null|nil|n/?a|nothing|empty|no follow[- ]?up)[.!]?""")
 
     private val FILLER = Regex(
         """\banything else\b|^anything more\b|^let me know if|^how (?:else )?can i (?:help|assist)""" +

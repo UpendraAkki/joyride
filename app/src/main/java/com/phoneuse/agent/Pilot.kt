@@ -141,7 +141,7 @@ internal object PilotMoves {
 /** What the decision model made of a finish: sure it is complete, or sure a part is missing (and which kind). */
 internal sealed interface FinishVerdict {
     data object Complete : FinishVerdict
-    data class Incomplete(val note: String) : FinishVerdict
+    data class Incomplete(val note: String, val unsupported: Boolean = false) : FinishVerdict
 }
 
 /**
@@ -152,6 +152,11 @@ internal sealed interface FinishVerdict {
  */
 internal object FinishReview {
     const val NAME = "review"
+    const val UNSUPPORTED = "unsupported"
+
+    /** Added to a reply the review still found unsupported after sending it back once (no second main-model call). */
+    const val UNCONFIRMED = "Note: I couldn't confirm all of this on the screen, so please double-check it."
+    const val UNCONFIRMED_KO = "참고: 화면에서 다 확인하지 못했어요. 한 번 더 확인해 주세요."
     /**
      * How sure the decision model must be that all is done to skip the check, and that something is missing to name
      * it. "complete" as its leading answer is enough: on the phone, a check sent back on a merely unsure review
@@ -200,9 +205,10 @@ internal object FinishReview {
                     "checked, or a setting, schedule or condition not set",
                 "missing_detail" to "The reply leaves out a detail the user asked for, such as a rating, price, time, date, " +
                     "name, title, count or link",
-                "unsupported" to "The reply states facts that nothing in this run could have shown: no app, page or search " +
-                    "where they would appear was opened, or the page it relies on shows no such results (empty, still " +
-                    "loading, an error), so they were guessed, remembered or made up",
+                UNSUPPORTED to "The reply states facts that nothing in this run could have shown: no app, page or search " +
+                    "where they would appear was opened, the page it relies on shows no such results (empty, still " +
+                    "loading, an error), or what it says about the page now on screen differs from it (other prices, " +
+                    "numbers or names), so they were guessed, remembered or made up",
             ),
         ),
     )
@@ -212,7 +218,7 @@ internal object FinishReview {
         val a = reply.answers[NAME] ?: return null
         return when {
             a.choice == "complete" -> FinishVerdict.Complete.takeIf { a.confidence >= COMPLETE_CONFIDENCE }
-            a.confidence >= MISSING_CONFIDENCE -> NOTES[a.choice]?.let { FinishVerdict.Incomplete(it) }
+            a.confidence >= MISSING_CONFIDENCE -> NOTES[a.choice]?.let { FinishVerdict.Incomplete(it, a.choice == UNSUPPORTED) }
             else -> null
         }
     }

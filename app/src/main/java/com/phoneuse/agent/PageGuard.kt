@@ -24,6 +24,15 @@ internal object PageGuard {
     val TOUCH_TOOLS = setOf("tap", "long_press", "type_text", "swipe", "batch")
 
     /**
+     * Steps that touch the screen: before one runs, a page the last tap opened a moment late (a browser handing a link
+     * to a shop's app after the tap's own read) is judged first.
+     */
+    val LATE_CHECKED = TOUCH_TOOLS + "scroll"
+
+    /** Steps that move the phone themselves: after one, what comes up is no longer the last tap's doing. */
+    val MOVES = LATE_CHECKED + setOf("press_key", "open_app", "open_uri")
+
+    /**
      * Screens a step opens on purpose, never judged: system dialogs (a permission, an installer), Settings (opened to
      * grant something), Google's sign-in and account pickers, and our own app.
      */
@@ -38,6 +47,9 @@ internal object PageGuard {
 
     /** The home screen: a tap that closed the app lands there, and back cannot leave it. */
     private fun launcher(pkg: String) = "launcher" in pkg || pkg == "com.miui.home"
+
+    /** A phone call's screen (an incoming call can come up at any moment): never the bot's to leave. */
+    private fun inCall(pkg: String) = "incallui" in pkg || pkg.endsWith(".dialer") || pkg == "com.android.server.telecom"
 
     /** The step ran: not refused, stale, interrupted or failed; for a batch, its first action ran. */
     fun ran(call: InputItem.FunctionCall, output: String): Boolean {
@@ -85,7 +97,7 @@ internal object PageGuard {
         val b = before ?: return false
         val a = after ?: return false
         val pkg = a.packageName ?: return false
-        if (pkg in SYSTEM || launcher(pkg) || a.captureBlocked) return false
+        if (pkg in SYSTEM || launcher(pkg) || inCall(pkg) || a.captureBlocked) return false
         if (pkg != b.packageName) return b.packageName != null
         val was = address(b)?.let(::host) ?: return false
         val now = address(a)?.let(::host) ?: return false
@@ -128,11 +140,16 @@ internal object PageGuard {
         }
     }
 
-    /** What the model is told in place of the step's result. */
-    fun note(verdict: Verdict, screen: CompressedScreen): String {
+    /**
+     * What the model is told in place of the step's result. [late]: the page came up after the last step's own read,
+     * and this step (which would have touched it) did not run.
+     */
+    fun note(verdict: Verdict, screen: CompressedScreen, late: Boolean = false): String {
         val where = address(screen)?.let(::host) ?: screen.packageName ?: "the page"
-        return "That step opened $where, which ${verdict.note}. Nothing there was touched and the phone went back. " +
-            "Pick what the task needs instead."
+        val opened = if (late) "Your last step opened $where a moment later" else "That step opened $where"
+        val untouched = if (late) "This step did not run, nothing there was touched" else "Nothing there was touched"
+        return "$opened, which ${verdict.note}. $untouched and the phone went back. Do not open it again: pick what " +
+            "the task needs instead."
     }
 
     /** Refused at once: the phone is still on a page found off the task or unsafe. */

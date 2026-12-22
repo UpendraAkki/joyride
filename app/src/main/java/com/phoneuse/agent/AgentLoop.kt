@@ -472,6 +472,10 @@ class AgentLoop(
             }
         }
         var finishChecked = false
+        // Where the check sent the reply back (actions so far), and whether the reply that ends the run is one the
+        // free review still could not find on the screen after that.
+        var checkedAt = -1
+        var unconfirmed = false
         // The user said no to a confirmation: nothing but finish runs after it (see UserDeclined). Told once and
         // still not finishing, the run ends with a plain line.
         var declined = false
@@ -503,21 +507,19 @@ class AgentLoop(
         var blockedPage: String? = null
         // The last step landed on such a page and the phone went back: the main model picks the next step.
         var pageGuarded = false
+        // The screen before the last tap or link that ran without a new page showing in its own read. A link a browser
+        // hands to an app opens a moment later (seen on the phone: the read still showed the browser, or no app at all
+        // mid-switch), and the bot then tapped and scrolled the shop it landed in. Such a page is judged before it is
+        // touched, or when a step is stopped because the screen changed.
+        var landFrom: CompressedScreen? = null
         /**
-         * A tap or link that landed on a page the task never asked for, or on a scam or spam page: the phone goes
-         * back at once and the model hears why, in place of the step's result. One free decision request, only when
-         * the step changed the site or app; never after the user's no.
+         * The decision model's verdict on [landed], a page a step opened: off the task or unsafe, the phone goes back
+         * and the model hears why. Null when the page stands (on the task, or the model is unsure).
          */
-        suspend fun guardPage(call: InputItem.FunctionCall, before: CompressedScreen?, result: ToolResult): ToolResult {
-            val landed = result.screen
-            if (declined || call.name !in PageGuard.TOOLS || landed == null || !PageGuard.landed(before, landed)) return result
-            // A step that did not run (stale, interrupted, refused) did not open what is on screen now: an incoming
-            // call or an app the user switched to is not the bot's to leave.
-            if (!PageGuard.ran(call, result.output)) return result
-            // The user asked for exactly this tap ("post it", "open that link").
-            if (PageGuard.userAuthorized(call)) return result
-            val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions)) ?: return result
-            TRACE.info("page guard step=$step ${PageGuard.page(landed)} -> $verdict")
+        suspend fun judgeLanding(landed: CompressedScreen, late: Boolean): ToolResult? {
+            landFrom = null
+            val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions)) ?: return null
+            TRACE.info("page guard step=$step ${PageGuard.page(landed)} -> $verdict${if (late) " (late)" else ""}")
             val back = executor.execute(InputItem.FunctionCall("guard$step", "press_key", """{"key":"back"}"""), landed)
             // Back did not leave it (a page that traps back): nothing on it is touched while the phone is there.
             blockedPage = PageGuard.page(landed)?.takeIf { it == PageGuard.page(back.screen) }
@@ -525,7 +527,46 @@ class AgentLoop(
             // A detour the guard undid is not a route to replay (replays are not guarded).
             recorder.loopSeen()
             trail += "went back from ${PageGuard.page(landed)}"
-            return back.copy(output = PageGuard.note(verdict, landed) + "\n\n" + back.output)
+            return back.copy(output = PageGuard.note(verdict, landed, late) + "\n\n" + back.output)
+        }
+        /**
+         * A tap or link that landed on a page the task never asked for, or on a scam or spam page: the phone goes
+         * back at once and the model hears why, in place of the step's result. One free decision request, only when
+         * the step changed the site or app; never after the user's no.
+         */
+        suspend fun guardPage(call: InputItem.FunctionCall, before: CompressedScreen?, result: ToolResult): ToolResult {
+            if (declined) return result
+            val landed = result.screen
+            // A step that did not run (stale, interrupted, refused) did not open what is on screen now: an incoming
+            // call or an app the user switched to is not the bot's to leave. Unless the last tap's page came up late
+            // and is what stopped it ("the screen changed since you read it").
+            if (!PageGuard.ran(call, result.output)) {
+                val from = landFrom
+                if (from == null || landed == null || !PageGuard.landed(from, landed)) return result
+                return judgeLanding(landed, late = true) ?: result
+            }
+            if (call.name !in PageGuard.TOOLS) {
+                if (call.name in PageGuard.MOVES) landFrom = null
+                return result
+            }
+            // The user asked for exactly this tap ("post it", "open that link").
+            if (PageGuard.userAuthorized(call)) {
+                landFrom = null
+                return result
+            }
+            if (landed == null || !PageGuard.landed(before, landed)) {
+                // Nothing new in the step's own read: a page it opens late is judged before the bot touches it.
+                landFrom = before
+                return result
+            }
+            return judgeLanding(landed, late = false) ?: result
+        }
+        /** Before [call] touches the screen: the page the last tap opened a moment late, judged first (see landFrom). */
+        suspend fun lateLanding(call: InputItem.FunctionCall): ToolResult? {
+            val from = landFrom ?: return null
+            val now = current ?: return null
+            if (declined || call.name !in PageGuard.LATE_CHECKED || !PageGuard.landed(from, now)) return null
+            return judgeLanding(now, late = true)
         }
         /** True when [call] would touch the page found off the task or unsafe, which the phone is still on. */
         fun blockedHere(call: InputItem.FunctionCall): Boolean {
@@ -550,7 +591,11 @@ class AgentLoop(
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
             // After the user's no, the request is meant to stay part-done: no review pushes to finish it.
-            if (declined || !finishCheck || finishChecked || !deviceUsed || step < minSteps) return null
+            if (declined || !finishCheck || !deviceUsed || step < minSteps) return null
+            // Sent back once already: never a second main-model call. When the run went on to look (actions since), the
+            // free review looks once more, and a reply still not backed by the screen is marked so the user knows.
+            val again = finishChecked
+            if (again && (checkedAt < 0 || trail.size <= checkedAt || pilot == null || pilotDown)) return null
             // One request: the review, and where the screen goes if the reply stands.
             val pointOn = if (wantPoint && pilot != null && !pilotDown) pointScreen() else null
             val shot = if (pilot?.takesImages == true && !pilotDown) executor.reviewShot() else null
@@ -567,12 +612,18 @@ class AgentLoop(
             if (reply != null) reviewedEnd = Triple(trail.size, followUp != null, EndQuestion.choice(reply))
             if (reply != null && wantPoint) reviewedPoint = trail.size to PointQuestion.element(reply)
             val verdict = reply?.let(FinishReview::verdict)
+            if (again) {
+                checkedAt = -1
+                unconfirmed = (verdict as? FinishVerdict.Incomplete)?.unsupported == true
+                return null
+            }
             if (verdict == FinishVerdict.Complete) return null
             // The review answered but is not sure anything is missing: the reply stands. Sent back anyway, the same
             // reply came back on the phone (missing_part at 0.40, then an identical answer): one main-model call for
             // nothing. Without a review (no decision model, or it failed) the usual check still applies.
             if (verdict == null && reply?.answers?.get(FinishReview.NAME) != null) return null
             finishChecked = true
+            checkedAt = trail.size
             return (verdict as? FinishVerdict.Incomplete)?.let { "$FINISH_CHECK\n${it.note}" } ?: FINISH_CHECK
         }
         /**
@@ -596,6 +647,12 @@ class AgentLoop(
         }
         /** The element the decision model picked for the reply on the screen as it is now, if it was asked. */
         fun pickedPoint(): Int? = reviewedPoint?.takeIf { it.first == trail.size }?.second
+        /** The reply, with a line saying so when the second review still could not find it on the screen. */
+        fun confirmedOr(reply: String): String {
+            if (!unconfirmed) return reply
+            val korean = lastUserWords.any { it in '\uAC00'..'\uD7A3' }
+            return reply + "\n\n" + if (korean) FinishReview.UNCONFIRMED_KO else FinishReview.UNCONFIRMED
+        }
         // A reply in Korean to a user who wrote in another language goes back once (see ReplyLanguage).
         var languageChecked = false
         fun wrongLanguage(answer: String): Boolean {
@@ -625,6 +682,7 @@ class AgentLoop(
                 declineBounces = 0
                 // "Yes, buy it there": the user's own words may send the bot to a page the guard turned away from.
                 blockedPage = null
+                landFrom = null
             }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             val pilotScreen = current
@@ -648,11 +706,14 @@ class AgentLoop(
                     stepStarts += input.size
                     if (call.name in WORK_TOOLS) worked = true
                     val actionId = if (call.name !in QUIET_TOOLS) progress.start(pilotAction, call) else null
-                    val executed = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
-                        .also { recorder.step(call, pilotScreen, it.output) }
-                    // The judge of a page it opened reads the step that opened it, as on the main path.
-                    trail += pilotAction
-                    val result = guardPage(call, pilotScreen, executed)
+                    // The page the last tap opened a moment late: judged before this step touches it, which then does not run.
+                    val result = lateLanding(call) ?: run {
+                        val executed = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
+                            .also { recorder.step(call, pilotScreen, it.output) }
+                        // The judge of a page it opened reads the step that opened it, as on the main path.
+                        trail += pilotAction
+                        guardPage(call, pilotScreen, executed)
+                    }
                     progress.complete(actionId, call.name, result, observations)
                     noteScroll(call, pilotScreen)
                     if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(pilotAction, pilotScreen)
@@ -767,7 +828,7 @@ class AgentLoop(
                     input += InputItem.AssistantText(text)
                     continue
                 }
-                emit(AgentEvent.Finished(text, end = endFor(text, null)))
+                emit(AgentEvent.Finished(confirmedOr(text), end = endFor(text, null)))
                 return
             }
             // The model's own reasoning goes back in, so the next step remembers its plan and what it tried.
@@ -845,11 +906,14 @@ class AgentLoop(
                 val screenBefore = current
                 val before = current?.packageName
                 toolNames += call.name
-                if (call.name !in QUIET_TOOLS) trail += journalAction
+                // The page the last tap opened a moment late: judged before this step touches it, which then does not run.
+                val late = if (call.name == RouteReplay.TOOL && routes != null) null else lateLanding(call)
+                if (call.name !in QUIET_TOOLS && late == null) trail += journalAction
                 noteScroll(call, current)
                 if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(journalAction, current)
                 if (call.name == "delegate" && helper != null) {
                     pilotBlocked = true
+                    landFrom = null
                     input += call
                     if (!helper.available) {
                         addOutput(InputItem.FunctionOutput(call.callId, HELPER_DOWN), null)
@@ -864,7 +928,10 @@ class AgentLoop(
                     continue
                 }
                 val onFact: suspend (ActionFact) -> Unit = { progress.recordFact(actionId, it) }
-                val result = if (call.name == RouteReplay.TOOL && routes != null) {
+                val result = if (late != null) {
+                    late
+                } else if (call.name == RouteReplay.TOOL && routes != null) {
+                    landFrom = null
                     withActionFacts(onFact) { record -> RouteReplay.run(call, current, routes, executor, recorder, record) }
                 } else if (blockedHere(call)) {
                     ToolResult(PageGuard.REFUSED, current, null, null)
@@ -949,7 +1016,7 @@ class AgentLoop(
                         // Placed on a fresh read: the screen may have moved since the model saw it.
                         current?.let { executor.livePoint(it, result.pointElement ?: named, result.pointBox) }
                     }
-                    emit(AgentEvent.Finished(summary, stayHonoured, result.followUp, end, point))
+                    emit(AgentEvent.Finished(confirmedOr(summary), stayHonoured, result.followUp, end, point))
                     return
                 }
             }
