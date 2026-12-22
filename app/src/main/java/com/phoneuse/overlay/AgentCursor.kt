@@ -210,12 +210,33 @@ fun AgentCursor(
             label = "arrowRoom",
         )
         val edge = gap + arrowRoom
-        // Level with the eyes, on whichever side has room.
+        // Level with the eyes, on whichever side has room. A card too wide for either side goes under the cursor (over
+        // it near the bottom of the screen): pushed in from the edge, it used to sit on top of the cursor.
         val eyesY = tip.y + sizePx * (10f / 28f - EYE_CURSOR_TIP) * 1.6f
-        val rightX = tip.x + sizePx * (1f - EYE_CURSOR_TIP) + gap
-        val onLeft = rightX + pill.width > w - gap
-        val px = (if (onLeft) tip.x - sizePx * EYE_CURSOR_TIP - gap - pill.width else rightX).coerceIn(edge, (w - pill.width - edge).coerceAtLeast(edge))
-        val py = (eyesY - pill.height / 2f).coerceIn(gap, (h - pill.height - gap).coerceAtLeast(gap))
+        val cursorLeft = tip.x - sizePx * EYE_CURSOR_TIP
+        val cursorRight = cursorLeft + sizePx
+        val cursorTop = tip.y - sizePx * EYE_CURSOR_TIP
+        val cursorBottom = cursorTop + sizePx
+        val rightX = cursorRight + gap
+        val leftX = cursorLeft - gap - pill.width
+        val side = when {
+            rightX + pill.width <= w - gap -> CardSide.RIGHT
+            leftX >= gap -> CardSide.LEFT
+            cursorBottom + gap + pill.height <= h - gap -> CardSide.BELOW
+            else -> CardSide.ABOVE
+        }
+        val rawX = when (side) {
+            CardSide.RIGHT -> rightX
+            CardSide.LEFT -> leftX
+            else -> (cursorLeft + cursorRight) / 2f - pill.width / 2f
+        }
+        val rawY = when (side) {
+            CardSide.BELOW -> cursorBottom + gap
+            CardSide.ABOVE -> cursorTop - gap - pill.height
+            else -> eyesY - pill.height / 2f
+        }
+        val px = rawX.coerceIn(edge, (w - pill.width - edge).coerceAtLeast(edge))
+        val py = rawY.coerceIn(gap, (h - pill.height - gap).coerceAtLeast(gap))
         val maxWidth = with(density) { (w * 0.68f).toDp() }
         Box(
             Modifier
@@ -226,7 +247,12 @@ fun AgentCursor(
                     val s = 0.92f + 0.08f * appear
                     scaleX = s
                     scaleY = s
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (onLeft) 1f else 0f, 0.5f)
+                    transformOrigin = when (side) {
+                        CardSide.RIGHT -> androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                        CardSide.LEFT -> androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                        CardSide.BELOW -> androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        CardSide.ABOVE -> androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                    }
                 },
         ) {
             PagedCard(
@@ -265,6 +291,9 @@ fun AgentCursor(
 }
 
 private val JoyrideBlue = androidx.compose.ui.graphics.Color(0xFF347AFF)
+
+/** Where the card sits around the cursor. */
+private enum class CardSide { RIGHT, LEFT, BELOW, ABOVE }
 
 /** The held card's arrows: this far beyond its edge, and this wide (see [PagedCard]). */
 private val CARD_ARROW_OUTSET = 4.dp
