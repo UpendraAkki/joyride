@@ -66,10 +66,12 @@ private fun Ring(box: FocusBox, onGone: (Long) -> Unit) {
     Spacer(
         Modifier.fillMaxSize().drawWithCache {
             val pad = 4.dp.toPx()
-            val left = b.left - pad
-            val top = b.top - pad
-            val w = (b.right - b.left) + 2 * pad
-            val h = (b.bottom - b.top) + 2 * pad
+            // Kept on screen: around a full-width row the padding would push both sides past the edges.
+            val edge = 3.dp.toPx()
+            val left = (b.left - pad).coerceAtLeast(edge)
+            val top = (b.top - pad).coerceAtLeast(edge)
+            val w = ((b.right + pad).coerceAtMost(size.width - edge) - left).coerceAtLeast(1f)
+            val h = ((b.bottom + pad).coerceAtMost(size.height - edge) - top).coerceAtLeast(1f)
             // Sized to the thing: a small button gets small corners, a card or a picture rounder ones.
             val radius = minOf(14.dp.toPx(), minOf(w, h) / 3f)
             val outline = Path().apply {

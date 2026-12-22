@@ -256,8 +256,11 @@ fun AgentCursor(
                 rawY.coerceIn(gap, (h - pill.height - gap).coerceAtLeast(gap)),
             )
         }
-        // Pointing at something: the first side that fits and leaves it in view.
-        val clear = avoid?.let { a ->
+        // Pointing at something: the first side that fits and leaves it in view. Once the outline goes (the person
+        // scrolled or moved on), the card keeps clear of where it was instead of jumping onto it, until the cursor moves.
+        val keptAvoid = remember(to) { arrayOfNulls<com.phoneuse.screen.Bounds>(1) }
+        if (avoid != null) keptAvoid[0] = avoid
+        val clear = (avoid ?: keptAvoid[0])?.let { a ->
             CardSide.entries.firstOrNull { s ->
                 fits(s) && at(s).let { o ->
                     o.x >= a.right || o.x + pill.width <= a.left || o.y >= a.bottom || o.y + pill.height <= a.top

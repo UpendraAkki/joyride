@@ -166,7 +166,8 @@ internal class ReplyModule(
                         "point" to prop(
                             "integer",
                             "Optional: the number of the one element on the screen now that your reply is about. " +
-                                "The app points at it and outlines it. Leave it out otherwise.",
+                                "The app points at it and outlines it. Leave it out otherwise. The user never sees element numbers, " +
+                                "so the summary never mentions them.",
                         ),
                         "box" to arr(
                             num(),
