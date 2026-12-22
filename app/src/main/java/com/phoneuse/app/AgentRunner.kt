@@ -607,7 +607,9 @@ class AgentRunner(
             )
             steps = st.runSteps
             steering = queue
-            loop.run(history, message.text, observeFirst = observeFirst, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
+            // The date and time go with every run: the model has no clock (it named the wrong day without it).
+            val runNote = listOfNotNull(AgentPrompt.timeNote(java.time.ZonedDateTime.now()), memoryNote).joinToString("\n\n")
+            loop.run(history, message.text, observeFirst = observeFirst, images = message.images, attached = attachments.isNotEmpty(), note = runNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
                         st.modelCalls.incrementAndGet()
@@ -857,10 +859,12 @@ class AgentRunner(
         val last = when (end) {
             is TaskEnd.Usual -> e.overlay.release(if (e.cancelled || end.returnToChat) 0 else RESULT_LINGER_MS, runJob)
             TaskEnd.Back -> e.overlay.release(0, runJob)
-            // The overlay outlives the run: a new task can start while the reply or question is still up.
-            TaskEnd.Stay -> e.overlay.keep(minOf(showMs(answer.orEmpty()), EndOfTask.STAY_MAX_MS), null, {}, runJob)
+            // The overlay outlives the run: a new task can start while the reply or question is still up. Words the user
+            // types or says to it then go on in the same chat, about the screen they are on.
+            TaskEnd.Stay -> e.overlay.keep(minOf(showMs(answer.orEmpty()), EndOfTask.STAY_MAX_MS), null, { text ->
+                if (id != null) send(id, text, Source.APP, observeFirst = true)
+            }, runJob)
             is TaskEnd.Ask -> e.overlay.keep(0, end.question, { reply ->
-                // The answer goes on in the same chat, about the screen the user is on.
                 if (id != null) send(id, reply, Source.APP, observeFirst = true)
             }, runJob)
         }

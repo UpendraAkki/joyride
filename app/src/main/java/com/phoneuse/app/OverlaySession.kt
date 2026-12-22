@@ -151,7 +151,11 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
                 if (engagements == generation) guarded("hide") { manager.hide() }
             }
             guarded("setBlocking") { manager.setBlocking(false) }
-            manager.onSteer = { false }
+            // An instruction typed into the kept dock is not lost: it goes on as the next message.
+            manager.onSteer = { text ->
+                onAnswer(text)
+                true
+            }
             manager.onStop = { hideIfStillOurs() }
             kept = ::hideIfStillOurs
             // Detached from this run: releaseNow() at its completion leaves the overlay alone.

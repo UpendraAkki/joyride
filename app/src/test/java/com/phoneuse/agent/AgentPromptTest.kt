@@ -139,4 +139,11 @@ class AgentPromptTest {
         assertFalse("가".repeat(501) in prompt)
         assertTrue("가".repeat(500) in prompt)
     }
+
+    @Test
+    fun theTimeNoteGivesTheLocalDayDateAndTime() {
+        val now = java.time.ZonedDateTime.of(2026, 12, 22, 9, 45, 0, 0, java.time.ZoneId.of("Asia/Kolkata"))
+        assertEquals("Now on the user's phone: Tuesday 22 December 2026, 09:45 (Asia/Kolkata, UTC+05:30).", AgentPrompt.timeNote(now))
+    }
 }
+

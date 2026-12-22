@@ -222,6 +222,15 @@ object AgentPrompt {
      * The "기억" block of [memories] (already chosen and budgeted by [MemoryRanker.top]), sent as a developer
      * message just before the user's message; null when memory is off or nothing matched.
      */
+    /**
+     * The phone's local date and time, for the run's note: the model has no clock of its own, and without this it
+     * guesses "today" (and the weekday) from whatever it last saw. In English, like all text the model reads.
+     */
+    fun timeNote(now: java.time.ZonedDateTime): String =
+        "Now on the user's phone: " +
+            now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", java.util.Locale.ENGLISH)) +
+            " (" + now.zone.id + ", UTC" + now.offset.id.replace("Z", "+00:00") + ")."
+
     fun memoryNote(memories: List<MemoryRanker.Scored>, memoryOn: Boolean): String? =
         if (!memoryOn || memories.isEmpty()) null else MEMORY_HEADER + "\n" + MemoryRanker.block(memories)
 
