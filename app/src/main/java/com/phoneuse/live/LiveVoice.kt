@@ -50,6 +50,9 @@ object LiveVoice {
     private const val NOTICE_MS = 2500L
     private const val PENDING_MS = 12_000L
 
+    /** After "stop", how long the next words still go on in the stopped task's chat, without a "yes" first. */
+    private const val AFTER_STOP_MS = 15_000L
+
     private val main = Handler(Looper.getMainLooper())
     private val _on = MutableStateFlow(false)
     val on: StateFlow<Boolean> = _on.asStateFlow()
@@ -80,6 +83,13 @@ object LiveVoice {
     /** A task heard while idle, waiting for "yes" or a tap on Start: nothing overheard starts on its own. */
     private var pending: String? = null
     private var pendingUntil = 0L
+
+    /**
+     * The chat of a task just stopped by voice. Words said right after a "stop" are the new instruction: they run at
+     * once in that chat, which keeps the steps the stopped task took as context.
+     */
+    private var stoppedChat: Long? = null
+    private var stoppedUntil = 0L
     private var pillText = ""
 
     fun toggle(context: Context) {
@@ -201,8 +211,11 @@ object LiveVoice {
             null -> Unit
             LiveRouter.Heard.Off -> turnOff()
             LiveRouter.Heard.Stop -> if (runner.running.value) {
+                stoppedChat = runner.activeConversation.value
+                stoppedUntil = SystemClock.uptimeMillis() + AFTER_STOP_MS
+                pending = null
                 runner.stop()
-                note(tr("Stopped", "멈췄어요"))
+                note(tr("Stopped. What should I do instead?", "멈췄어요. 대신 뭘 할까요?"))
             }
             is LiveRouter.Heard.Say -> if (runner.running.value) {
                 pending = null
@@ -218,7 +231,14 @@ object LiveVoice {
             } else {
                 val waiting = pending
                 val answer = if (waiting != null) LiveRouter.yesNo(heard.text) else null
+                val chat = stoppedChat?.takeIf { SystemClock.uptimeMillis() < stoppedUntil }
                 when {
+                    // Right after "stop": the new instruction, at once, in the stopped task's chat.
+                    chat != null && waiting == null && LiveRouter.clear(heard.text, recognizer?.lastConfidence) -> {
+                        stoppedChat = null
+                        val result = AssistSession.sender.submit(heard.text, chat) {}
+                        if (result is SubmitResult.Blocked) note(result.reason)
+                    }
                     answer == true -> startPending()
                     answer == false -> pending = null
                     !LiveRouter.clear(heard.text, recognizer?.lastConfidence) -> Unit

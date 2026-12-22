@@ -259,6 +259,13 @@ class AgentRunner(
     @Volatile private var steps: RunSteps? = null
 
     /**
+     * An instruction that came too late for its run (it was writing its answer, or stopping): it is sent to the same
+     * chat as soon as that run is over, so the latest instruction still wins and keeps what the run did as context.
+     */
+    private class NextUp(val run: Job, val conversationId: Long, val text: String)
+    private val nextUp = java.util.concurrent.atomic.AtomicReference<NextUp?>(null)
+
+    /**
      * Sends [text] to [conversationId], or to a new conversation titled with its first 30 characters when null.
      * Returns true only when a run was actually launched. [attachments] go with the user message (never for
      * [Source.CARD]). [suggested]: [text] is a side-button suggestion the model wrote from the screen, so it is
@@ -311,13 +318,21 @@ class AgentRunner(
                 _liveSteps.value = emptyList()
                 _liveWebSearch.value = ReplyExtras.NONE
             }
+            nextUp.get()?.takeIf { it.run === launched }?.let(::sendNext)
         }
         launched.start()
         return true
     }
 
     fun stop() {
+        nextUp.set(null)
         job?.cancel()
+    }
+
+    /** Sends [next] once, whichever of the run's end and [steer] gets here first. */
+    private fun sendNext(next: NextUp) {
+        if (!nextUp.compareAndSet(next, null)) return
+        scope.launch { send(next.conversationId, next.text, Source.APP, observeFirst = true) }
     }
 
     /** Stops the run and waits until it has ended: its reply, memories and tips are written (or dropped) by then. */
@@ -325,13 +340,25 @@ class AgentRunner(
         job?.cancelAndJoin()
     }
 
+    /**
+     * Gives the running task the user's new instruction, which comes before whatever it was doing: the model call in
+     * flight is dropped and the steps it chose are not run (see [SteeringQueue]). Too late for this run (it is writing
+     * its answer, or stopping), the instruction runs next in the same chat. False when no run is going.
+     */
     fun steer(text: String): Boolean {
-        if (finishing || job?.isActive != true) return false
-        val queue = steering ?: return false
-        if (!queue.post(text)) return false
-        com.phoneuse.voice.AlarmTicket.interrupt()
-        steps?.append(tr("Me: $text", "나: $text"))
-        session?.addLine(tr("Me: $text", "나: $text"))
+        val run = job?.takeUnless { it.isCompleted } ?: return false
+        val queue = steering
+        if (run.isActive && !finishing && queue != null && queue.post(text)) {
+            com.phoneuse.voice.AlarmTicket.interrupt()
+            steps?.append(tr("Me: $text", "나: $text"))
+            session?.addLine(tr("Me: $text", "나: $text"))
+            return true
+        }
+        val id = _activeConversation.value ?: return false
+        val next = NextUp(run, id, text)
+        nextUp.set(next)
+        // The run may have ended meanwhile, its completion finding nothing to send.
+        if (run.isCompleted) sendNext(next)
         return true
     }
 

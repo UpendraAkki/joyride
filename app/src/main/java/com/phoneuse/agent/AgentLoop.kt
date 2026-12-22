@@ -22,6 +22,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -119,14 +120,25 @@ sealed interface AgentEvent {
     data object Cancelled : AgentEvent
 }
 
-/** Thread-safe mailbox for mid-task user instructions. */
+/**
+ * Thread-safe mailbox for mid-task user instructions. The latest instruction comes first: a post wakes whatever the run
+ * is waiting on ([awaitPending]), so a model call in flight is dropped and steps it chose are not run.
+ */
 class SteeringQueue {
     private val queue = ArrayList<String>()
     private var closed = false
+    private val posts = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     @Synchronized fun post(text: String): Boolean {
         if (closed) return false
-        return queue.add(text)
+        queue.add(text)
+        posts.value++
+        return true
+    }
+
+    /** Returns once an instruction is waiting (at once if one already is). */
+    suspend fun awaitPending() {
+        posts.first { pending() }
     }
 
     @Synchronized fun drain(): List<String> = queue.toList().also { queue.clear() }
@@ -184,6 +196,11 @@ class AgentLoop(
     private val finishCheck: Boolean = false,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
+
+    init {
+        // A wait the run asked for ends early when the user gives a new instruction.
+        executor.waitInterrupted = { steering.pending() }
+    }
 
     /**
      * The tools offered to the main model: delegate whenever there is a helper, the step note unless step notes
@@ -280,6 +297,9 @@ class AgentLoop(
     }
 
     private class Fail(override val message: String, val code: String? = null) : Exception(message)
+
+    /** The model call was dropped for the user's new instruction (see [streamTurn]). */
+    private class SteeredAway : Exception()
 
     private suspend fun FlowCollector<AgentEvent>.loop(
         history: List<InputItem>,
@@ -518,7 +538,7 @@ class AgentLoop(
             val stepText = tipStep(call, screen, tipDescription)
             if (pkg != null && pkg !in NO_TIP_PACKAGES && stepText != null) actions.getOrPut(pkg) { ArrayList() } += stepText
         }
-        while (true) {
+        steps@ while (true) {
             val instructed = addSteering(input)
             if (instructed.isNotEmpty()) {
                 instructed.forEach { asked.append("\n\nLater instruction from the user: ").append(it) }
@@ -535,6 +555,8 @@ class AgentLoop(
             ) {
                 val move = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen))
                     ?.let { PilotMoves.move(it, ++pilotCalls) }
+                // The user spoke while it decided: that move was for the old instruction.
+                if (steering.pending()) continue@steps
                 val call = move?.call
                 val pilotAction = call?.let { describe(it, pilotScreen) }
                 // The pilot is held to the same loop checks as the main model: never a third round of the same steps.
@@ -583,6 +605,10 @@ class AgentLoop(
                 val request = observations.requestInput(input)
                 val next = try {
                     streamTurn(request, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
+                } catch (e: SteeredAway) {
+                    // A new instruction while the model was deciding: ask again with it (this call is not counted).
+                    step--
+                    continue@steps
                 } catch (e: Overflow) {
                     // Too long for the model after all: cut down to the last couple of steps and try once more.
                     if (overflowRetried || !compact(MIN_KEEP_STEPS)) throw Fail(ModelRetry.message(e.error))
@@ -681,6 +707,14 @@ class AgentLoop(
                     pilotBlocked = true
                     input += call
                     addOutput(InputItem.FunctionOutput(call.callId, if (ended) AFTER_FINISH else ONE_ACTION), null)
+                    continue
+                }
+                // The user gave a new instruction after this turn was chosen: none of its steps run, the instruction
+                // leads (finish has its own account of this, below).
+                if (call.name != "finish" && steering.pending()) {
+                    pilotBlocked = true
+                    input += call
+                    addOutput(InputItem.FunctionOutput(call.callId, STEERED_NOT_RUN), null)
                     continue
                 }
                 if (declined && call.name != "finish") {
@@ -937,6 +971,7 @@ class AgentLoop(
         val events = Channel<AgentEvent>(Channel.UNLIMITED)
         val streamed = AtomicBoolean(false)
         val changed = AtomicBoolean(false)
+        val steered = AtomicBoolean(false)
         val watching = AtomicBoolean(watch != null)
         val turn = async {
             try {
@@ -985,15 +1020,27 @@ class AgentLoop(
                 watching.set(false)
             }
         }
+        // The user's new instruction drops this call: what it would decide was chosen for the old instruction.
+        val steerWatch = launch {
+            steering.awaitPending()
+            steered.set(true)
+            turn.cancel()
+        }
         for (event in events) emit(event)
         val result = try {
             turn.await()
         } catch (e: CancellationException) {
-            // Only the watcher's own cancel is absorbed; a Stop that lands at the same moment still stops the run.
-            if (!changed.get() || !isActive) throw e
+            // Only the watchers' own cancels are absorbed; a Stop that lands at the same moment still stops the run.
+            if (!(changed.get() || steered.get()) || !isActive) throw e
             null
         } finally {
             watcher?.cancel()
+            steerWatch.cancel()
+        }
+        // Dropped for a new instruction (a finished call is kept: its steps are then not run, see the step loop).
+        if (result == null && steered.get() && !changed.get()) {
+            if (streamed.get()) emit(AgentEvent.TextReset)
+            throw SteeredAway()
         }
         // Still inside the window: one last look before acting on what the model decided.
         if (result != null && watch != null && watching.get()) {
@@ -1145,6 +1192,7 @@ class AgentLoop(
 
         const val ONE_ACTION = "NOT RUN: one phone action per turn (update_plan and data tools may go along with it). Call it again if it is still needed on the screen above."
         const val AFTER_FINISH = "NOT RUN: the user sent a new instruction before the task finished."
+        const val STEERED_NOT_RUN = "NOT RUN: the user sent a new instruction before this step ran."
         const val NOT_FINISHED = "NOT FINISHED: the user sent a new instruction (below) while you were finishing. Follow it, then finish again."
         const val HELPER_DOWN = "ERROR: the helper is unavailable for the rest of this task; do this yourself."
 

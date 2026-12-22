@@ -173,6 +173,9 @@ class ToolExecutor(
      * Records [text] as the user's own words for this run. Once the run has read third-party text, user_authorized
      * only counts for a send whose text appears in them verbatim (see [userAuthorized]).
      */
+    /** True when a wait should end early: the user gave a new instruction (set by the run). */
+    @Volatile var waitInterrupted: () -> Boolean = { false }
+
     fun userSaid(text: String) {
         userWords.append(' ').append(norm(text))
     }
@@ -700,7 +703,15 @@ class ToolExecutor(
                 if (!device.launchApp(pkg, fresh = args.bool("fresh") == true)) throw StepFail("$tool failed")
             }
             "open_uri" -> if (!device.openUri(args.requireStr("uri"))) throw StepFail("$tool failed")
-            "wait" -> delay(args.requireInt("ms").coerceIn(0, MAX_WAIT_MS).toLong())
+            "wait" -> {
+                // In short slices, so a new instruction from the user ends it at once.
+                var left = args.requireInt("ms").coerceIn(0, MAX_WAIT_MS).toLong()
+                while (left > 0 && !waitInterrupted()) {
+                    val slice = minOf(left, WAIT_SLICE_MS)
+                    delay(slice)
+                    left -= slice
+                }
+            }
             else -> throw StepFail("unknown tool $tool")
         }
         return "OK"
@@ -1712,6 +1723,7 @@ class ToolExecutor(
 
         private val SEARCH_MARKERS = listOf("검색", "찾기", "search", "query", "url_bar", "location_bar", "omnibox")
         private const val MAX_WAIT_MS = 5000
+        private const val WAIT_SLICE_MS = 100L
         private const val DEFAULT_SWIPE_MS = 300
 
         /** Swipes shorter than this land as taps, and the risk gate judges them as taps. */

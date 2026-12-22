@@ -1092,6 +1092,44 @@ class AgentLoopTest {
         assertTrue(main.inputs[1].any { it is InputItem.UserText && it.text == "User instruction: 그만, 첫 번째로" })
     }
 
+    @Test fun aNewInstructionDropsTheModelCallInFlight() = runTest {
+        lateinit var r: Rig
+        val model = FakeModelClient(listOf(tap(), finish()), delayMs = 500, onCall = { n -> if (n == 1) r.steering.post("only the first one") })
+        r = rig(model)
+        val events = r.loop.run(emptyList(), "t", observeFirst = false).toList()
+        assertEquals(AgentEvent.Finished("완료"), events.last())
+        // The first call was dropped before it answered; the tap came from the second, made with the instruction.
+        assertEquals(3, model.calls)
+        assertTrue(model.inputs[1].none { it is InputItem.FunctionOutput })
+        assertTrue(model.inputs[1].any { it is InputItem.UserText && it.text == "User instruction: only the first one" })
+    }
+
+    @Test fun aNewInstructionStopsTheStepsAlreadyChosen() = runTest {
+        lateinit var r: Rig
+        val model = FakeModelClient(listOf(tap(), finish()), onCall = { n -> if (n == 1) r.steering.post("not that one") })
+        r = rig(model)
+        val events = r.loop.run(emptyList(), "t", observeFirst = false).toList()
+        assertEquals(AgentEvent.Finished("완료"), events.last())
+        assertTrue(r.dev.calls.toString(), r.dev.calls.none { it.startsWith("tap(") })
+        val out = model.inputs[1].filterIsInstance<InputItem.FunctionOutput>().single().output
+        assertTrue(out, out.startsWith("NOT RUN: the user sent a new instruction before this step ran"))
+        assertTrue(model.inputs[1].any { it is InputItem.UserText && it.text == "User instruction: not that one" })
+    }
+
+    @Test fun aWaitEndsWhenTheUserGivesANewInstruction() = runTest {
+        val model = FakeModelClient(listOf(turn(call("wait", """{"ms":5000}""")), finish()))
+        val r = rig(model)
+        launch {
+            delay(700)
+            r.steering.post("go on")
+        }
+        val start = currentTime
+        val events = r.loop.run(emptyList(), "t", observeFirst = false).toList()
+        assertEquals(AgentEvent.Finished("완료"), events.last())
+        assertTrue("took ${currentTime - start} ms", currentTime - start < 4_000)
+        assertTrue(model.inputs[1].any { it is InputItem.UserText && it.text == "User instruction: go on" })
+    }
+
     @Test fun aMessageSentWhileTheFinalAnswerIsWrittenIsFollowed() = runTest {
         lateinit var r: Rig
         val model = FakeModelClient(
