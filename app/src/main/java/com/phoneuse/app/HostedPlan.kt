@@ -17,9 +17,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.UUID
 
 /**
- * DoThis bot's own AI (the server in /server, on Cloudflare): a trial of [TRIAL_TASKS] demo tasks, then Pro. The app
- * talks to it as an OpenAI-compatible server ([OPENAI_BASE]) with the install's token as the key, so the agent needs
- * nothing new. Each run sends one [taskId] (X-Task-Id): the server counts tasks, not calls. A 402 opens the paywall.
+ * DoThis bot's own AI and plans (the server in /server, on Cloudflare). Free: live tasks on the person's own key,
+ * plus [TRIAL_TASKS] demo tasks on our AI. Plus (monthly, yearly, or Own it once): own key, and pays for shortcuts
+ * and routines, never for usage. Pro: our AI, nothing to set up. The app talks to our AI as an OpenAI-compatible
+ * server ([OPENAI_BASE]) with the install's token as the key, so the agent needs nothing new. Each run sends one
+ * [taskId] (X-Task-Id): the server counts tasks, not calls. A 402 opens the paywall.
  */
 object HostedPlan {
     const val BASE = "https://api.thee.bot/v1/"
@@ -27,16 +29,43 @@ object HostedPlan {
     const val MODEL = "gemini-flash-lite-latest"
     const val TRIAL_TASKS = 3
 
-    const val PRODUCT_PRO = "dothis_pro_monthly"
+    const val PRODUCT_PLUS_MONTHLY = "dothis_plus_monthly" // $7.99 / month
+    const val PRODUCT_PLUS_YEARLY = "dothis_plus_yearly" // $59.99 / year
+    const val PRODUCT_OWN_IT = "dothis_own_it" // $99 once (founder price, then $129)
+    const val PRODUCT_PRO = "dothis_pro_monthly" // $19.99 / month
+    const val PRODUCT_PRO_YEARLY = "dothis_pro_yearly" // $149.99 / year
+    /** The old own-key subscription; anyone who bought it keeps Plus. */
     const val PRODUCT_BYOK = "dothis_byok_monthly"
+
+    /** Products that run on the person's own key: once bought, the next step is their key. */
+    val OWN_KEY_PRODUCTS = setOf(PRODUCT_PLUS_MONTHLY, PRODUCT_PLUS_YEARLY, PRODUCT_OWN_IT, PRODUCT_BYOK)
+
+    /** Shortcuts a free install may save; past it, saving opens the plans (shortcuts already saved keep working). */
+    const val FREE_SHORTCUTS = 3
 
     data class Usage(val plan: String, val used: Int, val limit: Int)
 
     private val _usage = MutableStateFlow<Usage?>(null)
     val usage: StateFlow<Usage?> = _usage
 
-    /** True when the paywall should show: the trial or the month's tasks are used up. */
+    /** True when the paywall should show: the trial or the month's tasks are used up, or a paid feature was asked for. */
     val paywall = MutableStateFlow(false)
+
+    /** Why the paywall is open, for its first line; null for the plain "keep going". */
+    val paywallReason = MutableStateFlow<String?>(null)
+
+    /** Opens the paywall saying why (a fourth shortcut, a first routine). */
+    fun offer(reason: String) {
+        paywallReason.value = reason
+        paywall.value = true
+    }
+
+    /**
+     * Set while the bot is fetching the person's free Gemini key ([KeySetup]): its calls go as a setup run
+     * (X-Task-Kind: setup), which never uses a demo task and works on Plus too.
+     */
+    @Volatile
+    var setupRun: Boolean = false
 
     /** The id of the run in progress, sent as X-Task-Id with each of its model calls. */
     @Volatile
@@ -53,9 +82,18 @@ object HostedPlan {
 
     private fun newId() = UUID.randomUUID().toString().replace("-", "")
 
-    private fun prefs(context: Context) = context.getSharedPreferences("hosted_plan", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.applicationContext.also { appContext = it }.getSharedPreferences("hosted_plan", Context.MODE_PRIVATE)
 
     fun token(context: Context): String? = prefs(context).getString("token", null)
+
+    /**
+     * Plus or Pro, as the server last said (kept, so it holds offline and right after a restart). Only gates the
+     * extras (saving more shortcuts, routines); live tasks never ask.
+     */
+    fun paid(context: Context): Boolean {
+        val plan = _usage.value?.plan ?: prefs(context).getString("plan", null)
+        return plan == "plus" || plan == "pro" || plan == "byok"
+    }
 
     private val http by lazy { OkHttpClient() }
     private val json = Json { ignoreUnknownKeys = true }
@@ -129,8 +167,39 @@ object HostedPlan {
         }.getOrDefault(false).also { if (it) paywall.value = false }
     }
 
+    /**
+     * Whether a routine may be saved now. Free keeps simple reminders; routines that work the phone are Plus. Editing
+     * a routine already saved is always allowed (nothing a person has is ever locked).
+     */
+    fun mayAddRoutine(context: Context, isNew: Boolean, needsDevice: Boolean): Boolean =
+        !isNew || !needsDevice || paid(context)
+
+    /**
+     * Whether the shortcut [name] may be saved: free saves up to [FREE_SHORTCUTS] named shortcuts (saving one again
+     * under the same name is a change, not a new one). Shortcuts already saved keep working whatever the plan.
+     */
+    fun mayAddShortcut(context: Context, name: String): Boolean {
+        if (paid(context)) return true
+        val taught = prefs(context).getStringSet("shortcuts", emptySet()).orEmpty()
+        return name.lowercase() in taught || taught.size < FREE_SHORTCUTS
+    }
+
+    /** True when [task] is a shortcut the person saved by name (kept even when a replay fails). */
+    fun isShortcut(context: Context, task: String): Boolean =
+        task.lowercase() in prefs(context).getStringSet("shortcuts", emptySet()).orEmpty()
+
+    /** Counts a named shortcut the person saved ([mayAddShortcut]). */
+    fun shortcutSaved(context: Context, name: String) {
+        val p = prefs(context)
+        p.edit().putStringSet("shortcuts", p.getStringSet("shortcuts", emptySet()).orEmpty() + name.lowercase()).apply()
+    }
+
+    @Volatile
+    private var appContext: Context? = null
+
     private fun read(o: JsonObject) {
         val plan = o["plan"]?.jsonPrimitive?.content ?: return
         _usage.value = Usage(plan, o["used"]?.jsonPrimitive?.intOrNull ?: 0, o["limit"]?.jsonPrimitive?.intOrNull ?: 0)
+        appContext?.let { prefs(it).edit().putString("plan", plan).apply() }
     }
 }

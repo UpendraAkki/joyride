@@ -19,6 +19,11 @@ class CompressedScreen(
     val listContinues: Boolean = false,
     /** This observation was redacted after capture failed. Screen actions need a fresh visible observation. */
     val captureBlocked: Boolean = false,
+    /**
+     * Text that looks like an API key was on screen and was replaced with [TreeCompressor.KEY_HIDDEN]: no picture of
+     * this screen goes to the model either, so a key the person is creating or copying is never seen.
+     */
+    val secretHidden: Boolean = false,
 ) {
     /** Where to touch element [index]: the centre of its bounds clipped to the display. */
     fun tapPoint(index: Int): Pair<Int, Int> {
@@ -37,6 +42,15 @@ object TreeCompressor {
     private class Entry(val node: UiNode, val fullLabel: String) {
         val label = truncate(fullLabel)
     }
+
+    /** What an API key on screen is replaced with in the model's text. */
+    const val KEY_HIDDEN = "[key hidden]"
+
+    /** API keys as providers print them: Google (AIza + 35), OpenAI and Anthropic (sk-...). */
+    private val API_KEY = Regex("""AIza[0-9A-Za-z_\-]{35}|\bsk-[A-Za-z0-9_\-]{20,}""")
+
+    /** True when [text] holds something that looks like an API key. */
+    fun hasKey(text: String): Boolean = API_KEY.containsMatchIn(text)
 
     fun compress(s: ScreenSnapshot, maxElements: Int = 300): CompressedScreen {
         val entries = ArrayList<Entry>()
@@ -65,7 +79,7 @@ object TreeCompressor {
         if (omitted > 0) sb.append("\n... ($omitted more elements omitted)")
         return CompressedScreen(
             sb.toString(), elements, labels, s.packageName, fullLabels, s.displayWidth, s.displayHeight, s.density,
-            continues,
+            continues, secretHidden = fullLabels.values.any { KEY_HIDDEN in it },
         )
     }
 
@@ -204,7 +218,8 @@ object TreeCompressor {
 
     private val SURFACE_SUFFIXES = listOf("SurfaceView", "TextureView", "VideoView", "PlayerView")
 
-    private fun normalize(raw: String): String = raw.replace(Regex("\\s+"), " ").trim().replace('"', '\'')
+    private fun normalize(raw: String): String =
+        API_KEY.replace(raw, KEY_HIDDEN).replace(Regex("\\s+"), " ").trim().replace('"', '\'')
 
     /** Cuts to [MAX_LABEL] chars ending in "...", never splitting a surrogate pair. */
     private fun truncate(t: String): String {

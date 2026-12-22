@@ -952,6 +952,8 @@ class ToolExecutor(
      */
     suspend fun reviewShot(): ByteArray? {
         if (!screenshots) return null
+        // An API key on screen (hidden from the text): no picture of it goes to any model.
+        if (lastRead?.screen?.secretHidden == true) return null
         val pkg = lastRead?.screen?.packageName
         if (pkg == null || protectedApps[pkg] == true) return null
         return try {
@@ -1641,8 +1643,9 @@ class ToolExecutor(
     private suspend fun screenResult(head: String, screen: CompressedScreen, unchanged: Boolean = false, asked: Boolean = false): ToolResult {
         val prefix = if (head.isEmpty()) "# Screen\n" else "$head\n\n# Screen\n"
         return try {
-            // Smart screenshots still send one when the model asked to look: it can name what the text misses.
-            val picture = screenshots && (asked || !autoShots || unchanged || needsPicture(screen))
+            // Smart screenshots still send one when the model asked to look: it can name what the text misses. Never
+            // when an API key is on screen (hidden from the text too): the bot must not see a key it helps create.
+            val picture = screenshots && !screen.secretHidden && (asked || !autoShots || unchanged || needsPicture(screen))
             val (visible, image) = checkedScreen(screen, if (picture) Capture.MARKED else Capture.PROBE)
             ToolResult(prefix + visible.text, visible, image, null, fact = ActionFact.Read)
         } catch (e: WithheldScreen) {

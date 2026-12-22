@@ -61,29 +61,57 @@ private val Ink = Color(0xFFE6E6E6)
 private val Muted = Color(0xFFA1A1A6)
 private val Blue = Color(0xFF408BFF)
 
-private enum class Plan(val product: String) { PRO(HostedPlan.PRODUCT_PRO), OWN_KEY(HostedPlan.PRODUCT_BYOK) }
+/** The three plans. Plus and Pro come monthly or yearly; Own it is Plus, paid once. */
+private enum class Plan { PLUS, OWN_IT, PRO }
+
+private fun product(plan: Plan, yearly: Boolean): String = when (plan) {
+    Plan.PLUS -> if (yearly) HostedPlan.PRODUCT_PLUS_YEARLY else HostedPlan.PRODUCT_PLUS_MONTHLY
+    Plan.OWN_IT -> HostedPlan.PRODUCT_OWN_IT
+    Plan.PRO -> if (yearly) HostedPlan.PRODUCT_PRO_YEARLY else HostedPlan.PRODUCT_PRO
+}
+
+/** Shown until Play's own (local currency) prices load. */
+private val FALLBACK_PRICES = mapOf(
+    HostedPlan.PRODUCT_PLUS_MONTHLY to "$7.99",
+    HostedPlan.PRODUCT_PLUS_YEARLY to "$59.99",
+    HostedPlan.PRODUCT_OWN_IT to "$99",
+    HostedPlan.PRODUCT_PRO to "$19.99",
+    HostedPlan.PRODUCT_PRO_YEARLY to "$149.99",
+)
+
+/** Own it's later price, struck through while the founder price lasts. */
+private const val OWN_IT_LATER = "$129"
 
 /**
- * After the free tries: two plans, Joyride-dark. Pro runs on our AI with nothing to set up; Own key runs on the
- * person's free Gemini key for less. Both are Play subscriptions; the server checks each purchase with Google.
- * [onOwnKey] takes the person to paste their key once the Own key plan is bought.
+ * The plans, Joyride-dark. Live tasks on the person's own key are free and stay free; the plans sell what a key
+ * can't do: shortcuts, routines, and (Pro) our AI with nothing to set up. It leads with the time the bot already
+ * saved, or with why it opened (a fourth shortcut, a first routine). Each purchase goes to our server, which
+ * checks it with Google. [onOwnKey] takes the person to their key once an own-key plan is bought without one.
  */
 @Composable
 fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var plan by remember { mutableStateOf(Plan.PRO) }
+    var plan by remember { mutableStateOf(Plan.PLUS) }
+    var yearly by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     val billing = remember { PlayBilling(context, scope) }
     // The Play connection ends with the paywall; owned plans are confirmed again on each app start (PlayBilling).
     DisposableEffect(billing) { onDispose { billing.close() } }
     LaunchedEffect(billing) { billing.loadProducts() }
-    // Active now: the Own key plan needs the person's key next; Pro is ready to use.
+    val prices by billing.prices.collectAsState()
+    fun price(id: String) = prices[id] ?: FALLBACK_PRICES[id].orEmpty()
+    val saved by com.phoneuse.app.TimeSaved.seconds.collectAsState()
+    LaunchedEffect(Unit) { com.phoneuse.app.TimeSaved.load(context) }
+    val reason by HostedPlan.paywallReason.collectAsState()
+    DisposableEffect(Unit) { onDispose { HostedPlan.paywallReason.value = null } }
+    // Active now: an own-key plan needs the person's key next (if there is none yet); Pro is ready to use.
     fun finished(outcome: PlayBilling.Outcome) {
         outcome.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
-        outcome.product?.let { if (it == HostedPlan.PRODUCT_BYOK) onOwnKey() else onClose() }
+        outcome.product?.let { if (it in HostedPlan.OWN_KEY_PRODUCTS) onOwnKey() else onClose() }
     }
     val usage by HostedPlan.usage.collectAsState()
+    val savedLabel = saved?.let { com.phoneuse.app.TimeSaved.label(it) }
 
     Column(
         Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
@@ -96,40 +124,60 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
             EyeCursor(EyeMood.HAPPY, Modifier.size(84.dp))
             Spacer(Modifier.width(6.dp))
             CursorBubble(
-                if ((usage?.used ?: 0) >= HostedPlan.TRIAL_TASKS) tr("That was fun! Keep me?", "재밌었죠! 계속 함께할까요?")
-                else tr("Let's keep going!", "계속 같이 해요!"),
+                when {
+                    savedLabel != null -> tr("I've saved you $savedLabel so far!", "지금까지 $savedLabel 아껴 드렸어요!")
+                    (usage?.used ?: 0) >= HostedPlan.TRIAL_TASKS -> tr("That was fun! Keep me?", "재밌었죠! 계속 함께할까요?")
+                    else -> tr("Let's keep going!", "계속 같이 해요!")
+                },
             )
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            tr("Your phone, done for you", "휴대폰 일, 대신 해 드려요"),
+            reason ?: tr("Keep it saving you time", "계속 시간을 아껴 드릴게요"),
             color = Ink, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            tr("Taps, typing, scrolling, across any app. Cancel anytime in Google Play.", "어떤 앱이든 탭, 입력, 스크롤까지. Google Play에서 언제든 해지할 수 있어요."),
+            tr(
+                "Tasks on your own free key stay free, always. Plans add what a key can't do.",
+                "내 무료 키로 하는 작업은 언제나 무료예요. 요금제는 키로는 못 하는 것을 더해요.",
+            ),
             color = Muted, fontSize = 15.sp, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(16.dp))
+        PeriodSwitch(yearly) { yearly = it }
+        Spacer(Modifier.height(14.dp))
         PlanCard(
-            selected = plan == Plan.PRO, badge = tr("Easiest", "가장 간편"),
-            title = tr("Pro", "프로"), price = "$19.99", was = null,
+            selected = plan == Plan.PLUS, badge = tr("Most popular", "가장 인기"),
+            title = tr("Plus", "플러스"), price = price(product(Plan.PLUS, yearly)), was = null,
+            per = if (yearly) tr("/yr", "/년") else tr("/mo", "/월"),
+            lines = listOf(
+                tr("Unlimited shortcuts: one sentence does a 20-tap task", "무제한 바로 하기: 한 문장으로 20번 탭할 일을"),
+                tr("Routines that start on time, one tap after unlock", "정해진 때 시작하는 루틴, 잠금 해제 후 한 번 탭"),
+                tr("On your own free Gemini key. We never charge for usage", "내 무료 Gemini 키로. 사용량에는 절대 요금 없음"),
+            ),
+        ) { plan = Plan.PLUS }
+        Spacer(Modifier.height(12.dp))
+        PlanCard(
+            selected = plan == Plan.OWN_IT, badge = tr("Founder price", "창립 기념가"),
+            title = tr("Own it", "평생 소장"), price = price(HostedPlan.PRODUCT_OWN_IT), was = OWN_IT_LATER.takeIf { HostedPlan.PRODUCT_OWN_IT !in prices },
+            per = tr(" once", " 한 번"),
+            lines = listOf(
+                tr("Everything in Plus, for good", "플러스의 모든 것, 평생"),
+                tr("Pay once. No subscription", "한 번 결제. 구독 없음"),
+            ),
+        ) { plan = Plan.OWN_IT }
+        Spacer(Modifier.height(12.dp))
+        PlanCard(
+            selected = plan == Plan.PRO, badge = tr("No key needed", "키 필요 없음"),
+            title = tr("Pro", "프로"), price = price(product(Plan.PRO, yearly)), was = null,
+            per = if (yearly) tr("/yr", "/년") else tr("/mo", "/월"),
             lines = listOf(
                 tr("Runs on our AI. Nothing to set up", "우리 AI로 실행, 설정할 것 없음"),
                 tr("300 tasks a month", "한 달 300개 작업"),
-                tr("Live voice, routines, shortcuts", "실시간 음성, 루틴, 바로 하기"),
+                tr("Everything in Plus", "플러스의 모든 기능"),
             ),
         ) { plan = Plan.PRO }
-        Spacer(Modifier.height(12.dp))
-        PlanCard(
-            selected = plan == Plan.OWN_KEY, badge = tr("32% off", "32% 할인"),
-            title = tr("Own key", "내 키"), price = "$8.78", was = "$12.99",
-            lines = listOf(
-                tr("Use your free Gemini key from Google", "Google의 무료 Gemini 키 사용"),
-                tr("Up to 10,000 actions a day, free from Google", "하루 최대 10,000번 동작 (Google 무료)"),
-                tr("Everything in Pro", "프로의 모든 기능"),
-            ),
-        ) { plan = Plan.OWN_KEY }
         Spacer(Modifier.height(22.dp))
         val label = if (busy) tr("Opening Google Play…", "Google Play 여는 중…") else tr("Continue", "계속하기")
         Text(
@@ -138,7 +186,7 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
                 .clickable(enabled = !busy, role = Role.Button) {
                     val activity = context as? Activity ?: return@clickable
                     busy = true
-                    billing.buy(activity, plan.product) { outcome ->
+                    billing.buy(activity, product(plan, yearly)) { outcome ->
                         busy = false
                         finished(outcome)
                     }
@@ -146,7 +194,15 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
                 .padding(top = 18.dp),
             color = Color.Black, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            tr(
+                "Free forever: unlimited tasks on your own key and ${HostedPlan.FREE_SHORTCUTS} shortcuts. Cancel anytime in Google Play.",
+                "평생 무료: 내 키로 무제한 작업, 바로 하기 ${HostedPlan.FREE_SHORTCUTS}개. Google Play에서 언제든 해지할 수 있어요.",
+            ),
+            color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Text(tr("Restore purchase", "구매 복원"), Modifier.clickable { billing.restore(::finished) }.padding(8.dp), color = Muted, fontSize = 13.sp)
             Text(tr("Not now", "나중에"), Modifier.clickable(onClick = onClose).padding(8.dp), color = Muted, fontSize = 13.sp)
@@ -155,8 +211,24 @@ fun PaywallScreen(onClose: () -> Unit, onOwnKey: () -> Unit) {
     }
 }
 
+/** Monthly or yearly for Plus and Pro; yearly says what it saves. */
 @Composable
-private fun PlanCard(selected: Boolean, badge: String, title: String, price: String, was: String?, lines: List<String>, onClick: () -> Unit) {
+private fun PeriodSwitch(yearly: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.clip(CircleShape).background(Card).padding(4.dp)) {
+        listOf(false to tr("Monthly", "월간"), true to tr("Yearly · save 37%", "연간 · 37% 절약")).forEach { (y, text) ->
+            val on = y == yearly
+            Text(
+                text,
+                Modifier.clip(CircleShape).background(if (on) Color(0xFF2A2A30) else Color.Transparent)
+                    .clickable(role = Role.Tab) { onChange(y) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                color = if (on) Ink else Muted, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlanCard(selected: Boolean, badge: String, title: String, price: String, was: String?, per: String, lines: List<String>, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     val edge by animateColorAsState(if (selected) Blue else Color(0x1FFFFFFF), label = "edge")
     val lift by animateFloatAsState(if (selected) 1f else 0.97f, spring(dampingRatio = 0.6f), label = "lift")
@@ -178,7 +250,7 @@ private fun PlanCard(selected: Boolean, badge: String, title: String, price: Str
                 if (was != null) Text(was, color = Muted, fontSize = 13.sp, textDecoration = TextDecoration.LineThrough)
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(price, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                    Text(tr("/mo", "/월"), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 3.dp))
+                    Text(per, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 3.dp))
                 }
             }
         }

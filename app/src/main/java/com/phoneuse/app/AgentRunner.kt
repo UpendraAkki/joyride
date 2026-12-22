@@ -842,6 +842,10 @@ class AgentRunner(
             }
             guarded("usage log") { usage.record(kind, count = calls) }
         }
+        // Time the person didn't spend doing it by hand: the paywall leads with it.
+        if (e.outcome == RunOutcome.FINISHED && e.deviceUsed && !e.cancelled) {
+            guarded("time saved") { TimeSaved.add(context, e.runSteps.size) }
+        }
         rawStream = ""
         _streamingText.value = ""
         _liveSteps.value = emptyList()

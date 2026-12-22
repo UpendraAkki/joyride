@@ -57,6 +57,8 @@ object Notifier {
         DAILY_SUMMARY("phoneuse_daily_summary", NotificationManager.IMPORTANCE_DEFAULT, "Today's summary", "오늘 요약"),
         NUDGES("phoneuse_nudges", NotificationManager.IMPORTANCE_DEFAULT, "Smart nudges", "알아서 챙기기"),
         REMINDERS("phoneuse_reminders", NotificationManager.IMPORTANCE_HIGH, "Reminders", "알림", quietable = false),
+        // A routine held while the phone was locked, offered on unlock: high, so it pops up and is one tap away.
+        ROUTINE_READY("phoneuse_routine_ready", NotificationManager.IMPORTANCE_HIGH, "Routine ready to start", "시작할 루틴"),
         ;
 
         val label: String get() = tr(en, ko)

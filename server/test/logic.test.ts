@@ -1,25 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
-  byokRefusal,
   effectivePlan,
   ipRateKey,
   maxCalls,
   minuteBucket,
+  ownKeyRefusal,
+  paidPlan,
   period,
+  productKind,
   productPlan,
   refusal,
+  setupRefusal,
+  taskKind,
   resetsAt,
   secondsUntil,
   validTaskId,
   windowEnd,
   type Limits,
 } from "../src/plans";
-import { subscriptionStatus } from "../src/play";
+import { productStatus, subscriptionStatus } from "../src/play";
 import { BadRequest, MAX_IMAGES, MAX_TEXT_CHARS, prepare } from "../src/proxy";
 import { sha256Hex, signToken, verifyToken } from "../src/token";
 import { usageOfJson, usageOfSse } from "../src/tokens-used";
 
-const limits: Limits = { trialTasks: 3, proTasksPerMonth: 300, maxCallsPerTask: 400, maxCallsPerTrialTask: 150 };
+const limits: Limits = { trialTasks: 3, proTasksPerMonth: 300, maxCallsPerTask: 400, maxCallsPerTrialTask: 150, setupTasks: 2 };
 const now = Date.UTC(2026, 11, 20, 12, 0, 0);
 
 describe("plans", () => {
@@ -27,6 +31,10 @@ describe("plans", () => {
     expect(effectivePlan("pro", now + 1000, now)).toBe("pro");
     expect(effectivePlan("pro", now - 1000, now)).toBe("trial");
     expect(effectivePlan("byok", null, now)).toBe("trial");
+    expect(effectivePlan("plus", now + 1000, now)).toBe("plus");
+    expect(effectivePlan("byok", now + 1000, now)).toBe("plus");
+    expect(paidPlan("byok") && paidPlan("plus") && paidPlan("pro")).toBe(true);
+    expect(paidPlan("trial")).toBe(false);
     expect(effectivePlan("weird", null, now)).toBe("trial");
   });
 
@@ -61,8 +69,19 @@ describe("plans", () => {
     expect(r).toMatchObject({ status: 402, body: { error: "limit", limit: 300, resets_at: "2027-01-01T00:00:00.000Z" } });
   });
 
-  it("byok never uses the proxy", () => {
-    expect(byokRefusal(limits, now)).toMatchObject({ status: 402, body: { error: "byok", plan: "byok", used: 0, limit: 0 } });
+  it("plus never uses the proxy, and keeps the error code the app knows", () => {
+    expect(ownKeyRefusal(limits, now)).toMatchObject({ status: 402, body: { error: "byok", plan: "plus", used: 0, limit: 0 } });
+  });
+
+  it("setup runs have their own small allowance and never open the paywall", () => {
+    expect(taskKind("setup")).toBe("setup");
+    expect(taskKind(" Setup ")).toBe("setup");
+    expect(taskKind(null)).toBe("task");
+    expect(taskKind("demo")).toBe("task");
+    expect(setupRefusal({ kind: "task" }, limits)).toBeNull();
+    expect(setupRefusal({ kind: "call" }, limits)).toBeNull();
+    expect(setupRefusal({ kind: "limit", used: 2 }, limits)).toMatchObject({ status: 402, body: { error: "setup_limit", limit: 2 } });
+    expect(setupRefusal({ kind: "too_long" }, limits)).toMatchObject({ status: 429, body: { error: "task_too_long", max_calls: 150 } });
   });
 
   it("fixed windows end on UTC minute, hour and day boundaries", () => {
@@ -91,8 +110,15 @@ describe("plans", () => {
 
   it("products, task ids, minute buckets", () => {
     expect(productPlan("dothis_pro_monthly")).toBe("pro");
-    expect(productPlan("dothis_byok_monthly")).toBe("byok");
+    expect(productPlan("dothis_pro_yearly")).toBe("pro");
+    expect(productPlan("dothis_plus_monthly")).toBe("plus");
+    expect(productPlan("dothis_plus_yearly")).toBe("plus");
+    expect(productPlan("dothis_own_it")).toBe("plus");
+    expect(productPlan("dothis_byok_monthly")).toBe("plus");
     expect(productPlan("other")).toBeNull();
+    expect(productKind("dothis_own_it")).toBe("inapp");
+    expect(productKind("dothis_plus_yearly")).toBe("subs");
+    expect(productKind("other")).toBeNull();
     expect(validTaskId("abc-123_X")).toBe(true);
     expect(validTaskId("")).toBe(false);
     expect(validTaskId("a b")).toBe(false);
@@ -254,5 +280,13 @@ describe("play status", () => {
     expect(subscriptionStatus({ subscriptionState: "SUBSCRIPTION_STATE_EXPIRED", lineItems: [item(now - 1)] }, "dothis_pro_monthly", now).active).toBe(false);
     expect(subscriptionStatus({ subscriptionState: "SUBSCRIPTION_STATE_ACTIVE", lineItems: [item(now + 1e6)] }, "dothis_byok_monthly", now).active).toBe(false);
     expect(subscriptionStatus({ subscriptionState: "SUBSCRIPTION_STATE_ON_HOLD", lineItems: [item(now + 1e6)] }, "dothis_pro_monthly", now).active).toBe(false);
+  });
+
+  it("reads one-time purchases: bought, refunded, pending", () => {
+    expect(productStatus({ purchaseState: 0, acknowledgementState: 0 })).toEqual({ active: true, state: "PURCHASED", needsAck: true });
+    expect(productStatus({ purchaseState: 0, acknowledgementState: 1 })).toEqual({ active: true, state: "PURCHASED", needsAck: false });
+    expect(productStatus({ purchaseState: 1 })).toEqual({ active: false, state: "CANCELED", needsAck: false });
+    expect(productStatus({ purchaseState: 2 })).toEqual({ active: false, state: "PENDING", needsAck: false });
+    expect(productStatus({})).toEqual({ active: false, state: "UNKNOWN", needsAck: false });
   });
 });

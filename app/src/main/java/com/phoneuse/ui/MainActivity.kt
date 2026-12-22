@@ -115,6 +115,7 @@ import com.phoneuse.widget.WidgetPrompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -193,6 +194,8 @@ class MainActivity : ComponentActivity() {
                     )
                     else -> AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
                 }
+                // "Get it for me": checking the copied key, saved, or "copy it and tap Paste", over any screen.
+                com.phoneuse.ui.setup.KeySetupStatus()
             }
         }
     }
@@ -221,6 +224,14 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         AppGraph.uiVisible.value = false
         super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Back from fetching a key: Android lets only the focused app read the clipboard, so it is read now.
+        if (hasFocus && com.phoneuse.app.KeySetup.awaitingClipboard) {
+            lifecycleScope.launch { com.phoneuse.app.KeySetup.takeFromClipboard(this@MainActivity) }
+        }
     }
 
     // MainActivity is exported (the launcher); extras count only with our own signature (LaunchToken).
@@ -617,6 +628,13 @@ private fun AppRoot(
     val teachScope = rememberCoroutineScope()
     taught?.let { steps ->
         com.phoneuse.ui.chat.TeachSheet(steps, onDismiss = { com.phoneuse.service.RecordingOverlay.finished.value = null }) { choice ->
+            // Free saves up to 3 named shortcuts; past that the plans open and the shown task stays, ready to save.
+            val keeps = choice is com.phoneuse.ui.chat.TeachChoice.Save || choice is com.phoneuse.ui.chat.TeachChoice.Routine
+            if (keeps && !com.phoneuse.app.HostedPlan.mayAddShortcut(context, choice.name)) {
+                com.phoneuse.app.HostedPlan.offer(tr("You've saved ${com.phoneuse.app.HostedPlan.FREE_SHORTCUTS} shortcuts. Plus saves as many as you like", "바로 하기 ${com.phoneuse.app.HostedPlan.FREE_SHORTCUTS}개를 저장했어요. 플러스는 원하는 만큼 저장해요"))
+                return@TeachSheet
+            }
+            if (keeps) com.phoneuse.app.HostedPlan.shortcutSaved(context, choice.name)
             com.phoneuse.service.RecordingOverlay.finished.value = null
             teachScope.launch {
                 val (actions, outline) = com.phoneuse.service.UserRecorder.route(steps)

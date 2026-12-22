@@ -209,6 +209,8 @@ class ChatCompletionsClient(
                 session?.let { header("x-opencode-session", it) }
                 // Our own server counts tasks, not calls: one id per run.
                 if (hosted) header("X-Task-Id", com.phoneuse.app.HostedPlan.taskId)
+                // The bot fetching the person's own key: a setup run, which never uses a demo task.
+                if (hosted && com.phoneuse.app.HostedPlan.setupRun) header("X-Task-Kind", "setup")
             }
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
             .build()
@@ -252,7 +254,9 @@ class ChatCompletionsClient(
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
                     val (code, message) = errorOf(response.code, text)
                     // Out of tasks: the plans. Not on the Own key plan, which they already bought (they need their key).
-                    if (response.code == 402 && hosted && code != ModelException.HOSTED_BYOK) com.phoneuse.app.HostedPlan.limitReached()
+                    if (response.code == 402 && hosted && code != ModelException.HOSTED_BYOK && code != ModelException.HOSTED_SETUP_LIMIT) {
+                        com.phoneuse.app.HostedPlan.limitReached()
+                    }
                     throw ModelException(response.code, message, retryAfterMs = retryAfterMs(response.header("Retry-After"), text), code = code)
                 }
                 val source = response.body?.source()

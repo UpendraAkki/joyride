@@ -1,5 +1,5 @@
-// Google Play subscription checks: service-account JWT (RS256 via WebCrypto) -> OAuth access token ->
-// androidpublisher v3 purchases.subscriptionsv2.get.
+// Google Play purchase checks: service-account JWT (RS256 via WebCrypto) -> OAuth access token ->
+// androidpublisher v3 purchases.subscriptionsv2.get (subscriptions) and purchases.products.get (one-time Own it).
 import { b64url } from "./token";
 
 interface ServiceAccount {
@@ -120,6 +120,45 @@ export async function verifySubscription(
   if (status.active && status.needsAck) {
     const ack = `${API}/${encodeURIComponent(packageName)}/purchases/subscriptions/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}:acknowledge`;
     await fetch(ack, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" }).catch(() => undefined);
+  }
+  return status;
+}
+
+export interface ProductStatus {
+  /** Bought and not refunded or cancelled. */
+  active: boolean;
+  /** PURCHASED, CANCELED (refunded or voided), PENDING, or UNKNOWN. */
+  state: string;
+  needsAck: boolean;
+}
+
+const PRODUCT_STATES = ["PURCHASED", "CANCELED", "PENDING"];
+
+/** Pure: reads a purchases.products.get response (purchaseState 0 bought, 1 cancelled, 2 pending). */
+export function productStatus(resp: any): ProductStatus {
+  const n = typeof resp?.purchaseState === "number" ? resp.purchaseState : -1;
+  const state = PRODUCT_STATES[n] ?? "UNKNOWN";
+  return { active: n === 0, state, needsAck: n === 0 && resp?.acknowledgementState === 0 };
+}
+
+/** Checks a one-time product (Own it) with Play, and acknowledges it (Play refunds one not acknowledged in 3 days). */
+export async function verifyProduct(
+  saJson: string | undefined,
+  packageName: string,
+  productId: string,
+  purchaseToken: string,
+): Promise<ProductStatus> {
+  if (!saJson) throw new PlayError(503, "Purchase verification is not configured");
+  const token = await accessToken(saJson);
+  const base = `${API}/${encodeURIComponent(packageName)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`;
+  const res = await fetch(base, { headers: { authorization: `Bearer ${token}` } });
+  if (res.status === 400 || res.status === 404 || res.status === 410) {
+    throw new PlayError(402, "Google Play does not know this purchase");
+  }
+  if (!res.ok) throw new PlayError(503, `Google Play check failed (${res.status})`);
+  const status = productStatus(await res.json());
+  if (status.needsAck) {
+    await fetch(`${base}:acknowledge`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" }).catch(() => undefined);
   }
   return status;
 }

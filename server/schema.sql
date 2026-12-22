@@ -7,7 +7,7 @@
 CREATE TABLE IF NOT EXISTS installs (
   id              TEXT PRIMARY KEY,
   created_at      INTEGER NOT NULL,           -- unix ms
-  plan            TEXT NOT NULL DEFAULT 'trial', -- trial | pro | byok
+  plan            TEXT NOT NULL DEFAULT 'trial', -- trial | pro | plus (byok: plus's old name)
   plan_expires_at INTEGER,                    -- unix ms; once passed, Play is asked again (renewal or the end)
   product_id      TEXT,
   purchase_token  TEXT,

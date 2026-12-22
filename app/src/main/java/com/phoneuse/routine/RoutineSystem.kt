@@ -300,7 +300,44 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
                 if (waiting != null || fromLockedNotice) Notifier.cancel(app, TAG_ROUTINE, routineId.toInt())
                 // Nothing waiting: this notice was already used (a second tap), so it does not run again.
                 val event = if (fromLockedNotice) waiting?.event?.takeIf { r.enabled } ?: return@withLock else RoutineEvent.Manual
+                offered.remove(routineId)
                 decide(r, event, checkAs = RoutineEvent.Manual)
+                // From the "ready" notice: the chat opens on the run that just started, with no other tap.
+                if (fromLockedNotice && r.action is RoutineAction.Ask) store.get(routineId)?.conversationId?.let(::openChat)
+            }
+        }
+    }
+
+    /** Opens [conversationId] in the app; the bound accessibility service may bring it up from the background. */
+    private fun openChat(conversationId: Long) {
+        val open = com.phoneuse.ui.MainActivity.openIntent(app, conversationId, false).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            (PhoneUseAccessibilityService.instance ?: app).startActivity(open)
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't open the routine's chat: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Routines whose "ready" notice went up, by the time their run was held: one notice per held run. */
+    private val offered = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+
+    /**
+     * The phone was unlocked: each routine held while it was locked is offered with a "ready" notice (one tap opens
+     * the chat and starts it). Held runs older than [LOCKED_MAX_MS] are dropped: the moment has passed.
+     */
+    fun unlocked() {
+        scope.launch {
+            eventLock.withLock {
+                val now = System.currentTimeMillis()
+                val held = store.locked
+                val stale = held.filter { now - it.queuedAt > LOCKED_MAX_MS }.map { it.routineId }.toSet()
+                if (stale.isNotEmpty()) store.editLocked { q -> q.filter { it.routineId !in stale } to Unit }
+                for (d in held) {
+                    if (d.routineId in stale || offered[d.routineId] == d.queuedAt) continue
+                    val r = store.get(d.routineId)?.takeIf { it.enabled } ?: continue
+                    offered[d.routineId] = d.queuedAt
+                    notifyLocked(r)
+                }
             }
         }
     }
@@ -336,7 +373,9 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
                 // swiped away must not silence the routine for good: after NOTICE_REPEAT_MS a new event replaces the
                 // entry and notifies again.
                 val first = store.editLocked { q -> RoutinePlan.noticeLocked(q, DeferredRun(r.id, event, System.currentTimeMillis()), NOTICE_REPEAT_MS) }
-                if (first) notifyLocked(r)
+                // Nothing on the lock screen: the routine is offered once the phone is unlocked ([unlocked]), ready
+                // to start in one tap. Unlocked meanwhile: offered now.
+                if (first && !state().locked) notifyLocked(r)
             }
             Decision.SKIP_COOLDOWN, Decision.SKIP_CONDITION -> Unit
         }
@@ -486,13 +525,13 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
             app, r.id.toInt(), RoutineRunActivity.intent(app, r.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = Notifier.builder(app, Notifier.Channel.ROUTINES, quietNow())
-            .setContentTitle(tr("Runs after unlock · ${r.title}", "잠금 해제 후 실행 · ${r.title}"))
+        val n = Notifier.builder(app, Notifier.Channel.ROUTINE_READY, quietNow())
+            .setContentTitle(tr("Ready to start · ${r.title}", "시작할 준비 · ${r.title}"))
             .setOnlyAlertOnce(true)
-            .setContentText(tr("This routine operates the phone, so it will run once you unlock. Tap to run", "폰을 조작하는 루틴이라 잠금을 풀면 실행할게요. 눌러서 실행"))
+            .setContentText(tr("Tap and I'll open the chat and start right away", "누르면 채팅을 열고 바로 시작할게요"))
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(run)
-            .addAction(Notification.Action.Builder(null as Icon?, tr("Run", "실행"), run).build())
+            .addAction(Notification.Action.Builder(null as Icon?, tr("Start", "시작"), run).build())
             .setAutoCancel(true)
             .build()
         Notifier.post(app, TAG_ROUTINE, r.id.toInt(), n)
@@ -520,6 +559,8 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         private const val RESULT_CHARS = 120
         private const val INITIAL_REPORT_MS = 60_000L
         private const val NOTICE_REPEAT_MS = 10 * 60_000L
+        /** A routine held while the phone was locked is offered on unlock for this long, then dropped. */
+        private const val LOCKED_MAX_MS = 6 * 60 * 60_000L
         private const val REMINDER_KEEP_MS = 24 * 60 * 60_000L
 
         @Volatile private var instance: RoutineSystem? = null

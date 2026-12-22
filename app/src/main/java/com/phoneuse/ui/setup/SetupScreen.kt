@@ -119,12 +119,20 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onOtherAi: () -> Un
                 }
                 Text(tr("Or use your own free Gemini key:", "또는 내 무료 Gemini 키 사용:"), fontSize = 13.sp, color = c.textSub)
                 Text(
-                    tr("Get a free Gemini key from Google, copy it, and paste it here.", "Google에서 무료 Gemini 키를 받아 복사한 뒤 여기에 붙여 넣으세요."),
+                    tr(
+                        "Tasks on your own key are free, always. I can get the key from Google for you; you only sign in and tap Copy.",
+                        "내 키로 하는 작업은 언제나 무료예요. Google에서 키를 대신 받아 드릴게요. 로그인하고 복사만 누르면 돼요.",
+                    ),
                     fontSize = 14.sp, color = c.text2,
                 )
-                SoftButton(tr("Get a free key", "무료 키 받기")) {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FREE_KEY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }
+                KeySetupButton(settings)
+                Text(
+                    tr("Or get it yourself and paste it here", "또는 직접 받아서 여기에 붙여 넣기"),
+                    fontSize = 13.sp, color = c.accentText,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FREE_KEY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }.padding(vertical = 4.dp),
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         Modifier

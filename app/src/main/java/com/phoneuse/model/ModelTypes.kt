@@ -87,8 +87,10 @@ class ModelException(
         // Our hosted server's error codes ([com.phoneuse.app.HostedPlan]); none of them passes by trying again.
         /** The trial's or the month's tasks are used up (402): the paywall opens. */
         const val HOSTED_LIMIT = "limit"
-        /** The person is on the Own key plan (402): calls go to Google with their own Gemini key, not to us. */
+        /** The person is on Plus, their own key (402): calls go to Google with their own Gemini key, not to us. */
         const val HOSTED_BYOK = "byok"
+        /** The install used its setup runs (the bot fetching a key) (402): the person pastes the key; no paywall. */
+        const val HOSTED_SETUP_LIMIT = "setup_limit"
         /** One task made too many model calls (429). */
         const val HOSTED_TASK_TOO_LONG = "task_too_long"
     }

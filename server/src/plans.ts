@@ -1,6 +1,11 @@
 // Pure plan and metering rules: no I/O, so they are unit tested directly.
 
-export type Plan = "trial" | "pro" | "byok";
+/**
+ * trial: free, with a few demo tasks on our AI (live tasks on the person's own key are always free in the app).
+ * plus: the person's own key; pays for shortcuts, routines and backup, never for usage, so it never uses the proxy.
+ * pro: our AI, nothing to set up, a monthly task allowance. "byok" is the old name of plus (stored rows keep it).
+ */
+export type Plan = "trial" | "pro" | "plus";
 
 export interface Limits {
   trialTasks: number;
@@ -8,24 +13,63 @@ export interface Limits {
   maxCallsPerTask: number;
   /** A trial demo task needs far fewer calls than a paid one; a runaway trial loop stops sooner. */
   maxCallsPerTrialTask: number;
+  /** Setup runs (the bot fetching the person's free Gemini key) per install, ever; they never use a demo task. */
+  setupTasks: number;
 }
 
-export const PRODUCTS: Record<string, Plan> = {
-  dothis_pro_monthly: "pro", // $19.99 / month, hosted AI
-  dothis_byok_monthly: "byok", // $8.78 / month, own Gemini key
+/** subs: a Play subscription. inapp: a one-time Play product (Own it), checked again every ONE_TIME_RECHECK_MS. */
+export type ProductKind = "subs" | "inapp";
+
+export interface Product {
+  plan: Plan;
+  kind: ProductKind;
+}
+
+export const PRODUCTS: Record<string, Product> = {
+  dothis_plus_monthly: { plan: "plus", kind: "subs" }, // $7.99 / month, own key
+  dothis_plus_yearly: { plan: "plus", kind: "subs" }, // $59.99 / year, own key
+  dothis_own_it: { plan: "plus", kind: "inapp" }, // $99 once (founder price; $129 later), own key, Plus for good
+  dothis_pro_monthly: { plan: "pro", kind: "subs" }, // $19.99 / month, hosted AI
+  dothis_pro_yearly: { plan: "pro", kind: "subs" }, // $149.99 / year, hosted AI
+  dothis_byok_monthly: { plan: "plus", kind: "subs" }, // the old own-key plan; buyers keep Plus
 };
 
+/**
+ * A one-time purchase never expires, but it can be refunded: its plan runs this long past each check with Play,
+ * then Play is asked again (the subscription recheck path), so a refund ends it within a month.
+ */
+export const ONE_TIME_RECHECK_MS = 30 * 86_400_000;
+
 export function productPlan(productId: string): Plan | null {
-  return PRODUCTS[productId] ?? null;
+  return PRODUCTS[productId]?.plan ?? null;
+}
+
+export function productKind(productId: string): ProductKind | null {
+  return PRODUCTS[productId]?.kind ?? null;
 }
 
 /** The plan in force: a paid plan whose expiry has passed falls back to trial. */
 export function effectivePlan(stored: string, expiresAt: number | null, now: number): Plan {
-  if (stored === "pro" || stored === "byok") {
-    return expiresAt != null && expiresAt > now ? stored : "trial";
+  const plan = stored === "byok" ? "plus" : stored;
+  if (plan === "pro" || plan === "plus") {
+    return expiresAt != null && expiresAt > now ? plan : "trial";
   }
   return "trial";
 }
+
+/** True for a stored plan that came from a purchase (Play is asked about it again once it expires). */
+export function paidPlan(stored: string): boolean {
+  return stored === "pro" || stored === "plus" || stored === "byok";
+}
+
+/** X-Task-Kind: "setup" marks the bot's own setup run (fetching a free Gemini key); anything else is a normal task. */
+export type TaskKind = "task" | "setup";
+
+export function taskKind(header: string | null): TaskKind {
+  return header?.trim().toLowerCase() === "setup" ? "setup" : "task";
+}
+
+export const SETUP_PERIOD = "setup";
 
 /** Which usage row a plan counts against: trial is lifetime, pro is the calendar month (UTC). */
 export function period(plan: Plan, now: number): string {
@@ -34,7 +78,7 @@ export function period(plan: Plan, now: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-/** ISO time the allowance resets, or null when it never does (trial, byok). */
+/** ISO time the allowance resets, or null when it never does (trial, plus). */
 export function resetsAt(plan: Plan, now: number): string | null {
   if (plan !== "pro") return null;
   const d = new Date(now);
@@ -47,7 +91,7 @@ export function taskLimit(plan: Plan, limits: Limits): number {
       return limits.trialTasks;
     case "pro":
       return limits.proTasksPerMonth;
-    case "byok":
+    case "plus":
       return 0;
   }
 }
@@ -82,9 +126,23 @@ export interface Refusal {
   body: Record<string, unknown>;
 }
 
-/** byok never uses the proxy. */
-export function byokRefusal(limits: Limits, now: number): Refusal {
-  return { status: 402, body: { error: "byok", message: "This plan uses your own Gemini key.", ...usageView("byok", 0, limits, now) } };
+/**
+ * Plus runs on the person's own key and never uses the proxy (except the setup run that fetches that key). The
+ * error code stays "byok", the plan's old name, which the app already knows.
+ */
+export function ownKeyRefusal(limits: Limits, now: number): Refusal {
+  return { status: 402, body: { error: "byok", message: "This plan uses your own Gemini key.", ...usageView("plus", 0, limits, now) } };
+}
+
+/** A setup run refused: the install used its setup runs (402 setup_limit, no paywall), or the run got too long. */
+export function setupRefusal(reserved: Reserved, limits: Limits): Refusal | null {
+  if (reserved.kind === "limit") {
+    return { status: 402, body: { error: "setup_limit", message: "Paste your Gemini key yourself this time.", limit: limits.setupTasks } };
+  }
+  if (reserved.kind === "too_long") {
+    return { status: 429, body: { error: "task_too_long", message: "This task made too many model calls.", max_calls: limits.maxCallsPerTrialTask } };
+  }
+  return null;
 }
 
 /** The proxy's answer when the meter refused a call; null when the call may go through. */

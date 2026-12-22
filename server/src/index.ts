@@ -4,15 +4,21 @@ import { int, list, type Env } from "./env";
 import {
   DAY_MINUTES,
   HOUR_MINUTES,
-  byokRefusal,
+  ONE_TIME_RECHECK_MS,
+  SETUP_PERIOD,
   effectivePlan,
   ipRateKey,
   maxCalls,
   minuteBucket,
+  ownKeyRefusal,
+  paidPlan,
   period,
+  productKind,
   productPlan,
   refusal,
   secondsUntil,
+  setupRefusal,
+  taskKind,
   taskLimit,
   usageView,
   validTaskId,
@@ -21,7 +27,7 @@ import {
   type Plan,
 } from "./plans";
 import { BadRequest, DEFAULT_MAX_OUTPUT_TOKENS, MAX_BODY_BYTES, forward, prepare, type Forwarded, type Route } from "./proxy";
-import { PlayError, verifySubscription, type SubscriptionStatus } from "./play";
+import { PlayError, verifyProduct, verifySubscription, type SubscriptionStatus } from "./play";
 import * as store from "./store";
 import { hmacHex, sha256Hex, signToken, verifyToken } from "./token";
 
@@ -59,6 +65,7 @@ function limitsOf(env: Env): Limits {
     proTasksPerMonth: int(env.PRO_TASKS_PER_MONTH, 300),
     maxCallsPerTask: int(env.MAX_CALLS_PER_TASK, 400),
     maxCallsPerTrialTask: int(env.MAX_CALLS_PER_TRIAL_TASK, 150),
+    setupTasks: int(env.SETUP_TASKS, 2),
   };
 }
 
@@ -101,14 +108,14 @@ async function subscriptionOwner(purchaseToken: string): Promise<string> {
  */
 async function recheckPlan(env: Env, install: store.InstallRow, now: number): Promise<store.InstallRow> {
   const { plan, purchase_token: token, product_id: productId, plan_expires_at: expires } = install;
-  if ((plan !== "pro" && plan !== "byok") || !token || !productId) return install;
+  if (!paidPlan(plan) || !token || !productId) return install;
   if (expires != null && expires > now) return install;
   const purchase = await store.getPurchase(env.DB, token);
   if (purchase && now - purchase.updated_at < PLAY_RECHECK_MS) return install;
 
   let status: SubscriptionStatus | null;
   try {
-    status = await verifySubscription(env.PLAY_SERVICE_ACCOUNT, env.PLAY_PACKAGE_NAME, productId, token);
+    status = await playStatus(env, productId, token, now);
   } catch (e) {
     if (e instanceof PlayError && e.status === 402) {
       status = { active: false, expiresAt: 0, state: "UNKNOWN_TO_PLAY", needsAck: false };
@@ -131,6 +138,21 @@ async function recheckPlan(env: Env, install: store.InstallRow, now: number): Pr
   const holds = until > now;
   await store.holdPlan(env.DB, install.id, token, holds ? until : null, status?.state ?? null, now);
   return holds ? { ...install, plan_expires_at: until } : install;
+}
+
+/**
+ * What Play says about a purchase, in the subscription shape. A one-time product (Own it) that is still bought
+ * runs ONE_TIME_RECHECK_MS from now (then it is checked again, so a refund ends it); a refunded or cancelled one is
+ * EXPIRED, and one still pending is not active yet.
+ */
+async function playStatus(env: Env, productId: string, purchaseToken: string, now: number): Promise<SubscriptionStatus> {
+  if (productKind(productId) === "inapp") {
+    const p = await verifyProduct(env.PLAY_SERVICE_ACCOUNT, env.PLAY_PACKAGE_NAME, productId, purchaseToken);
+    if (p.active) return { active: true, expiresAt: now + ONE_TIME_RECHECK_MS, state: "SUBSCRIPTION_STATE_ACTIVE", needsAck: false };
+    const state = p.state === "CANCELED" ? "SUBSCRIPTION_STATE_EXPIRED" : "SUBSCRIPTION_STATE_PENDING";
+    return { active: false, expiresAt: 0, state, needsAck: false };
+  }
+  return verifySubscription(env.PLAY_SERVICE_ACCOUNT, env.PLAY_PACKAGE_NAME, productId, purchaseToken);
 }
 
 /** Authenticates, rate-limits and loads the install. Returns a Response on failure. */
@@ -188,7 +210,7 @@ async function purchase(req: Request, c: Caller, env: Env, now: number): Promise
   const plan = typeof productId === "string" ? productPlan(productId) : null;
   if (!plan || typeof productId !== "string") return err(400, "unknown_product");
   try {
-    const status = await verifySubscription(env.PLAY_SERVICE_ACCOUNT, env.PLAY_PACKAGE_NAME, productId, purchaseToken);
+    const status = await playStatus(env, productId, purchaseToken, now);
     if (!status.active) return err(402, "purchase_inactive", { state: status.state });
     await store.applyPurchase(env.DB, c.installId, purchaseToken, productId, plan, status.expiresAt, status.state, now);
     const used = await store.tasksUsed(env.DB, await subscriptionOwner(purchaseToken), period(plan, now));
@@ -206,15 +228,24 @@ async function proxy(req: Request, route: Route, c: Caller, env: Env, ctx: Execu
   if (length > MAX_BODY_BYTES) return err(413, "too_large");
 
   const limits = limitsOf(env);
-  if (c.plan === "byok") {
-    const r = byokRefusal(limits, now);
+  // The bot fetching the person's own free Gemini key: a few per install, on any plan, never a demo task.
+  const setup = taskKind(req.headers.get("x-task-kind")) === "setup";
+  if (c.plan === "plus" && !setup) {
+    const r = ownKeyRefusal(limits, now);
     return Response.json(r.body, { status: r.status });
   }
   // The task and the call are reserved BEFORE anything goes to Google, in single statements, so parallel calls
   // cannot open more tasks or make more calls than the plan allows.
-  const slot: store.Slot = { installId: c.installId, taskId, owner: c.owner, period: c.period };
-  const reserved = await store.reserveCall(env.DB, { ...slot, taskLimit: taskLimit(c.plan, limits), maxCalls: maxCalls(c.plan, limits), now });
-  const refused = refusal(c.plan, reserved, limits, now);
+  const slot: store.Slot = setup
+    ? { installId: c.installId, taskId, owner: c.installId, period: SETUP_PERIOD }
+    : { installId: c.installId, taskId, owner: c.owner, period: c.period };
+  const reserved = await store.reserveCall(env.DB, {
+    ...slot,
+    taskLimit: setup ? limits.setupTasks : taskLimit(c.plan, limits),
+    maxCalls: setup ? limits.maxCallsPerTrialTask : maxCalls(c.plan, limits),
+    now,
+  });
+  const refused = setup ? setupRefusal(reserved, limits) : refusal(c.plan, reserved, limits, now);
   if (refused) return Response.json(refused.body, { status: refused.status });
   // A call Google does not answer gives its reservation back: a failed first call never uses up a task.
   const release = () => quietly("release", () => store.releaseCall(env.DB, slot, reserved.kind === "task"));

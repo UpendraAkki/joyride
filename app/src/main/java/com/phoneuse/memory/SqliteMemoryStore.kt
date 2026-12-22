@@ -224,7 +224,15 @@ class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppR
 
     override suspend fun route(id: Long): AppRoute? = withContext(Dispatchers.IO) { readRoutes(id).firstOrNull() }
 
+    /**
+     * True for a shortcut the person saved by name: it is never deleted for failing (an app update moved a button;
+     * the run that stops partway finishes by hand), so nothing they made is lost. Learned routes still go.
+     */
+    @Volatile
+    var keepRoute: (task: String) -> Boolean = { false }
+
     override suspend fun routeResult(id: Long, ok: Boolean) {
+        val keep = !ok && readRoutes(id).firstOrNull()?.let { keepRoute(it.task) } == true
         write { w ->
             if (ok) {
                 w.execSQL(
@@ -233,7 +241,7 @@ class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppR
                 )
             } else {
                 w.execSQL("UPDATE app_routes SET fails = fails + 1 WHERE id = ?", arrayOf<Any>(id))
-                w.delete("app_routes", "id = ? AND fails >= ?", arrayOf(id.toString(), AppRouteStore.MAX_FAILS.toString()))
+                if (!keep) w.delete("app_routes", "id = ? AND fails >= ?", arrayOf(id.toString(), AppRouteStore.MAX_FAILS.toString()))
             }
         }
     }

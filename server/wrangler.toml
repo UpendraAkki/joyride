@@ -18,6 +18,8 @@ RATE_PER_MINUTE = "60"
 MAX_CALLS_PER_TASK = "400"
 # The same cap for a free trial task (a demo task needs far fewer calls).
 MAX_CALLS_PER_TRIAL_TASK = "150"
+# Setup runs per install, ever: the bot fetching the person's free Gemini key. They never use a demo task.
+SETUP_TASKS = "2"
 # New installs per IP (IPv6: per /64) per UTC day; past it POST /v1/register answers 429.
 REGISTRATIONS_PER_IP_PER_DAY = "10"
 # New free trials per hour across everyone; past it new installs start with the trial used up (they can still subscribe).

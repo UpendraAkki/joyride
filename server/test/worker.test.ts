@@ -3,14 +3,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import worker from "../src/index";
-import { PlayError, verifySubscription, type SubscriptionStatus } from "../src/play";
+import { PlayError, verifyProduct, verifySubscription, type SubscriptionStatus } from "../src/play";
 import { FakeD1 } from "./d1";
 
 vi.mock("../src/play", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/play")>();
-  return { ...real, verifySubscription: vi.fn() };
+  return { ...real, verifySubscription: vi.fn(), verifyProduct: vi.fn() };
 });
 const verify = vi.mocked(verifySubscription);
+const verifyOnce = vi.mocked(verifyProduct);
 
 const T0 = Date.UTC(2026, 11, 21, 10, 0, 0);
 const HOUR = 3_600_000;
@@ -77,12 +78,10 @@ const appBody = {
   reasoning_effort: "medium",
 };
 
-function chat(token: string, taskId: string, body: object = appBody): Promise<Response> {
-  return fetchWorker("/v1/openai/chat/completions", {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "x-task-id": taskId, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+function chat(token: string, taskId: string, body: object = appBody, kind?: string): Promise<Response> {
+  const headers: Record<string, string> = { authorization: `Bearer ${token}`, "x-task-id": taskId, "content-type": "application/json" };
+  if (kind) headers["x-task-kind"] = kind;
+  return fetchWorker("/v1/openai/chat/completions", { method: "POST", headers, body: JSON.stringify(body) });
 }
 
 async function usageOf(token: string): Promise<any> {
@@ -125,6 +124,7 @@ beforeEach(() => {
   googleBodies = [];
   googleFetch.mockClear();
   verify.mockReset();
+  verifyOnce.mockReset();
   vi.stubGlobal("fetch", googleFetch);
   // Failures are logged by message only; keep the test output quiet.
   consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -403,16 +403,88 @@ describe("10. bookkeeping after Google answered never fails the call", () => {
 });
 
 describe("statuses stay what the app expects", () => {
-  it("byok is refused with 402 byok", async () => {
-    const install = await newInstall();
+  it("plus (and the old own-key product) is refused with 402 byok", async () => {
+    for (const productId of ["dothis_plus_monthly", "dothis_byok_monthly"]) {
+      const install = await newInstall();
+      verify.mockResolvedValueOnce(active(T0 + 30 * DAY));
+      await fetchWorker("/v1/purchase", {
+        method: "POST",
+        headers: { authorization: `Bearer ${install.token}` },
+        body: JSON.stringify({ purchaseToken: `own-key-${productId}`, productId }),
+      });
+      const res = await chat(install.token, "t1");
+      expect(res.status).toBe(402);
+      expect(await res.json()).toMatchObject({ error: "byok", plan: "plus", used: 0, limit: 0 });
+    }
+  });
+});
+
+describe("one-time Own it", () => {
+  async function buyOwnIt(token: string, purchaseToken: string): Promise<Response> {
+    verifyOnce.mockResolvedValueOnce({ active: true, state: "PURCHASED", needsAck: false });
+    return fetchWorker("/v1/purchase", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ purchaseToken, productId: "dothis_own_it" }),
+    });
+  }
+
+  it("gives Plus, checked with Play's one-time API, and holds for a month before asking again", async () => {
+    const { token } = await newInstall();
+    const res = await buyOwnIt(token, "once-1");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ plan: "plus", limit: 0 });
+    expect(verifyOnce).toHaveBeenCalledWith("{}", "com.phoneuse", "dothis_own_it", "once-1");
+    expect(verify).not.toHaveBeenCalled();
+    vi.setSystemTime(T0 + 29 * DAY);
+    expect(await usageOf(token)).toMatchObject({ plan: "plus" });
+    expect(verifyOnce).toHaveBeenCalledTimes(1);
+  });
+
+  it("still bought a month later: Plus goes on; refunded: back to free", async () => {
+    const { token } = await newInstall();
+    await buyOwnIt(token, "once-2");
+    vi.setSystemTime(T0 + 31 * DAY);
+    verifyOnce.mockResolvedValueOnce({ active: true, state: "PURCHASED", needsAck: false });
+    expect(await usageOf(token)).toMatchObject({ plan: "plus" });
+    vi.setSystemTime(T0 + 62 * DAY);
+    verifyOnce.mockResolvedValueOnce({ active: false, state: "CANCELED", needsAck: false });
+    expect(await usageOf(token)).toMatchObject({ plan: "trial" });
+  });
+
+  it("a pending one-time purchase is not active yet", async () => {
+    const { token } = await newInstall();
+    verifyOnce.mockResolvedValueOnce({ active: false, state: "PENDING", needsAck: false });
+    const res = await fetchWorker("/v1/purchase", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ purchaseToken: "once-3", productId: "dothis_own_it" }),
+    });
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ error: "purchase_inactive" });
+  });
+});
+
+describe("setup runs (the bot fetching the person's own key)", () => {
+  it("never use a demo task, work on Plus too, and stop after SETUP_TASKS", async () => {
+    const { token } = await newInstall();
+    googleStatus = [200, 200, 200];
+    expect((await chat(token, "s1", appBody, "setup")).status).toBe(200);
+    expect((await chat(token, "s2", appBody, "setup")).status).toBe(200);
+    await Promise.all(pending);
+    expect(await usageOf(token)).toMatchObject({ plan: "trial", used: 0, limit: 3 });
+    const third = await chat(token, "s3", appBody, "setup");
+    expect(third.status).toBe(402);
+    expect(await third.json()).toMatchObject({ error: "setup_limit", limit: 2 });
+
+    const plus = await newInstall();
     verify.mockResolvedValueOnce(active(T0 + 30 * DAY));
     await fetchWorker("/v1/purchase", {
       method: "POST",
-      headers: { authorization: `Bearer ${install.token}` },
-      body: JSON.stringify({ purchaseToken: "own-key", productId: "dothis_byok_monthly" }),
+      headers: { authorization: `Bearer ${plus.token}` },
+      body: JSON.stringify({ purchaseToken: "plus-setup", productId: "dothis_plus_monthly" }),
     });
-    const res = await chat(install.token, "t1");
-    expect(res.status).toBe(402);
-    expect(await res.json()).toMatchObject({ error: "byok", plan: "byok", used: 0, limit: 0 });
+    expect((await chat(plus.token, "s1", appBody, "setup")).status).toBe(200);
+    expect((await chat(plus.token, "t1")).status).toBe(402);
   });
 });

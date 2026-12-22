@@ -127,7 +127,10 @@ object AppGraph {
             }
         }
         usage = UsageStore(app)
-        memories = SqliteMemoryStore(app)
+        memories = SqliteMemoryStore(app).also { store ->
+            // Shortcuts the person saved by name are never deleted for failing (HostedPlan.shortcutSaved).
+            store.keepRoute = { task -> HostedPlan.isShortcut(app, task) }
+        }
         connectors = Connectors(
             http,
             ConnectorStore(read = { settings.readSecret(it) }, write = { k, v -> settings.writeSecret(k, v) }),

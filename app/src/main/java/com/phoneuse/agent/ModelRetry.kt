@@ -79,14 +79,23 @@ internal object ModelRetry {
             "This task got too long, so it stopped. Start it again in a new message.",
             "작업이 너무 길어져서 멈췄어요. 새 메시지로 다시 시작해 주세요.",
         )
-        // They bought the Own key plan: it runs on their own Gemini key, which is not pasted yet.
+        // They bought Plus: it runs on their own Gemini key, which is not pasted yet.
         e.code == ModelException.HOSTED_BYOK -> tr(
-            "Your Own key plan runs on your own Gemini key. Paste it in Settings > AI model.",
-            "내 키 요금제는 내 Gemini 키로 실행돼요. 설정 > AI 모델에서 키를 붙여 넣어 주세요.",
+            "Plus runs on your own free Gemini key. Add it in Settings > AI model, or tap \"Get my free key for me\" there.",
+            "플러스는 내 무료 Gemini 키로 실행돼요. 설정 > AI 모델에서 키를 넣거나 \"무료 키를 대신 받아 줘\"를 눌러 주세요.",
+        )
+        e.code == ModelException.HOSTED_SETUP_LIMIT -> tr(
+            "I can't fetch the key for you again. Open aistudio.google.com/apikey, copy your key, and paste it in Settings > AI model.",
+            "키를 다시 대신 받을 수 없어요. aistudio.google.com/apikey에서 키를 복사해 설정 > AI 모델에 붙여 넣어 주세요.",
         )
         e.code == ModelException.HOSTED_LIMIT -> tr(
             "You've used all the tasks your plan includes for now. See Plans in Settings to keep going.",
             "지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.",
+        )
+        // The free Gemini key's daily limit: it comes back tomorrow; saved shortcuts still replay meanwhile.
+        e.code == ModelException.QUOTA -> tr(
+            "Your free Gemini key reached Google's limit for today. It resets tomorrow, or keep going now on our AI with Pro (Settings > Plans).",
+            "무료 Gemini 키가 오늘 Google 한도에 도달했어요. 내일 초기화되거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).",
         )
         usageLimit(e) -> tr(
             "You've reached your model usage limit. Try again after it resets, or switch the model or sign-in in Settings.",
@@ -105,5 +114,7 @@ internal object ModelRetry {
     }
 
     private val USAGE_CODES = setOf("usage_limit_reached", "usage_not_included", ModelException.QUOTA)
-    private val HOSTED_FINAL = setOf(ModelException.HOSTED_LIMIT, ModelException.HOSTED_BYOK, ModelException.HOSTED_TASK_TOO_LONG)
+    private val HOSTED_FINAL = setOf(
+        ModelException.HOSTED_LIMIT, ModelException.HOSTED_BYOK, ModelException.HOSTED_TASK_TOO_LONG, ModelException.HOSTED_SETUP_LIMIT,
+    )
 }

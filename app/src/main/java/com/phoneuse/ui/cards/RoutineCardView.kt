@@ -100,7 +100,9 @@ fun RoutineCardView(card: RoutineCard, onAction: (CardAction) -> Unit, modifier:
                 CardButton(
                     if (saved) tr("Saved", "저장됨") else tr("Save routine", "루틴 저장"),
                     {
-                        if (!saved) {
+                        if (!saved && !com.phoneuse.app.HostedPlan.mayAddRoutine(context, isNew = true, needsDevice = routine.needsDevice)) {
+                            com.phoneuse.app.HostedPlan.offer(tr("Routines that work your phone are part of Plus", "폰을 조작하는 루틴은 플러스에 포함돼요"))
+                        } else if (!saved) {
                             scope.launch {
                                 if (system.edit { save(routine) }) {
                                     Toast.makeText(context, tr("Routine saved. You can switch it on or off under Routines in the menu", "루틴을 저장했어요. 메뉴의 루틴에서 켜고 끌 수 있어요"), Toast.LENGTH_SHORT).show()

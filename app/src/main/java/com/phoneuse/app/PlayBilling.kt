@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
- * Google Play Billing for the two subscriptions, in one place for the paywall and the quiet check on app start
+ * Google Play Billing for the plans (Plus and Pro subscriptions, and the one-time Own it), in one place for the paywall and the quiet check on app start
  * ([checkOnStart]). Each purchase goes to our server ([HostedPlan.confirmPurchase], which checks it with Google and
  * moves the plan), then is acknowledged: Google refunds a subscription not acknowledged within 3 days, and the server
  * extends a plan only when the app posts its purchase again after a renewal. Built on the application context so it
@@ -41,6 +41,10 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
     @Volatile
     private var products: Map<String, ProductDetails> = emptyMap()
 
+    /** Play's own price for each loaded product, in the person's currency ("₹649.00"); empty until loaded. */
+    private val _prices = kotlinx.coroutines.flow.MutableStateFlow<Map<String, String>>(emptyMap())
+    val prices: kotlinx.coroutines.flow.StateFlow<Map<String, String>> = _prices
+
     /** The purchase flow waiting for Play's answer. */
     @Volatile
     private var done: ((Outcome) -> Unit)? = null
@@ -53,31 +57,40 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         .enableAutoServiceReconnection()
         .build()
 
-    /** Connects and loads the plans' offers, which [buy] needs. */
+    /** Connects and loads the plans' offers (subscriptions and the one-time Own it), which [buy] needs. */
     suspend fun loadProducts() {
         if (!ready()) return
+        products = query(SUBS, BillingClient.ProductType.SUBS) + query(ONE_TIME, BillingClient.ProductType.INAPP)
+        _prices.value = products.mapNotNull { (id, d) -> priceOf(d)?.let { id to it } }.toMap()
+    }
+
+    private suspend fun query(ids: List<String>, type: String): Map<String, ProductDetails> {
         val params = QueryProductDetailsParams.newBuilder().setProductList(
-            PRODUCTS.map {
-                QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.SUBS).build()
-            },
+            ids.map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(type).build() },
         ).build()
-        products = suspendCancellableCoroutine<Map<String, ProductDetails>> { cont ->
+        return suspendCancellableCoroutine { cont ->
             client.queryProductDetailsAsync(params) { _, found -> cont.resume(found.productDetailsList.associateBy { it.productId }) }
         }
     }
 
+    /** The price Play shows: a one-time product's price, or a subscription's full (last) pricing phase. */
+    private fun priceOf(d: ProductDetails): String? =
+        d.oneTimePurchaseOfferDetails?.formattedPrice
+            ?: d.subscriptionOfferDetails?.firstOrNull()?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice
+
     /** Opens Google Play's purchase sheet for [productId]; [onDone] is told how it ended. */
     fun buy(activity: Activity, productId: String, onDone: (Outcome) -> Unit) {
         val details = products[productId]
+        val oneTime = details?.productType == BillingClient.ProductType.INAPP
         val offer = details?.subscriptionOfferDetails?.firstOrNull()?.offerToken
-        if (details == null || offer == null) {
+        if (details == null || (!oneTime && offer == null)) {
             onDone(Outcome(null, tr("Plans aren't available in Google Play yet. Try again soon.", "아직 Google Play에서 요금제를 열 수 없어요. 잠시 뒤 다시 해 주세요.")))
             return
         }
         done = onDone
-        val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(
-            listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details).setOfferToken(offer).build()),
-        ).build()
+        val product = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
+            .apply { if (!oneTime) setOfferToken(offer!!) }.build()
+        val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(product)).build()
         when (client.launchBillingFlow(activity, params).responseCode) {
             BillingResponseCode.OK -> Unit
             // Bought before (on this Google account, maybe on another phone): bring that plan back instead.
@@ -117,7 +130,7 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         return when {
             outcome.product != null -> outcome.copy(message = tr("Your plan is back.", "요금제를 복원했어요."))
             outcome.message != null -> outcome
-            else -> Outcome(null, tr("No subscription found on this Google account", "이 Google 계정에 구독이 없어요"))
+            else -> Outcome(null, tr("No plan found on this Google account", "이 Google 계정에 요금제가 없어요"))
         }
     }
 
@@ -167,9 +180,20 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** Every subscription Play lists for this Google account, pending ones too; null when Play did not answer. */
-    private suspend fun owned(): List<Purchase>? = suspendCancellableCoroutine { cont ->
-        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()) { result, purchases ->
+    /**
+     * Every plan Play lists for this Google account (subscriptions and the one-time Own it), pending ones too; null
+     * when Play answered neither.
+     */
+    private suspend fun owned(): List<Purchase>? {
+        val subs = ownedOf(BillingClient.ProductType.SUBS)
+        val once = ownedOf(BillingClient.ProductType.INAPP)
+        if (subs == null && once == null) return null
+        // The one-time purchase first: it never lapses, so it is the plan to bring back.
+        return once.orEmpty() + subs.orEmpty()
+    }
+
+    private suspend fun ownedOf(type: String): List<Purchase>? = suspendCancellableCoroutine { cont ->
+        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(type).build()) { result, purchases ->
             cont.resume(purchases.takeIf { result.responseCode == BillingResponseCode.OK })
         }
     }
@@ -193,7 +217,12 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
 
     companion object {
         private const val TAG = "PlayBilling"
-        private val PRODUCTS = listOf(HostedPlan.PRODUCT_PRO, HostedPlan.PRODUCT_BYOK)
+        private val SUBS = listOf(
+            HostedPlan.PRODUCT_PLUS_MONTHLY, HostedPlan.PRODUCT_PLUS_YEARLY,
+            HostedPlan.PRODUCT_PRO, HostedPlan.PRODUCT_PRO_YEARLY, HostedPlan.PRODUCT_BYOK,
+        )
+        private val ONE_TIME = listOf(HostedPlan.PRODUCT_OWN_IT)
+        private val PRODUCTS = SUBS + ONE_TIME
 
         /** Done in this process; a check cut off (the screen recreated) runs again. */
         @Volatile

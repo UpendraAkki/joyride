@@ -39,6 +39,20 @@ class TreeCompressorTest {
         assertEquals("com.android.settings", c.packageName)
     }
 
+    @Test fun anApiKeyOnScreenIsHiddenFromTheModel() {
+        val key = "AIza" + "SyD3x4mPl3K3yF0rT3st1ngOnly01234567"
+        val shown = node(text = "Your API key $key", b = Bounds(0, 400, 1080, 460))
+        val copy = node(text = "Copy", b = Bounds(900, 470, 1060, 520), clickable = true)
+        val c = TreeCompressor.compress(snap(shown, copy))
+        assertFalse(c.text.contains(key))
+        assertTrue(c.text.contains("Your API key ${TreeCompressor.KEY_HIDDEN}"))
+        assertTrue(c.secretHidden)
+        assertFalse(c.fullLabels.values.any { key in it })
+        assertTrue(TreeCompressor.hasKey(key))
+        assertTrue(TreeCompressor.hasKey("sk-" + "proj_abcdefghijklmnopqrstuvwx"))
+        assertFalse(TreeCompressor.compress(snap(copy)).secretHidden)
+    }
+
     @Test fun clickableParentAbsorbsChildText() {
         val child = node(text = "디스플레이", cls = "android.widget.TextView")
         val parent = node(cls = "android.widget.LinearLayout", clickable = true, children = listOf(child))

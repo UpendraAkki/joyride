@@ -342,7 +342,7 @@ fun SettingsScreen(
 
             Section(tr("Plan", "요금제"))
             Group {
-                SubRow(tr("Plans", "요금제"), tr("Pro on our AI, or Own key for less", "우리 AI의 프로, 또는 더 저렴한 내 키"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)
+                SubRow(tr("Plans", "요금제"), tr("Plus on your own key, Own it once, or Pro on our AI", "내 키로 플러스, 한 번 결제 평생 소장, 또는 우리 AI의 프로"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)
             }
 
             Section(tr("Display and voice", "화면과 음성"))
@@ -945,6 +945,8 @@ private fun AccountCard(
                         }
                     }, height = 44.dp, radius = 12.dp, fontSize = 14)
                 }
+                // No Gemini key yet: the bot can fetch one (the person signs in and taps Copy).
+                if (account.mode == AuthMode.GEMINI && keyText.isBlank()) com.phoneuse.ui.setup.KeySetupButton(settings)
             }
         }
         // Board Settings: the way to the Usage screen.

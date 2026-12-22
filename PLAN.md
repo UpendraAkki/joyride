@@ -240,3 +240,11 @@ Flash-Lite also finished a vague request ("learn to cook something quick tonight
 - Test phone model and Android version?
 - Keep the repo public and open source? This keeps us inside OpenAI's open-source plan-usage terms.
 - Website: is it dothis.bot (`Jarvis-apps/dothis-site`)? Does the current DoThis feature stay?
+
+## Later (v2)
+
+- **Family hands (paid plan):** install the app on a parent's or relative's phone, then send tasks to it from your own
+  phone ("book Mom a cab", "make her text bigger"). The other phone shows the eyes doing the task and approves each
+  one. This plan includes our hosted AI, because the person being helped can't set up a key. Needs: phone pairing
+  (QR code), a relay on our server, a permanent notice and per-task approval on the helped phone so Play doesn't read
+  it as stalkerware. Decided Dec 22 2026: not in the first version.

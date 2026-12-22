@@ -17,6 +17,7 @@ class ModelRetryCodesTest {
             hosted(429, ModelException.HOSTED_TASK_TOO_LONG),
             hosted(402, ModelException.HOSTED_LIMIT),
             hosted(402, ModelException.HOSTED_BYOK),
+            hosted(402, ModelException.HOSTED_SETUP_LIMIT),
         )) {
             assertFalse(e.code, ModelRetry.shouldRetry(e, 0))
         }
@@ -30,7 +31,8 @@ class ModelRetryCodesTest {
         val e = ModelException(429, "You exceeded your current quota.", code = ModelException.QUOTA)
         assertTrue(ModelRetry.usageLimit(e))
         assertFalse(ModelRetry.shouldRetry(e, 0))
-        assertEquals("모델 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 시도하거나 설정에서 모델이나 로그인 방식을 바꿔 주세요.", ModelRetry.message(e))
+        // The free key's daily limit says it comes back tomorrow, and that Pro keeps going now.
+        assertEquals("무료 Gemini 키가 오늘 Google 한도에 도달했어요. 내일 초기화되거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).", ModelRetry.message(e))
     }
 
     @Test fun aStreamThatBrokeAfterOutputIsRetriedOnce() {
@@ -41,7 +43,7 @@ class ModelRetryCodesTest {
 
     @Test fun ourServersCodesSayWhatToDo() {
         assertEquals("작업이 너무 길어져서 멈췄어요. 새 메시지로 다시 시작해 주세요.", ModelRetry.message(hosted(429, ModelException.HOSTED_TASK_TOO_LONG)))
-        assertEquals("내 키 요금제는 내 Gemini 키로 실행돼요. 설정 > AI 모델에서 키를 붙여 넣어 주세요.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
+        assertEquals("플러스는 내 무료 Gemini 키로 실행돼요. 설정 > AI 모델에서 키를 넣거나 \"무료 키를 대신 받아 줘\"를 눌러 주세요.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
         assertEquals("지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.", ModelRetry.message(hosted(402, ModelException.HOSTED_LIMIT)))
     }
 
@@ -50,7 +52,7 @@ class ModelRetryCodesTest {
         Lang.korean = false
         try {
             assertEquals("This task got too long, so it stopped. Start it again in a new message.", ModelRetry.message(hosted(429, ModelException.HOSTED_TASK_TOO_LONG)))
-            assertEquals("Your Own key plan runs on your own Gemini key. Paste it in Settings > AI model.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
+            assertEquals("Plus runs on your own free Gemini key. Add it in Settings > AI model, or tap \"Get my free key for me\" there.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
         } finally {
             Lang.korean = before
         }

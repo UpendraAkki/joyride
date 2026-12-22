@@ -54,6 +54,8 @@ class RoutineDeviceWatcher(private val context: Context) {
                     // Location back on: place routines paused by GEOFENCE_NOT_AVAILABLE register again. A manifest
                     // receiver would not get this broadcast (API 26+), so it is registered here in the long-lived process.
                     LocationManager.PROVIDERS_CHANGED_ACTION -> RoutineSystem.get(c).locationChanged()
+                    // The person unlocked the phone: routines held while it was locked are offered now, one tap each.
+                    Intent.ACTION_USER_PRESENT -> RoutineSystem.get(c).unlocked()
                 }
             }
         }
@@ -62,6 +64,7 @@ class RoutineDeviceWatcher(private val context: Context) {
             addAction(Intent.ACTION_HEADSET_PLUG)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         try {
             // System broadcasts only; nothing else may send these to the app.

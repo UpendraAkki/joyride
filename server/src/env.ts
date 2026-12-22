@@ -16,6 +16,7 @@ export interface Env {
   REGISTRATIONS_PER_IP_PER_DAY?: string;
   TRIALS_PER_HOUR?: string;
   MAX_OUTPUT_TOKENS?: string;
+  SETUP_TASKS?: string;
 }
 
 export function list(value: string | undefined): string[] {
