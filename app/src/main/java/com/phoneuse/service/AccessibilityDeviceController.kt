@@ -805,6 +805,10 @@ class AccessibilityDeviceController(
         val kept = settledSample
         if (kept != null && !kept.snap.truncated && hasWindow(kept.snap, launching)) return ""
         val s = service()
+        // An action inside an app (a scroll, a tap) rarely leaves no window, and the window list says so in one quick
+        // call. Reading the whole tree for it cost seconds on a heavy page (ads, long articles), and the model's read
+        // right after read it all again.
+        if (!launching && appWindowUp(s)) return ""
         val start = SystemClock.uptimeMillis()
         var polls = 0
         while (true) {
@@ -819,6 +823,18 @@ class AccessibilityDeviceController(
             // The next poll must read the screen anew.
             minStart = SystemClock.uptimeMillis()
         }
+    }
+
+    /** An app's window with something in it is up, asked of the window list (its roots only, no tree walk). */
+    private fun appWindowUp(s: PhoneUseAccessibilityService): Boolean = try {
+        s.windows.any { w ->
+            if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@any false
+            val root = w.root ?: return@any false
+            val pkg = root.packageName?.toString()
+            pkg != null && pkg != s.packageName && root.childCount > 0
+        }
+    } catch (e: RuntimeException) {
+        false
     }
 
     /**
