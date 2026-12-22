@@ -137,12 +137,13 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     }
 
     /**
-     * Keeps the overlay up after the run (its completion no longer hides it), with touches going to the app.
-     * [question] null: the reply stays for [showMs], then the overlay goes. Otherwise the cursor stays with the
-     * question and a reply bar until the user answers ([onAnswer]) or closes it. It goes only if no later run has
-     * taken the overlay since. Returns the last line shown, or null when the overlay was never engaged. Never throws.
+     * Keeps the overlay up after the run (its completion no longer hides it), with touches going to the app, for the
+     * two endings that leave the user in the app. Stay ([question] null): the card keeps the final reply. Ask: the card
+     * plays the reply, then the question and keeps it. Either way a reply bar (input, OK) stays until the user sends a
+     * follow-up ([onAnswer]) or taps OK; nothing closes it on a timer. It goes only if no later run has taken the
+     * overlay since. Returns the last line shown, or null when the overlay was never engaged. Never throws.
      */
-    suspend fun keep(showMs: Long, question: String?, onAnswer: (String) -> Unit, runJob: Job): String? =
+    suspend fun keep(question: String?, onAnswer: (String) -> Unit, runJob: Job): String? =
         withContext(Dispatchers.Main.immediate) {
             val manager = overlay ?: return@withContext null
             val last = manager.state.value.lines.lastOrNull()
@@ -157,19 +158,9 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
             // Detached from this run: releaseNow() at its completion leaves the overlay alone.
             overlay = null
             overlayGate = null
-            if (question == null) {
-                guarded("finishInput") { manager.finishInput(runJob) }
-                guarded("linger") { manager.lingerAfterRun() }
-                keepScope.launch {
-                    delay(showMs)
-                    // A card the user holds or pages through stays until they let go and have read that page.
-                    while (engagements == generation && manager.cardInUse) delay(KEEP_POLL_MS)
-                    hideIfStillOurs()
-                }
-            } else {
-                guarded("holdForReply") {
-                    manager.holdForReply(question, onAnswer = { onAnswer(it) }, onClose = { hideIfStillOurs() })
-                }
+            // No timer: the card stays until the user closes it or answers.
+            guarded("holdForReply") {
+                manager.holdForReply(question, onAnswer = { onAnswer(it) }, onClose = { hideIfStillOurs() })
             }
             last
         }
@@ -217,9 +208,6 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         /** How long a retry waits for a live connection (a toggled service reconnects within about 2 s). */
         private const val ENGAGE_WAIT_MS = 2000L
         private const val ENGAGE_POLL_MS = 100L
-
-        /** How often a kept card that is being held is checked for being let go. */
-        private const val KEEP_POLL_MS = 200L
     }
 
     private inline fun guarded(what: String, block: () -> Unit) {

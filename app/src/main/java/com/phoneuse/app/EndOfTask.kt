@@ -56,6 +56,4 @@ object EndOfTask {
         }
     }
 
-    /** The longest the reply stays up on its own in the app before the cursor goes. */
-    const val STAY_MAX_MS = 12_000L
 }

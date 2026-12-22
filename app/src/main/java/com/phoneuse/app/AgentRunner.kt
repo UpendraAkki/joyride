@@ -13,7 +13,6 @@ import com.phoneuse.agent.AgentLoop
 import com.phoneuse.agent.EndChoice
 import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.ToolExecutor
-import com.phoneuse.overlay.showMs
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AgentPrompt
 import com.phoneuse.agent.RoutineAccess
@@ -859,10 +858,9 @@ class AgentRunner(
         val last = when (end) {
             is TaskEnd.Usual -> e.overlay.release(if (e.cancelled || end.returnToChat) 0 else RESULT_LINGER_MS, runJob)
             TaskEnd.Back -> e.overlay.release(0, runJob)
-            // The overlay outlives the run: a new task can start while the reply or question is still up.
-            TaskEnd.Stay -> e.overlay.keep(minOf(showMs(answer.orEmpty()), EndOfTask.STAY_MAX_MS), null, {}, runJob)
-            is TaskEnd.Ask -> e.overlay.keep(0, end.question, { reply ->
-                // The answer goes on in the same chat, about the screen the user is on.
+            // The overlay outlives the run: a new task can start while the reply or question is still up. It stays until
+            // the user closes it (OK) or sends a follow-up, which goes on in the same chat about the screen they are on.
+            TaskEnd.Stay, is TaskEnd.Ask -> e.overlay.keep((end as? TaskEnd.Ask)?.question, { reply ->
                 if (id != null) send(id, reply, Source.APP, observeFirst = true)
             }, runJob)
         }

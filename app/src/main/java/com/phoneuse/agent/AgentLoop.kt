@@ -484,7 +484,7 @@ class AgentLoop(
         /**
          * The finish check to send back for [answer], or null to accept the finish. It is sent at most once a run and
          * only where it always was; with the pilot, the decision model reads the finish first (see [FinishReview]):
-         * sure it is complete, no check (one main-model call saved); sure something is missing, the check names it.
+         * sure something is missing, the check names it; otherwise no check (one main-model call saved).
          */
         // The end question asked with the review: the actions so far, whether a follow-up was offered, the choice
         // (see endFor).
@@ -504,6 +504,10 @@ class AgentLoop(
             if (reply != null) reviewedEnd = Triple(trail.size, followUp != null, EndQuestion.choice(reply))
             val verdict = reply?.let(FinishReview::verdict)
             if (verdict == FinishVerdict.Complete) return null
+            // The review answered but is not sure anything is missing: the reply stands. Sent back anyway, the same
+            // reply came back on the phone (missing_part at 0.40, then an identical answer): one main-model call for
+            // nothing. Without a review (no decision model, or it failed) the usual check still applies.
+            if (verdict == null && reply?.answers?.get(FinishReview.NAME) != null) return null
             finishChecked = true
             return (verdict as? FinishVerdict.Incomplete)?.let { "$FINISH_CHECK\n${it.note}" } ?: FINISH_CHECK
         }

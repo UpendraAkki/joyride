@@ -166,7 +166,7 @@ internal object FinishReview {
         ),
     )
 
-    /** Null when the decision model is not sure either way (the usual finish check rule then applies). */
+    /** Null when the decision model is not sure either way (the reply then stands, see AgentLoop.finishCheckFor). */
     fun verdict(reply: PilotReply): FinishVerdict? {
         val a = reply.answers[NAME] ?: return null
         return when {

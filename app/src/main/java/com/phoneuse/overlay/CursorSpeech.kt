@@ -283,13 +283,25 @@ fun moodOf(text: String): EyeMood? {
  * holds it long enough to read, then lets the card go. Null when there is nothing to say.
  *
  * A question ([keep]) is typed whole and stays until it is answered. A final reply ([Said.whole]) is typed whole, one
- * card page after another, each held for reading ([showMs] is the total). Any other line is its first sentence
- * ([snippet]). The person's own line ([Said.mine]) shows at once and stays.
+ * card page after another, each held for reading ([showMs] is the total); with [stay] (the card is held for the
+ * person after the run) its last page then stays instead of going. Any other line is its first sentence ([snippet]).
+ * The person's own line ([Said.mine]) shows at once and stays.
  */
 @Composable
-fun rememberSpeech(said: Said?, keep: Boolean = false): Speech? {
+fun rememberSpeech(said: Said?, keep: Boolean = false, stay: Boolean = false): Speech? {
     val context = LocalContext.current
     var speech by remember { mutableStateOf<Speech?>(null) }
+    // Read when the reply ends, not when it starts: the hold begins just after the run's last line is said.
+    val staying by androidx.compose.runtime.rememberUpdatedState(stay)
+    // The hold began after the reply had already played out: bring its last page back.
+    LaunchedEffect(stay) {
+        val s = said
+        if (!stay || speech != null || s == null || !s.whole || s.mine) return@LaunchedEffect
+        val pages = cardPages(s.text).filter { it.isNotEmpty() }
+        val last = pages.lastIndex.takeIf { it >= 0 } ?: return@LaunchedEffect
+        val text = pages[last]
+        speech = Speech(text, text, moodOf(text), s.id * KEY_PAGES + last.coerceAtMost(KEY_PAGES.toInt() - 1), last, pages.size, true, false)
+    }
     LaunchedEffect(said?.id) {
         val s = said
         if (s == null || s.text.isBlank()) {
@@ -318,7 +330,10 @@ fun rememberSpeech(said: Said?, keep: Boolean = false): Speech? {
                 speech = Speech(text.substring(0, i), text, mood, key, p, pages.size, s.whole, keep)
             }
             if (keep) return@LaunchedEffect
+            val lastPage = s.whole && p == pages.lastIndex
+            if (lastPage && staying) return@LaunchedEffect
             delay(readMs(text))
+            if (lastPage && staying) return@LaunchedEffect
         }
         speech = null
     }

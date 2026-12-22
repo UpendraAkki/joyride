@@ -474,7 +474,6 @@ private fun ReplyBar(
     val rise = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { rise.animateTo(1f, Motion.Card) }
     val ready = draft.text.isNotBlank()
-    val lift by animateFloatAsState(if (ready) 1f else 0.85f, Motion.Soft, label = "replySend")
     Box(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
@@ -517,31 +516,35 @@ private fun ReplyBar(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .graphicsLayer {
-                        scaleX = lift
-                        scaleY = lift
+            // One button in one place: OK closes the card while the box is empty; once something is typed it is the
+            // blue send. Nothing else closes the card.
+            Crossfade(ready, animationSpec = tween(160), label = "replyAction") { typed ->
+                if (typed) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF347AFF))
+                            .clickable(role = Role.Button, onClick = onSend)
+                            .semantics { contentDescription = tr("Send", "보내기") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(PuIcons.Send, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
-                    .clip(CircleShape)
-                    .background(if (ready) Color(0xFF347AFF) else Color(0x33FFFFFF))
-                    .clickable(enabled = ready, role = Role.Button, onClick = onSend)
-                    .semantics { contentDescription = tr("Send", "보내기") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(PuIcons.Send, null, tint = if (ready) Color.White else Color(0x99FFFFFF), modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(2.dp))
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onClose)
-                    .semantics { contentDescription = tr("Close", "닫기") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(PuIcons.Close, null, tint = Color(0xB3FFFFFF), modifier = Modifier.size(18.dp))
+                } else {
+                    Box(
+                        Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0x33FFFFFF))
+                            .clickable(role = Role.Button, onClick = onClose)
+                            .padding(horizontal = 18.dp)
+                            .semantics { contentDescription = tr("OK, close", "확인, 닫기") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(tr("OK", "확인"), color = Color.White, fontSize = 15.sp, fontFamily = PlexSans, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
             }
         }
     }

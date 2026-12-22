@@ -202,7 +202,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                     replySeen = latest.id to android.os.SystemClock.uptimeMillis()
                 }
             }
-            val speech = rememberSpeech(asking ?: latest, keep = asking != null || holding && latest?.whole != true)
+            val speech = rememberSpeech(
+                asking ?: latest,
+                keep = asking != null || holding && latest?.whole != true,
+                // Held for the person after the run: the final reply's last page stays instead of going.
+                stay = holding && asking == null,
+            )
             val run = remember(s.saidLog, asking?.text) { RunPages.of(s.saidLog, asking?.text) }
             SideEffect {
                 cardPages = run.pages
@@ -379,7 +384,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     /**
      * After a run has ended, when the bot has a follow-up [question]: the overlay stays up (it is shown again if it
      * was already hidden), the phone is free to use (no touches are blocked), the cursor stays where it is and its card
-     * types the question and keeps it, and the dock becomes a small reply bar ("Reply…", send, ✕).
+     * types the question and keeps it, and the dock becomes a small reply bar ("Reply…" and OK, which turns into send
+     * once something is typed). With no question (the user stays in the app), the card keeps the final reply instead.
      *
      * Sending calls [onAnswer] once with the trimmed, non-blank text; the card then shows that line as sent until the
      * next run takes the overlay over (or [ANSWER_WAIT_MS] passes, then it hides). ✕ hides the overlay and calls
@@ -387,7 +393,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
      * overlay ([show] clears it and starts the run clean) or [hide] runs. A second call replaces the first question.
      * Main thread.
      */
-    fun holdForReply(question: String, onAnswer: (String) -> Unit, onClose: () -> Unit): Unit =
+    fun holdForReply(question: String?, onAnswer: (String) -> Unit, onClose: () -> Unit): Unit =
         holdForReply(question, onAnswer, onClose, onDropped = {})
 
     /**
@@ -406,13 +412,15 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
     /** [holdForReply], with [onDropped] called when the hold ends without an answer or ✕ (see [OverlaySession]). */
     internal fun holdForReply(
-        question: String,
+        question: String?,
         onAnswer: (String) -> Unit,
         onClose: () -> Unit,
         onDropped: () -> Unit,
     ): Unit = onMain {
-        val q = plainText(question)
-        if (isClosed || q.isEmpty()) {
+        val q = question?.let(::plainText).orEmpty()
+        // No question (the Stay ending): the final reply on the card is what waits; with nothing on screen to keep
+        // (the overlay already went), there is nothing to hold.
+        if (isClosed || (question != null && q.isEmpty()) || (question == null && !shown)) {
             guardedCallback("reply hold refused", onDropped)
             guardedCallback("reply hold refused", onClose)
             return@onMain
@@ -440,7 +448,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         askLater?.let(main::removeCallbacks)
         askLater = null
         state.update { it.copy(phase = AgentPhase.IDLE, card = null) }
-        // The final reply just said is read first (the reply bar is already up); the question follows it.
+        // The final reply just said is read first (the reply bar is already up); the question follows it. Without a
+        // question the reply itself stays on the card (see rememberSpeech's stay).
+        if (q.isEmpty()) {
+            applyState()
+            previous?.let { guardedCallback("reply hold replaced", it.onDropped) }
+            return@onMain
+        }
         val ask = Runnable {
             askLater = null
             if (shown && replyHold === hold) state.update { said(it, q) }
@@ -486,7 +500,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         return true
     }
 
-    /** The reply bar's ✕: the overlay goes, then [ReplyHold.onClose]. */
+    /** The reply bar's OK: the overlay goes, then [ReplyHold.onClose]. */
     private fun closeReply() {
         val hold = replyHold ?: return
         replyHold = null
