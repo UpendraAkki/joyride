@@ -91,6 +91,8 @@ fun AgentCursor(
     onBubble: (BubbleBox?) -> Unit = {},
     /** What the cursor points at (the outlined thing), in screen pixels: the card keeps off it where it can. */
     avoid: com.phoneuse.screen.Bounds? = null,
+    /** The reply bar or folded dock, in screen pixels: a card under it cannot be read, so that comes first. */
+    keepClear: com.phoneuse.screen.Bounds? = null,
 ) {
     val browsing = pager != null && pager.browsing && pages.isNotEmpty()
     // Before any touch and after the run it still shows while it has something to say (the final reply, a question).
@@ -260,19 +262,16 @@ fun AgentCursor(
         // scrolled or moved on), the card keeps clear of where it was instead of jumping onto it, until the cursor moves.
         val keptAvoid = remember(to) { arrayOfNulls<com.phoneuse.screen.Bounds>(1) }
         if (avoid != null) keptAvoid[0] = avoid
-        val clear = (avoid ?: keptAvoid[0])?.let { a ->
-            CardSide.entries.firstOrNull { s ->
-                fits(s) && at(s).let { o ->
-                    o.x >= a.right || o.x + pill.width <= a.left || o.y >= a.bottom || o.y + pill.height <= a.top
-                }
-            }
+        val outline = avoid ?: keptAvoid[0]
+        fun clearOf(s: CardSide, a: com.phoneuse.screen.Bounds?) = a == null || at(s).let { o ->
+            o.x >= a.right || o.x + pill.width <= a.left || o.y >= a.bottom || o.y + pill.height <= a.top
         }
-        val side = clear ?: when {
-            fits(CardSide.RIGHT) -> CardSide.RIGHT
-            fits(CardSide.LEFT) -> CardSide.LEFT
-            fits(CardSide.BELOW) -> CardSide.BELOW
-            else -> CardSide.ABOVE
-        }
+        // In order: clear of both the outline and the reply bar; then of the bar alone (under it, the card cannot be
+        // read at all); then the first side that fits (right, left, below, above).
+        val side = CardSide.entries.firstOrNull { fits(it) && clearOf(it, outline) && clearOf(it, keepClear) }
+            ?: CardSide.entries.firstOrNull { fits(it) && clearOf(it, keepClear) }
+            ?: CardSide.entries.firstOrNull { fits(it) }
+            ?: CardSide.ABOVE
         val (px, py) = at(side)
         val maxWidth = with(density) { (w * 0.68f).toDp() }
         Box(

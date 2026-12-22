@@ -136,6 +136,22 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
     /** Where the user dragged the folded dock (window top-left, display coordinates); wins over [islandSpot]. */
     private var islandAt: Pair<Int, Int>? = null
+    /** Where the dock (reply bar, folded dock or panel) is on the screen, for the cursor's card to keep clear of. */
+    private val dockBox = mutableStateOf<Bounds?>(null)
+    private val readDockBox = Runnable {
+        val v = dock
+        if (!shown || v == null || !v.isAttachedToWindow || v.width <= 0) return@Runnable
+        val at = IntArray(2)
+        v.getLocationOnScreen(at)
+        val b = Bounds(at[0], at[1], at[0] + v.width, at[1] + v.height)
+        if (dockBox.value != b) dockBox.value = b
+    }
+
+    /** Reads where the dock is once the window has moved there (a few frames after it is laid out or placed). */
+    private fun trackDock() {
+        main.removeCallbacks(readDockBox)
+        main.postDelayed(readDockBox, DOCK_READ_DELAY_MS)
+    }
 
     /** After the run: the reply bar folded into a small round button, because the user went on using the app. */
     private var replyFolded by mutableStateOf(false)
@@ -239,6 +255,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             AgentCursor(
                 pointer, capturing = shooting, phase = s.phase, say = speech, pager = pg, pages = run.pages, onBubble = ::setBubble,
                 avoid = box?.takeIf { !it.leaving }?.bounds,
+                keepClear = dockBox.value,
             )
         }
         wm.addView(borderView, gp)
@@ -369,6 +386,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 positionHandoff()
                 placeIsland()
             }
+            trackDock()
         }
 
         displayManager.registerDisplayListener(displayListener, main)
@@ -381,6 +399,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         island = false
         cursor.value = null
         focus.value = null
+        dockBox.value = null
         // A question still waiting for its reply is dropped without its callbacks: whoever hides the overlay (the
         // run releasing it, the next run taking it over) already knows.
         val dropped = replyHold
@@ -964,6 +983,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, false)
             p.fitInsetsTypes = dockFitInsets
             update(v, p)
+            trackDock()
             return
         }
         if (v.width <= 0 || v.height <= 0) return
@@ -982,6 +1002,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, true)
         p.fitInsetsTypes = 0
         update(v, p)
+        trackDock()
     }
 
     /** The user drags the folded dock by ([dx], [dy]) since the drag began at [from] (its top-left on screen then). */
@@ -1253,6 +1274,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
         /** Space between the folded dock and the screen's edges or the app's buttons. */
         const val ISLAND_MARGIN_DP = 12f
+        /** A moved window reports its new place on screen after its next frames are laid out. */
+        const val DOCK_READ_DELAY_MS = 80L
 
         /** A scroll this soon after the person's touch is theirs. */
         const val SCROLL_AFTER_TOUCH_MS = 1_500L
