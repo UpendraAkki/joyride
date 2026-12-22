@@ -876,10 +876,13 @@ class AgentLoop(
                     // The model's stay_in_app is not taken on its word: a game it finished or a form it filled is
                     // not something the user stays to watch, so after working in an app only live media or a call keeps it.
                     val stayHonoured = result.stayInApp && (!worked || executor.playingOrInCall())
-                    val unpointed = result.pointElement == null && result.pointBox == null
-                    val end = endFor(result.finishedSummary, result.followUp, wantPoint = unpointed)
-                    val point = FinishPoint.resolve(current, result.pointElement ?: if (unpointed) pickedPoint() else null, result.pointBox)
-                    emit(AgentEvent.Finished(result.finishedSummary, stayHonoured, result.followUp, end, point))
+                    // "At index [11]" means nothing to the user: the words go, and that element is the one pointed at.
+                    val (summary, named) = ElementMentions.strip(result.finishedSummary, current)
+                    val unpointed = result.pointElement == null && result.pointBox == null && named == null
+                    val end = endFor(summary, result.followUp, wantPoint = unpointed)
+                    val element = result.pointElement ?: named ?: if (unpointed) pickedPoint() else null
+                    val point = FinishPoint.resolve(current, element, result.pointBox)
+                    emit(AgentEvent.Finished(summary, stayHonoured, result.followUp, end, point))
                     return
                 }
             }

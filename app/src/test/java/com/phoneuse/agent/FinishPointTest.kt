@@ -36,6 +36,16 @@ class FinishPointTest {
         assertEquals(emptyMap<String, PilotQuestion>(), PointQuestion.questions(labelled(true)))
     }
 
+    @Test fun aReplyNamingAnElementNumberLosesThePhraseAndPointsAtIt() {
+        val (text, named) = ElementMentions.strip("The Battery option is located at index [3] in the main Settings list.", screen)
+        assertEquals("The Battery option is located in the main Settings list.", text)
+        assertEquals(3, named)
+        // Not an element on this screen, or no word naming it (a citation): left as it is.
+        assertEquals("Shown at index [42] here." to null, ElementMentions.strip("Shown at index [42] here.", screen))
+        assertEquals("It is 330 m tall [3]." to null, ElementMentions.strip("It is 330 m tall [3].", screen))
+        assertEquals("x [3]" to null, ElementMentions.strip("x [3]", null))
+    }
+
     @Test fun anElementNumberGivesItsExactBounds() {
         assertEquals(price, FinishPoint.resolve(screen, 3, null))
     }

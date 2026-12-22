@@ -102,3 +102,27 @@ internal object PointQuestion {
         return a.choice.drop(1).toIntOrNull()
     }
 }
+
+/**
+ * A reply that names an element by its number ("at index [11]", "element [6]"): the user never sees those numbers,
+ * so the phrase goes, and the element it named is what the app points at. Only numbers of elements on the screen,
+ * and only with such a word before them: a bare "[1]" can be a citation.
+ */
+internal object ElementMentions {
+    private val NAMED = Regex(
+        """(?:\s+(?:at|in|on|as))?(?:\s+(?:the|an?))?\s+(?:index|element|item|number|position|entry)\s*\[(\d{1,3})]""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** [summary] without the element numbers it names, and the first such element. */
+    fun strip(summary: String, screen: CompressedScreen?): Pair<String, Int?> {
+        if (screen == null) return summary to null
+        var first: Int? = null
+        val out = NAMED.replace(summary) { m ->
+            val index = m.groupValues[1].toIntOrNull()?.takeIf { it in screen.elements } ?: return@replace m.value
+            if (first == null) first = index
+            ""
+        }
+        return out to first
+    }
+}
