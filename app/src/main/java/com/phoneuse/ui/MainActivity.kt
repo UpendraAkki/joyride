@@ -617,8 +617,18 @@ private fun AppRoot(
                 onClose = { com.phoneuse.app.HostedPlan.paywall.value = false },
                 onOwnKey = {
                     com.phoneuse.app.HostedPlan.paywall.value = false
-                    screen = Screen.SETTINGS
-                    Toast.makeText(context, tr("Paste your Gemini key under AI model", "AI 모델에서 Gemini 키를 붙여 넣으세요"), Toast.LENGTH_LONG).show()
+                    // Plus and Own it run on the person's own key: a saved one is switched to at once; without one,
+                    // Settings opens on the key field, where "Get my free key for me" fetches it.
+                    scope.launch {
+                        val hasKey = settings.providerKey(AuthMode.GEMINI).first().isNotBlank()
+                        settings.setAuthMode(AuthMode.GEMINI)
+                        if (hasKey) {
+                            Toast.makeText(context, tr("Plus is on. Tasks run on your Gemini key", "플러스가 켜졌어요. 내 Gemini 키로 실행해요"), Toast.LENGTH_LONG).show()
+                        } else {
+                            screen = Screen.SETTINGS
+                            Toast.makeText(context, tr("Plus is on. Tap \"Get my free key for me\" and I'll fetch your free key", "플러스가 켜졌어요. \"무료 키를 대신 받아 줘\"를 누르면 무료 키를 받아 올게요"), Toast.LENGTH_LONG).show()
+                        }
+                    }
                 },
             )
         }
