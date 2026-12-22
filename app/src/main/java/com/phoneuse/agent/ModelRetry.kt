@@ -92,10 +92,10 @@ internal object ModelRetry {
             "You've used all the tasks your plan includes for now. See Plans in Settings to keep going.",
             "지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.",
         )
-        // The free Gemini key's daily limit: it comes back tomorrow; saved shortcuts still replay meanwhile.
+        // The key's own limit (Gemini's free tier per day, or an OpenAI key's quota): Pro keeps going on our AI.
         e.code == ModelException.QUOTA -> tr(
-            "Your free Gemini key reached Google's limit for today. It resets tomorrow, or keep going now on our AI with Pro (Settings > Plans).",
-            "무료 Gemini 키가 오늘 Google 한도에 도달했어요. 내일 초기화되거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).",
+            "Your key reached its usage limit. Try again after it resets, or keep going now on our AI with Pro (Settings > Plans).",
+            "내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 하거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).",
         )
         usageLimit(e) -> tr(
             "You've reached your model usage limit. Try again after it resets, or switch the model or sign-in in Settings.",

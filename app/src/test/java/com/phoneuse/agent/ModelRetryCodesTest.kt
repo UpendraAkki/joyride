@@ -31,8 +31,8 @@ class ModelRetryCodesTest {
         val e = ModelException(429, "You exceeded your current quota.", code = ModelException.QUOTA)
         assertTrue(ModelRetry.usageLimit(e))
         assertFalse(ModelRetry.shouldRetry(e, 0))
-        // The free key's daily limit says it comes back tomorrow, and that Pro keeps going now.
-        assertEquals("무료 Gemini 키가 오늘 Google 한도에 도달했어요. 내일 초기화되거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).", ModelRetry.message(e))
+        // The key's own limit says it resets, and that Pro keeps going now.
+        assertEquals("내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 하거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).", ModelRetry.message(e))
     }
 
     @Test fun aStreamThatBrokeAfterOutputIsRetriedOnce() {
