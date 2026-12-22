@@ -1782,8 +1782,9 @@ class AgentLoopTest {
     }
 
     @Test fun anActionAfterTheCheckAsksTheEndAgain() = runTest {
+        var reviews = 0
         val pilot = FakePilot { q ->
-            if (FinishReview.NAME in q) {
+            if (FinishReview.NAME in q && reviews++ == 0) {
                 mapOf(FinishReview.NAME to PilotAnswer("missing_detail", 0.9), EndQuestion.NAME to PilotAnswer("stay", 0.9))
             } else {
                 mapOf(EndQuestion.NAME to PilotAnswer("back", 0.9))
@@ -1791,9 +1792,10 @@ class AgentLoopTest {
         }
         val model = FakeModelClient(listOf(tap(), tap(), tap(), finish(), tap(), finish()))
         val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
-        // A tap after the check changed the screen: the end is decided again for it.
+        // A tap after the check changed the screen: the end is decided again for it, with the second review (one request).
         assertEquals(AgentEvent.Finished("완료", end = EndChoice.BACK), events.last())
         assertEquals(2, pilot.asked.count { EndQuestion.NAME in it })
+        assertEquals(2, pilot.calls - pilot.steps)
     }
 
     @Test fun anUnsureEndChoiceIsLeftToTheApp() = runTest {
