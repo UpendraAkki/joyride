@@ -25,6 +25,15 @@ class PageGuardTest {
     private fun app(pkg: String, vararg labels: String) =
         TreeCompressor.compress(ScreenSnapshot(pkg, 1080, 2400, labels.mapIndexed { i, t -> node(t, 300 + i * 150) }))
 
+    @Test fun aTapIsKnownByItsPageAndItsWords() {
+        fun c(name: String, args: String) = com.phoneuse.model.InputItem.FunctionCall("c", name, args)
+        val page = browser("blog.com/chai", "Continue reading")
+        val i = page.fullLabels.entries.first { it.value.contains("Continue", ignoreCase = true) }.key
+        assertEquals("com.android.chrome|blog.com" to page.fullLabels[i], PageGuard.tapKey(c("tap", """{"index":$i}"""), page))
+        assertNull(PageGuard.tapKey(c("tap", """{"x":10,"y":20}"""), page))
+        assertNull(PageGuard.tapKey(c("scroll", """{"index":$i}"""), page))
+    }
+
     @Test fun theSiteIsReadFromTheAddressBar() {
         assertEquals("jiomart.com", PageGuard.host("https://www.jiomart.com/collection?x=1"))
         assertEquals("indianhealthyrecipes.com", PageGuard.host("indianhealthyrecipes.com/dal-tadka/"))

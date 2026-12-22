@@ -1512,7 +1512,7 @@ class AgentLoopTest {
 
     /**
      * As on the phone: Chrome hands the tapped link to a shop's app a moment after the tap, so the tap's own read still
-     * shows the recipe page and every read from the next model step on shows the shop (until back).
+     * shows the recipe page and every read from the next model step on shows the shop (until Chrome is brought back).
      */
     private fun lateShopRig(model: FakeModelClient): FakeDeviceController {
         val recipe = browserPage("127.0.0.1:8765/chai.html", "Continue reading the full recipe")
@@ -1528,20 +1528,21 @@ class AgentLoopTest {
         val dev = FakeDeviceController(listOf(recipe))
         dev.snapshotHook = {
             val tapAt = dev.calls.indexOfLast { it.startsWith("click(") || it.startsWith("tap(") }
-            val backAt = dev.calls.indexOfLast { it.startsWith("globalAction(") }
+            val backAt = dev.calls.indexOfLast { it.startsWith("globalAction(") || it.startsWith("launchApp(") }
             if (tapAt >= 0 && backAt < tapAt && model.calls >= 2) shop else recipe
         }
         return dev
     }
 
     // The next step would tap a stale element: stopped because the screen changed, and the shop that changed it is
-    // judged then: back, and the model is told its last tap opened it.
+    // judged then. Back inside the shop's app would stay in it: Chrome is brought back, and the model is told its last
+    // tap opened the shop.
     @Test fun aShopThatOpensLateIsJudgedWhenItStopsTheNextStep() = runTest {
         val model = FakeModelClient(listOf(tap(), tap(), finish()))
         val dev = lateShopRig(model)
         val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
         pilotLoop(model, pilot, dev = dev).run(emptyList(), "how much ginger does this chai recipe need", observeFirst = true).toList()
-        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("globalAction(") })
+        assertEquals(dev.calls.toString(), listOf("launchApp(com.android.chrome)"), dev.calls.filter { it.startsWith("launchApp(") || it.startsWith("globalAction(") })
         assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("click(") || it.startsWith("tap(") })
         val told = model.inputs[2].filterIsInstance<InputItem.FunctionOutput>().last().output
         assertTrue(told, told.contains("com.flipkart.android a moment later") && told.contains("Do not open it again"))
@@ -1553,7 +1554,7 @@ class AgentLoopTest {
         val dev = lateShopRig(model)
         val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
         pilotLoop(model, pilot, dev = dev).run(emptyList(), "how much ginger does this chai recipe need", observeFirst = true).toList()
-        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("globalAction(") })
+        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("launchApp(com.android.chrome)") })
         assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("swipe(") || it.startsWith("scroll") })
         val told = model.inputs[3].filterIsInstance<InputItem.FunctionOutput>().last().output
         assertTrue(told, told.contains("This step did not run"))
@@ -1566,9 +1567,21 @@ class AgentLoopTest {
         val dev = lateShopRig(model)
         val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.ON_TASK, 0.9)) else emptyMap() }
         pilotLoop(model, pilot, dev = dev).run(emptyList(), "buy chai masala on flipkart", observeFirst = true).toList()
-        assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("globalAction(") })
+        assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("globalAction(") || it.startsWith("launchApp(") })
         assertEquals(dev.calls.toString(), 2, dev.calls.count { it.startsWith("click(") || it.startsWith("tap(") })
         assertEquals(1, pilot.asked.count { PageGuard.NAME in it })
+    }
+
+    // Told not to open it again, the model tapped the same link five times on the phone: the same element on the same
+    // page is refused in code, and nothing is tapped.
+    @Test fun aLinkThatOpenedAnOffTaskShopIsNotTappedAgain() = runTest {
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
+        val dev = lateShopRig(model)
+        val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
+        pilotLoop(model, pilot, dev = dev).run(emptyList(), "how much ginger does this chai recipe need", observeFirst = true).toList()
+        assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("click(") || it.startsWith("tap(") })
+        val told = model.inputs[3].filterIsInstance<InputItem.FunctionOutput>().last().output
+        assertTrue(told, told.contains("com.flipkart.android before") && told.contains("not tapped again"))
     }
 
     @Test fun aPageTheTaskNeedsStands() = runTest {

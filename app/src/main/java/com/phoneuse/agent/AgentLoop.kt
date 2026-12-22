@@ -512,15 +512,30 @@ class AgentLoop(
         // mid-switch), and the bot then tapped and scrolled the shop it landed in. Such a page is judged before it is
         // touched, or when a step is stopped because the screen changed.
         var landFrom: CompressedScreen? = null
+        // The tap that left landFrom (its page and element words), and taps found to open a page off the task or
+        // unsafe, with where they went: not made again.
+        var landTap: Pair<String, String>? = null
+        val badTaps = HashMap<Pair<String, String>, String>()
         /**
-         * The decision model's verdict on [landed], a page a step opened: off the task or unsafe, the phone goes back
-         * and the model hears why. Null when the page stands (on the task, or the model is unsure).
+         * The decision model's verdict on [landed], a page a step opened from [from] (by [tap]): off the task or unsafe,
+         * the phone goes back and the model hears why. Null when the page stands (on the task, or the model is unsure).
          */
-        suspend fun judgeLanding(landed: CompressedScreen, late: Boolean): ToolResult? {
+        suspend fun judgeLanding(landed: CompressedScreen, late: Boolean, from: CompressedScreen?, tap: Pair<String, String>?): ToolResult? {
             landFrom = null
+            landTap = null
             val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions)) ?: return null
             TRACE.info("page guard step=$step ${PageGuard.page(landed)} -> $verdict${if (late) " (late)" else ""}")
-            val back = executor.execute(InputItem.FunctionCall("guard$step", "press_key", """{"key":"back"}"""), landed)
+            val where = PageGuard.address(landed)?.let(PageGuard::host) ?: landed.packageName ?: "the page"
+            tap?.let { badTaps[it] = where }
+            // Another app opened (a link handed to a shop's app): back would only go back inside it, so the app the
+            // step was in is brought back instead.
+            val fromApp = from?.packageName?.takeIf { it != landed.packageName && Regex("[A-Za-z0-9_.]+").matches(it) }
+            val leave = if (fromApp != null) {
+                InputItem.FunctionCall("guard$step", "open_app", """{"package":"$fromApp"}""")
+            } else {
+                InputItem.FunctionCall("guard$step", "press_key", """{"key":"back"}""")
+            }
+            val back = executor.execute(leave, landed)
             // Back did not leave it (a page that traps back): nothing on it is touched while the phone is there.
             blockedPage = PageGuard.page(landed)?.takeIf { it == PageGuard.page(back.screen) }
             pageGuarded = true
@@ -543,39 +558,55 @@ class AgentLoop(
             if (!PageGuard.ran(call, result.output)) {
                 val from = landFrom
                 if (from == null || landed == null || !PageGuard.landed(from, landed)) return result
-                return judgeLanding(landed, late = true) ?: result
+                return judgeLanding(landed, late = true, from, landTap) ?: result
             }
             if (call.name !in PageGuard.TOOLS) {
-                if (call.name in PageGuard.MOVES) landFrom = null
+                if (call.name in PageGuard.MOVES) {
+                    landFrom = null
+                    landTap = null
+                }
                 return result
             }
             // The user asked for exactly this tap ("post it", "open that link").
             if (PageGuard.userAuthorized(call)) {
                 landFrom = null
+                landTap = null
                 return result
             }
-            if (landed == null || !PageGuard.landed(before, landed)) {
+            // Read mid-switch (no app in front): read once more, a moment later, to see where the step went.
+            val seen = if (landed != null && landed.packageName == null && !landed.captureBlocked) {
+                delay(MID_SWITCH_READ_MS)
+                executor.freshScreen() ?: landed
+            } else {
+                landed
+            }
+            if (seen == null || !PageGuard.landed(before, seen)) {
                 // Nothing new in the step's own read: a page it opens late is judged before the bot touches it.
                 landFrom = before
+                landTap = PageGuard.tapKey(call, before)
                 return result
             }
-            return judgeLanding(landed, late = false) ?: result
+            return judgeLanding(seen, late = false, before, PageGuard.tapKey(call, before)) ?: result
         }
-        /** Before [call] touches the screen: the page the last tap opened a moment late, judged first (see landFrom). */
+        /** Before [call] touches or moves the phone: the page the last tap opened a moment late, judged first (see landFrom). */
         suspend fun lateLanding(call: InputItem.FunctionCall): ToolResult? {
             val from = landFrom ?: return null
             val now = current ?: return null
-            if (declined || call.name !in PageGuard.LATE_CHECKED || !PageGuard.landed(from, now)) return null
-            return judgeLanding(now, late = true)
+            if (declined || call.name !in PageGuard.MOVES || !PageGuard.landed(from, now)) return null
+            return judgeLanding(now, late = true, from, landTap)
         }
-        /** True when [call] would touch the page found off the task or unsafe, which the phone is still on. */
-        fun blockedHere(call: InputItem.FunctionCall): Boolean {
-            val b = blockedPage ?: return false
+        /**
+         * Why [call] is refused, or null: it would touch the page found off the task or unsafe, which the phone is
+         * still on, or tap again what opened such a page.
+         */
+        fun refusal(call: InputItem.FunctionCall): String? {
+            PageGuard.tapKey(call, current)?.let { key -> badTaps[key]?.let { return PageGuard.tappedBefore(it) } }
+            val b = blockedPage ?: return null
             if (PageGuard.page(current) != b) {
                 blockedPage = null
-                return false
+                return null
             }
-            return call.name in PageGuard.TOUCH_TOOLS
+            return PageGuard.REFUSED.takeIf { call.name in PageGuard.TOUCH_TOOLS }
         }
         // What the reply is about is picked on the screen as it is at the finish, read once: the last step's screen
         // can be a moment old (results still loading under the keyboard), and the outline goes on the same read.
@@ -683,6 +714,8 @@ class AgentLoop(
                 // "Yes, buy it there": the user's own words may send the bot to a page the guard turned away from.
                 blockedPage = null
                 landFrom = null
+                landTap = null
+                badTaps.clear()
             }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             val pilotScreen = current
@@ -697,7 +730,7 @@ class AgentLoop(
                 val call = move?.call
                 val pilotAction = call?.let { describe(it, pilotScreen) }
                 // The pilot is held to the same loop checks as the main model: never a third round of the same steps.
-                if (call != null && pilotAction != null && !blockedHere(call) &&
+                if (call != null && pilotAction != null && refusal(call) == null &&
                     (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotAction, pilotScreen) == null) &&
                     (repeatsAsked || call.name !in TIP_ACTIONS || cycleRounds(cycleTrail + cycleKey(pilotAction, pilotScreen)) < 3)
                 ) {
@@ -933,8 +966,8 @@ class AgentLoop(
                 } else if (call.name == RouteReplay.TOOL && routes != null) {
                     landFrom = null
                     withActionFacts(onFact) { record -> RouteReplay.run(call, current, routes, executor, recorder, record) }
-                } else if (blockedHere(call)) {
-                    ToolResult(PageGuard.REFUSED, current, null, null)
+                } else if (refusal(call) != null) {
+                    ToolResult(refusal(call)!!, current, null, null)
                 } else {
                     guardPage(call, screenBefore, executor.execute(call, current, onFact = onFact).also { recorder.step(call, screenBefore, it.output) })
                 }
@@ -1469,6 +1502,9 @@ class AgentLoop(
         /** Outputs of a step that did not do what was asked: the main model reads why and moves next. */
         val NOT_DONE = listOf("ERROR", "CANCELLED", "NOT RUN", "STOPPED")
         const val FINISH_CHECK_MIN_STEPS = 3
+
+        /** A tap whose read caught no app in front (mid-switch) is read again after this long (see PageGuard). */
+        const val MID_SWITCH_READ_MS = 400L
         /** Words that put a condition on the request: when, how often, from when. */
         val CONDITION = Regex(
             "\\b(at night|tonight|every (day|morning|night|evening|week)|daily|weekly|from now on|always|whenever|" +

@@ -24,13 +24,29 @@ internal object PageGuard {
     val TOUCH_TOOLS = setOf("tap", "long_press", "type_text", "swipe", "batch")
 
     /**
-     * Steps that touch the screen: before one runs, a page the last tap opened a moment late (a browser handing a link
-     * to a shop's app after the tap's own read) is judged first.
+     * Steps that touch or move the phone: before one runs, a page the last tap opened a moment late (a browser handing
+     * a link to a shop's app after the tap's own read) is judged first. After one, what comes up is its own doing.
      */
-    val LATE_CHECKED = TOUCH_TOOLS + "scroll"
+    val MOVES = TOUCH_TOOLS + setOf("scroll", "press_key", "open_app", "open_uri")
 
-    /** Steps that move the phone themselves: after one, what comes up is no longer the last tap's doing. */
-    val MOVES = LATE_CHECKED + setOf("press_key", "open_app", "open_uri")
+    /**
+     * The tap's page and the words of the element it tapped ("com.android.chrome|blog.com" to "Continue reading"), so
+     * a tap found to open a page off the task is not made again: on the phone the bot tapped the same link five times
+     * although told not to. Null for a tap by position or on an element with no words.
+     */
+    fun tapKey(call: InputItem.FunctionCall, screen: CompressedScreen?): Pair<String, String>? {
+        if (call.name != "tap" && call.name != "long_press") return null
+        val s = screen ?: return null
+        val where = page(s) ?: return null
+        val index = Regex("\"index\"\\s*:\\s*(\\d+)").find(call.argumentsJson)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        val label = (s.fullLabels[index] ?: s.labels[index])?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return where to label
+    }
+
+    /** Refused at once: this element opened a page off the task or unsafe before. */
+    fun tappedBefore(where: String): String =
+        "ERROR: this element opened $where before, which is off the task or unsafe, so it is not tapped again. " +
+            "Pick something else the task needs, or tell the user what the page offers."
 
     /**
      * Screens a step opens on purpose, never judged: system dialogs (a permission, an installer), Settings (opened to
