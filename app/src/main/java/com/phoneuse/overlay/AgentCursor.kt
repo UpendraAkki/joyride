@@ -55,7 +55,15 @@ val CURSOR_SIZE = 52.dp
 data class BubbleBox(val x: Int, val y: Int, val width: Int, val height: Int)
 
 /** What the cursor's card shows: [key] names the message (a new one slides in), [page] is its place when paging. */
-private data class CardFace(val key: Long, val text: String, val lines: Int, val mine: Boolean = false, val page: Int = -1)
+private data class CardFace(
+    val key: Long,
+    val text: String,
+    val lines: Int,
+    val mine: Boolean = false,
+    val page: Int = -1,
+    /** What [text] is being typed out of: the card is laid out for all of it from the start. */
+    val full: String? = null,
+)
 
 /** Keys for faces that are not a spoken line: the action label, and pages while the card is held ([page] added). */
 private const val LABEL_KEY = -1L
@@ -176,6 +184,7 @@ fun AgentCursor(
                     else -> 3
                 },
                 mine = say.mine,
+                full = say.full,
             )
             greeting -> CardFace(LABEL_KEY, tr("Let's go!", "가볼게요!"), lines = 3)
             labelFresh -> CardFace(LABEL_KEY, cursor?.label.orEmpty(), lines = 3)
@@ -245,6 +254,7 @@ fun AgentCursor(
                     maxLines = f.lines,
                     container = if (f.mine) JoyrideBlue else BubbleInk,
                     animateSize = true,
+                    full = f.full,
                 )
             }
         }

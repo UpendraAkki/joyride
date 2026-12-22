@@ -225,8 +225,12 @@ private fun DrawScope.drawEyes(u: Float, open: Float, scale: Float, happy: Float
 /**
  * Joyride's speech pill: the [glass] material with white medium text, so it reads over any app, light or dark.
  * Pill-round on one line, softer when wrapped. [container] other than [BubbleInk] tints it (Joyride blue for the
- * person's own words). With [animateSize] the pill grows and shrinks with a spring as its text changes (typing, a new
+ * person's own words). With [animateSize] the pill grows and shrinks with a spring as its text changes (a new line or
  * page) instead of jumping; the shadow, fill and edge follow it.
+ *
+ * While [text] is being typed out of [full], the card is laid out for all of [full] from the first letter, with the
+ * rest invisible: it keeps its final size and place, and no word jumps to the next line as it grows. The newest
+ * letters fade in.
  */
 @androidx.compose.runtime.Composable
 fun CursorBubble(
@@ -236,10 +240,11 @@ fun CursorBubble(
     fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp),
     container: Color = BubbleInk,
     animateSize: Boolean = false,
+    full: String? = null,
 ) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
     androidx.compose.material3.Text(
-        text,
+        typing(text, full),
         modifier
             .glass(shape, container.takeUnless { it == BubbleInk }, elevation = 12.dp)
             .clip(shape)
@@ -261,6 +266,32 @@ fun CursorBubble(
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
     )
 }
+
+/**
+ * [typed] so far, followed by the rest of [full] in transparent ink so the layout is already final; the last few
+ * typed letters are drawn fainter, so the words stream in rather than snap. Just [typed] when it is not a start of
+ * [full].
+ */
+private fun typing(typed: String, full: String?): androidx.compose.ui.text.AnnotatedString {
+    if (full == null || full.length <= typed.length || !full.startsWith(typed)) {
+        return androidx.compose.ui.text.AnnotatedString(typed)
+    }
+    val fresh = minOf(TYPING_FADE.size, typed.length)
+    return androidx.compose.ui.text.buildAnnotatedString {
+        append(typed, 0, typed.length - fresh)
+        for (k in fresh downTo 1) {
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = TYPING_FADE[k - 1])))
+            append(typed[typed.length - k])
+            pop()
+        }
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.Transparent))
+        append(full, typed.length, full.length)
+        pop()
+    }
+}
+
+/** Opacity of the newest typed letters, newest first. */
+private val TYPING_FADE = floatArrayOf(0.35f, 0.6f, 0.85f)
 
 /** Fill of the speech pill: #111 at 96%. */
 val BubbleInk = Color(0xF5111111)

@@ -78,6 +78,8 @@ import com.phoneuse.overlay.OverlayLifecycleOwner
 import com.phoneuse.overlay.PagedCard
 import com.phoneuse.overlay.PagerMath
 import com.phoneuse.overlay.TypeTicks
+import com.phoneuse.overlay.readMs
+import com.phoneuse.overlay.typeOut
 import com.phoneuse.overlay.rememberHoldToPage
 import com.phoneuse.screen.Bounds
 import com.phoneuse.screen.TreeCompressor
@@ -687,7 +689,8 @@ object PointMode {
     }
 
     /** One line as the bubble shows it: [index] in the session, its words so far. */
-    private data class Face(val index: Int, val text: String, val mine: Boolean)
+    /** [full]: the line [text] is being typed out of, so the card is laid out for all of it from the start. */
+    private data class Face(val index: Int, val text: String, val mine: Boolean, val full: String = text)
 
     /**
      * The answer beside the cursor, one line at a time. Tap it for the next line; hold it for the arrows and slide
@@ -726,14 +729,10 @@ object PointMode {
         LaunchedEffect(line, index, thinking) {
             if (live && !line.mine && typed.length < line.text.length) {
                 val ticks = TypeTicks.get(context)
-                for (i in typed.length + 1..line.text.length) {
-                    typed = line.text.take(i)
-                    if (i % 2 == 0) ticks.tick()
-                    delay(24)
-                }
+                typeOut(line.text, typed.length, ticks::tick) { typed = line.text.take(it) }
             }
             if (live && !thinking && index < list.size - 1) {
-                delay(if (line.mine) 900L else maxOf(2_600L, 62L * line.text.length))
+                delay(if (line.mine) 900L else readMs(line.text))
                 if (shown.value == index) shown.value = index + 1
             }
         }
@@ -764,7 +763,7 @@ object PointMode {
                 .widthIn(max = maxW),
         ) {
             PagedCard(
-                face = Face(index, typed, line.mine),
+                face = Face(index, typed, line.mine, line.text),
                 contentKey = { it.index },
                 turn = { from, to -> (to.index - from.index).coerceIn(-1, 1) },
                 pager = pager,
@@ -787,6 +786,7 @@ object PointMode {
                     fontSize = 15.sp,
                     container = if (f.mine) Color(0xFF347AFF) else BubbleInk,
                     animateSize = true,
+                    full = f.full,
                 )
             }
         }

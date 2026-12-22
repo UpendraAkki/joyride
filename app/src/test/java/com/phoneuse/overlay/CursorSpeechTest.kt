@@ -9,21 +9,21 @@ class CursorSpeechTest {
 
     // --- showMs: how long the card shows a final reply ---
 
-    @Test fun aShortReplyIsTypedThenHeldTheMinimumReadingTime() {
-        // 3 characters at 22 ms, then at least 2.6 s to read.
-        assertEquals(66L + 2_600L, showMs("Hi."))
+    @Test fun aShortReplyIsTypedThenHeldToRead() {
+        // 3 characters at 11 ms, then a second to look plus 40 ms a character to read.
+        assertEquals(33L + 1_000L + 120L, showMs("Hi."))
     }
 
     @Test fun aLongerReplyIsHeldLongerToRead() {
         val text = "x".repeat(100)
-        assertEquals(100L * 22 + 100L * 55, showMs(text))
+        assertEquals(100L * 11 + 1_000L + 100L * 40, showMs(text))
     }
 
     @Test fun aReplyOfSeveralPagesAddsUpEveryPage() {
         val sentence = "A" + "a".repeat(78) + "."
         val text = "$sentence $sentence"
         assertEquals(2, cardPages(text).size)
-        assertEquals(2 * (80L * 22 + 80L * 55), showMs(text))
+        assertEquals(2 * (80L * 11 + 1_000L + 80L * 40), showMs(text))
     }
 
     @Test fun showMsCountsThePlainWordsNotTheMarkdown() {

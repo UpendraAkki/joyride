@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.platform.LocalContext
 import com.phoneuse.R
 import com.phoneuse.ui.theme.EyeMood
@@ -38,10 +39,18 @@ data class Speech(
     val mine: Boolean = false,
 )
 
-/** Typing speed of the card and how long a finished line stays, per character, for reading. */
-private const val TYPE_MS_PER_CHAR = 22L
-private const val READ_MS_PER_CHAR = 55L
-private const val MIN_READ_MS = 2600L
+/** Typing speed of the card: about 90 characters a second. */
+private const val TYPE_MS_PER_CHAR = 11L
+
+/**
+ * How long a finished line stays to be read: a second to look at it, then a typical adult's silent reading speed of
+ * about 240 words a minute, some 40 ms a character.
+ */
+private const val READ_BASE_MS = 1000L
+private const val READ_MS_PER_CHAR = 40L
+
+/** The typing sound plays at most this often, however fast the letters come. */
+private const val TICK_MS = 45L
 private const val MAX_SNIPPET = 96
 
 /** The most a card page holds: about five lines on the cursor's card. */
@@ -65,7 +74,34 @@ fun snippet(text: String): String {
 fun typeMs(text: String): Long = text.length * TYPE_MS_PER_CHAR
 
 /** How long a typed [text] stays on the card to be read. */
-fun readMs(text: String): Long = maxOf(MIN_READ_MS, text.length * READ_MS_PER_CHAR)
+fun readMs(text: String): Long = READ_BASE_MS + text.length * READ_MS_PER_CHAR
+
+/**
+ * Types [text] out from [from] characters in step with the display's frames, at the card's typing speed: [show] gets
+ * the count typed so far, once for each frame that adds to it, so letters never come in bursts or stalls. [tick] (the
+ * typing sound) plays on a letter at most every [TICK_MS]. Call from a composition's coroutine (it needs the frame
+ * clock).
+ */
+suspend fun typeOut(text: String, from: Int = 0, tick: () -> Unit = {}, show: (Int) -> Unit) {
+    if (from >= text.length) return
+    var now = withFrameMillis { it }
+    val start = now
+    var shown = from
+    var lastTick = Long.MIN_VALUE / 2
+    while (true) {
+        val n = (from + 1 + (now - start) / TYPE_MS_PER_CHAR).toInt().coerceAtMost(text.length)
+        if (n > shown) {
+            shown = n
+            show(n)
+            if (now - lastTick >= TICK_MS && !text[n - 1].isWhitespace()) {
+                tick()
+                lastTick = now
+            }
+        }
+        if (shown >= text.length) return
+        now = withFrameMillis { it }
+    }
+}
 
 /**
  * How long the cursor's card takes to show a final reply [text] whole: each of its pages ([cardPages] of its plain
@@ -278,10 +314,8 @@ fun rememberSpeech(said: Said?, keep: Boolean = false): Speech? {
         for ((p, text) in pages.withIndex()) {
             val mood = if (keep) EyeMood.ASK else moodOf(text)
             val key = s.id * KEY_PAGES + p.coerceAtMost(KEY_PAGES.toInt() - 1)
-            for (i in 1..text.length) {
+            typeOut(text, tick = ticks::tick) { i ->
                 speech = Speech(text.substring(0, i), text, mood, key, p, pages.size, s.whole, keep)
-                if (i % 2 == 1 && !text[i - 1].isWhitespace()) ticks.tick()
-                delay(TYPE_MS_PER_CHAR)
             }
             if (keep) return@LaunchedEffect
             delay(readMs(text))
