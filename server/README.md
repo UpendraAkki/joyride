@@ -5,11 +5,17 @@ The app never sees the key. Request bodies (screen contents) are never logged or
 
 ## Plans
 
-| Plan  | Play product          | Price     | Hosted AI                          |
-|-------|-----------------------|-----------|------------------------------------|
-| trial | (none)                | free      | 3 tasks in total (onboarding demo) |
-| pro   | `dothis_pro_monthly`  | $19.99/mo | 300 tasks per calendar month (UTC) |
-| byok  | `dothis_byok_monthly` | $8.78/mo  | none (the app calls Google with the user's key) |
+| Plan  | Play product                                   | Price                        | Hosted AI                          |
+|-------|------------------------------------------------|------------------------------|------------------------------------|
+| trial | (none)                                         | free                         | 3 tasks in total (onboarding demo) |
+| plus  | `dothis_plus_monthly`, `dothis_plus_yearly`    | $7.99/mo, $59.99/yr          | none (the app calls Google with the user's key) |
+| plus  | `dothis_own_it` (one-time, rechecked monthly)  | $99 once (founder), then $129 | none |
+| pro   | `dothis_pro_monthly`, `dothis_pro_yearly`      | $19.99/mo, $149.99/yr        | 300 tasks per calendar month (UTC) |
+
+Tasks on the user's own key are free and never touch this server. Plus pays for what a key can't do: unlimited
+shortcuts and routines that work the phone. `dothis_byok_monthly` is Plus's old product, still honoured.
+Setup runs (`X-Task-Kind: setup`, the bot fetching the user's free Gemini key) are `SETUP_TASKS` (2) per install,
+never use a trial task, and work on Plus too.
 
 A task is counted the first time the server sees its `X-Task-Id`. The task and each call are reserved before the call
 goes to Google (so parallel calls can never open more tasks than the plan has), and given back if Google does not
@@ -63,7 +69,9 @@ Tests: `npm test`. Type check: `npm run typecheck`. Logs: `npx wrangler tail`.
 2. IAM > Service accounts > Create; then Keys > Add key > JSON. Keep the file out of git.
 3. Play Console > Users and permissions > Invite new users: the service account's email, app `com.phoneuse`,
    permissions "View financial data" and "Manage orders and subscriptions". It can take up to a day to work.
-4. Play Console > Monetize > Subscriptions: create `dothis_pro_monthly` ($19.99) and `dothis_byok_monthly` ($8.78).
+4. Play Console > Monetize > Subscriptions: create `dothis_plus_monthly` ($7.99), `dothis_plus_yearly` ($59.99),
+   `dothis_pro_monthly` ($19.99) and `dothis_pro_yearly` ($149.99). Monetize > In-app products: create
+   `dothis_own_it` ($99, one-time, not consumable).
 5. `npx wrangler secret put PLAY_SERVICE_ACCOUNT` and paste the JSON.
 
 ## API contract
