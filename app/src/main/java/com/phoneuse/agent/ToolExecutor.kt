@@ -480,28 +480,79 @@ class ToolExecutor(
                 "get_screen" -> observe(picture = args.bool("screenshot") == true)
                 "batch" -> batch(args, current ?: return error("no screen"), context)
                 in BATCH_TOOLS -> {
-                    // The settle compares against the live screen the step acted on, when it read one.
-                    val result = runStep(name, args, current, onPartial = context::recordFact) ?: return cancelled()
-                    context.recordFact(dispatchedFact(name))
-                    val clickedAt = clickFallback
-                    val baseline = actedOn ?: current
-                    var settled = settled(result, name, baseline)
-                    if (unchanged(settled, baseline)) {
-                        // An app may report a click as done and do nothing: touch the same spot for real, once. A slow
-                        // app may still answer after the quick settle, so it looks once more before touching.
-                        if (clickedAt != null) {
-                            settled = settled(result, baseline = baseline)
-                            if (unchanged(settled, baseline) && device.tap(clickedAt.first, clickedAt.second)) {
-                                settled = settled(result, name, baseline)
-                            }
-                        }
-                        if (unchanged(settled, baseline)) settled = settled.copy(output = NO_CHANGE_HEAD.replace("%s", result) + settled.output.removePrefix(result))
+                    // A list with no text (a shop's product cards) reads the same after a scroll whether it moved or
+                    // not: its pixels tell. Taken only on such screens, and only compared when no text changed.
+                    val frameBefore = if (name == "scroll" && screenshots && current != null && needsPicture(current)) {
+                        device.captureFrame()
+                    } else {
+                        null
                     }
-                    settled.copy(fact = dispatchedFact(name, settled))
+                    try {
+                        step(name, args, current, context, frameBefore)
+                    } finally {
+                        frameBefore?.recycle()
+                    }
                 }
                 // delegate is AgentLoop's (its helper model); it never reaches the executor while offered.
                 else -> error("unknown tool $name")
             }
+        }
+    }
+
+    /** One step of [BATCH_TOOLS] run on its own: the action, the settle, and what the result says changed. */
+    private suspend fun step(
+        name: String, args: JsonObject, current: CompressedScreen?, context: ToolContext, frameBefore: ScreenFrame?,
+    ): ToolResult {
+        // The settle compares against the live screen the step acted on, when it read one.
+        val result = runStep(name, args, current, onPartial = context::recordFact) ?: return cancelled()
+        context.recordFact(dispatchedFact(name))
+        val clickedAt = clickFallback
+        val baseline = actedOn ?: current
+        var settled = settled(result, name, baseline)
+        if (unchanged(settled, baseline)) {
+            // An app may report a click as done and do nothing: touch the same spot for real, once. A slow
+            // app may still answer after the quick settle, so it looks once more before touching.
+            if (clickedAt != null) {
+                settled = settled(result, baseline = baseline)
+                if (unchanged(settled, baseline) && device.tap(clickedAt.first, clickedAt.second)) {
+                    settled = settled(result, name, baseline)
+                }
+            }
+            if (unchanged(settled, baseline)) {
+                val head = when (frameBefore?.let { listMoved(it, args, baseline) }) {
+                    null -> if (frameBefore == null) NO_CHANGE_HEAD else UNSURE_MOVE_HEAD
+                    0 -> NO_CHANGE_HEAD
+                    else -> TEXTLESS_MOVE_HEAD
+                }
+                settled = settled.copy(output = head.replace("%s", result) + settled.output.removePrefix(result))
+            }
+        }
+        return settled.copy(fact = dispatchedFact(name, settled))
+    }
+
+    /**
+     * How far the scrolled list's pixels moved since [before] (0: not at all), null when that cannot be told (a
+     * sideways scroll, a plain area, a page that changed as it moved, no picture). The list is the one scrolled, else
+     * the largest on [screen].
+     */
+    private suspend fun listMoved(before: ScreenFrame, args: JsonObject, screen: CompressedScreen?): Int? {
+        val direction = args.str("direction") ?: "down"
+        if (direction != "down" && direction != "up") return null
+        val s = screen ?: return null
+        val w = s.displayWidth
+        val h = s.displayHeight
+        if (w <= 0 || h <= 0) return null
+        val list = args.int("index")?.let { s.elements[it] }?.takeIf { it.scrollable }
+            ?: s.elements.values.filter { it.scrollable && !it.horizontal && !it.covered }
+                .maxByOrNull { (it.bounds.right - it.bounds.left).toLong() * (it.bounds.bottom - it.bounds.top) }
+        val area = (list?.uncovered ?: list?.bounds ?: Bounds(0, 0, w, h)).clippedTo(w, h)
+        if (area.isEmpty) return null
+        val after = device.captureFrame() ?: return null
+        return try {
+            if (direction == "down") ScrollMeasure.byRows(before.rows(area), after.rows(area), area.bottom - area.top)
+            else ScrollMeasure.byRows(after.rows(area), before.rows(area), area.bottom - area.top)
+        } finally {
+            after.recycle()
         }
     }
 
@@ -1984,6 +2035,10 @@ class ToolExecutor(
 
         /** The first line of a step's result when the screen did not change; %s is the usual line ("OK"). */
         private const val NO_CHANGE_HEAD = "%s (no visible change)"
+        /** The list's text did not change but its pixels moved: its items have no text (a shop's product cards). */
+        private const val TEXTLESS_MOVE_HEAD = "%s (the list moved, but its items have no text: see the picture)"
+        /** The list's text did not change and its pixels cannot tell (a plain or changing area). */
+        private const val UNSURE_MOVE_HEAD = "%s (no text changed: the picture shows whether the list moved)"
 
         private val BATCH_TOOLS = setOf(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "wait",

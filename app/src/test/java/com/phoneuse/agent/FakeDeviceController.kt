@@ -34,6 +34,11 @@ class FakeDeviceController(snapshots: List<ScreenSnapshot> = emptyList()) : Devi
         return snapshotHook?.invoke(snapshots[i]) ?: snapshots[i]
     }
 
+    /** What captureFrame hands out, in order; none left gives null (as a device that cannot capture). */
+    val frames = ArrayDeque<ScreenFrame>()
+
+    override suspend fun captureFrame(): ScreenFrame? = frames.removeFirstOrNull()
+
     /** The marks of each marked screenshot taken, in order. */
     val marks = ArrayList<List<ScreenMark>>()
 

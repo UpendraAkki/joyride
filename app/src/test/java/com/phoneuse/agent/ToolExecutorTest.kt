@@ -288,6 +288,58 @@ class ToolExecutorTest {
         assertNotNull(r.screenshot)
     }
 
+    /** A picture whose rows are a fixed noise pattern, shown [offset] px further down the page. */
+    private class NoiseFrame(private val offset: Int) : ScreenFrame {
+        override val width = 1080
+        override val height = 2400
+        override fun rows(box: Bounds) = IntArray((box.bottom - box.top) * ScrollMeasure.BANDS) { i ->
+            val y = (box.top + i / ScrollMeasure.BANDS + offset).toLong()
+            (((y * 2654435761L) ushr 24) and 0xFF).toInt()
+        }
+        override fun jpeg(top: Int, bottom: Int): ByteArray? = null
+        override fun recycle() {}
+    }
+
+    /** A shop's results: a list whose cards have no text. */
+    private val textlessShop = ScreenSnapshot(
+        "com.shop", 1080, 2400,
+        listOf(
+            UiNode(
+                windowId = 0, path = listOf(0), className = "android.widget.ScrollView", text = null, contentDescription = null,
+                hint = null, viewId = null, bounds = Bounds(0, 300, 1080, 2300), scrollable = true,
+            ),
+            UiNode(
+                windowId = 0, path = listOf(1), className = "android.view.ViewGroup", text = null, contentDescription = null,
+                hint = null, viewId = null, bounds = Bounds(0, 400, 1080, 900), clickable = true,
+            ),
+        ),
+    )
+
+    // Flipkart's product cards have no text: the list read the same after every scroll, and the model, told "no
+    // visible change", searched again instead of reading the results.
+    @Test fun aScrollOfATextlessListThatMovedIsNotCalledUnchanged() = runTest {
+        val (dev, _, ex) = setup(textlessShop)
+        dev.frames += NoiseFrame(0)
+        dev.frames += NoiseFrame(400)
+        val r = ex.execute(call("scroll", """{"index":1,"direction":"down"}"""), screenOf(textlessShop))
+        assertTrue(r.output, r.output.startsWith("OK (the list moved, but its items have no text: see the picture)"))
+        assertNotNull(r.screenshot)
+    }
+
+    @Test fun aScrollOfATextlessListThatStayedPutIsUnchanged() = runTest {
+        val (dev, _, ex) = setup(textlessShop)
+        dev.frames += NoiseFrame(0)
+        dev.frames += NoiseFrame(0)
+        val r = ex.execute(call("scroll", """{"index":1,"direction":"down"}"""), screenOf(textlessShop))
+        assertTrue(r.output, r.output.startsWith("OK (no visible change)"))
+    }
+
+    @Test fun withoutPicturesATextlessScrollStillSaysUnchanged() = runTest {
+        val (_, _, ex) = setup(textlessShop)
+        val r = ex.execute(call("scroll", """{"index":1,"direction":"down"}"""), screenOf(textlessShop))
+        assertTrue(r.output, r.output.startsWith("OK (no visible change)"))
+    }
+
     // An app can report a click as done and do nothing; the model was told OK and gave up on the right element.
     @Test fun aClickThatChangesNothingIsTriedOnceAsARealTouch() = runTest {
         val (dev, _, ex) = setup(base)
