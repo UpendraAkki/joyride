@@ -1572,15 +1572,17 @@ class AgentLoopTest {
         assertEquals(1, pilot.asked.count { PageGuard.NAME in it })
     }
 
-    // Told not to open it again, the model tapped the same link five times on the phone: the same element on the same
-    // page is refused in code, and nothing is tapped.
+    // Told not to open it again, the model tapped the same link five times on the phone, with other steps between:
+    // the same element on the same page is refused in code, and nothing is tapped.
     @Test fun aLinkThatOpenedAnOffTaskShopIsNotTappedAgain() = runTest {
-        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
+        val wait = turn(call("wait", """{"ms":500}"""))
+        val scroll = turn(call("scroll", """{"direction":"down"}"""))
+        val model = FakeModelClient(listOf(tap(), wait, scroll, tap(), finish()))
         val dev = lateShopRig(model)
         val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.OFF_TASK, 0.9)) else emptyMap() }
         pilotLoop(model, pilot, dev = dev).run(emptyList(), "how much ginger does this chai recipe need", observeFirst = true).toList()
         assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("click(") || it.startsWith("tap(") })
-        val told = model.inputs[3].filterIsInstance<InputItem.FunctionOutput>().last().output
+        val told = model.inputs[4].filterIsInstance<InputItem.FunctionOutput>().last().output
         assertTrue(told, told.contains("com.flipkart.android before") && told.contains("not tapped again"))
     }
 
