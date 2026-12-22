@@ -59,6 +59,9 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         routineWatcher = RoutineDeviceWatcher(this).also { it.start() }
         refreshIgnoredWindows()
         connections.incrementAndGet()
+        // Reads every app's name once now, so the first open_app does not wait seconds for it.
+        val locale = resources.configuration.locales[0].toLanguageTag()
+        scope.launch(Dispatchers.Default) { runCatching { AppLabels.list(packageManager, locale) } }
     }
 
     /**

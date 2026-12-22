@@ -739,13 +739,9 @@ class AccessibilityDeviceController(
         }
 
     override suspend fun installedApps(): List<AppInfo> {
-        val pm = service().packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return withContext(Dispatchers.Default) {
-            pm.queryIntentActivities(intent, 0)
-                .distinctBy { it.activityInfo.packageName }
-                .map { AppInfo(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
-        }
+        val s = service()
+        val locale = s.resources.configuration.locales[0].toLanguageTag()
+        return withContext(Dispatchers.Default) { AppLabels.list(s.packageManager, locale) }
     }
 
     /** A plain screen read: a short quiet (or a stable tree, not while loading), capped by [timeoutMs]. */

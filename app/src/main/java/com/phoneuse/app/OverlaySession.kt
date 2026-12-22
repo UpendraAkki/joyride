@@ -120,10 +120,11 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     }
 
     /**
-     * Releases touches right away, leaves the last line up for [lingerMs], then hides the overlay.
+     * Releases touches right away, leaves the last line up for [lingerMs], then hides the overlay ([beforeHide] runs
+     * just before it goes).
      * Returns the last line shown, or null when the overlay was never engaged. Never throws.
      */
-    suspend fun release(lingerMs: Long, runJob: Job): String? {
+    suspend fun release(lingerMs: Long, runJob: Job, beforeHide: (() -> Unit)? = null): String? {
         val manager = overlay ?: return null
         val last = manager.state.value.lines.lastOrNull()
         releaseTouches()
@@ -131,6 +132,9 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         withContext(Dispatchers.Main.immediate) {
             try {
                 manager.finishInput(runJob)
+                // While the overlay's windows still show: Android lets an app with a visible window of its own start
+                // an activity from the background, and blocks it a moment later (the chat would never come up).
+                beforeHide?.invoke()
             } finally {
                 releaseNow()
             }

@@ -854,10 +854,24 @@ class AgentRunner(
         )
         Log.i(TAG, "run end: $end (decided ${e.endChoice})")
         val shouldReturn = end == TaskEnd.Back || (end as? TaskEnd.Usual)?.returnToChat == true
-        // Finish any open dictation before bringing another activity forward or reading the reply aloud.
+        var returned = false
+        var launchedAt = 0L
+        val openChat = {
+            if (id != null && shouldReturn && !returned) {
+                launchedAt = SystemClock.elapsedRealtime()
+                guarded("return to chat") {
+                    MainActivity.open(PhoneUseAccessibilityService.instance ?: context, id)
+                    returned = true
+                }
+            }
+        }
+        // Finish any open dictation before bringing another activity forward or reading the reply aloud. The chat
+        // opens while the overlay is still up (see OverlaySession.release).
         val last = when (end) {
-            is TaskEnd.Usual -> e.overlay.release(if (e.cancelled || end.returnToChat) 0 else RESULT_LINGER_MS, runJob)
-            TaskEnd.Back -> e.overlay.release(0, runJob)
+            is TaskEnd.Usual -> e.overlay.release(
+                if (e.cancelled || end.returnToChat) 0 else RESULT_LINGER_MS, runJob, beforeHide = openChat.takeIf { shouldReturn },
+            )
+            TaskEnd.Back -> e.overlay.release(0, runJob, beforeHide = openChat)
             // The overlay outlives the run: a new task can start while the reply or question is still up. It stays until
             // the user closes it (OK) or sends a follow-up, which goes on in the same chat about the screen they are on.
             TaskEnd.Stay, is TaskEnd.Ask -> e.overlay.keep((end as? TaskEnd.Ask)?.question, { reply ->
@@ -869,13 +883,9 @@ class AgentRunner(
                 if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
             }
         }
-        var returned = false
         if (id != null && shouldReturn) {
-            val launchedAt = SystemClock.elapsedRealtime()
-            guarded("return to chat") {
-                MainActivity.open(PhoneUseAccessibilityService.instance ?: context, id)
-                returned = true
-            }
+            // No overlay was up to open it from (the run never showed one): open it now.
+            openChat()
             // Fallback for a launch the system blocked: the chat never resumed after it, so notify.
             if (returned) {
                 val text = answer ?: ReturnPolicy.fallbackText(null)
