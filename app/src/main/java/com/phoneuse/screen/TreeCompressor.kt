@@ -32,6 +32,7 @@ object TreeCompressor {
     private const val MAX_LABEL = 80
     /** In the header when a list goes on below what is shown. */
     const val LIST_CONTINUES = "list continues below (more-below): scroll to see the rest"
+    const val READ_CUT = "the app was too slow to read in full: some elements may be missing, the picture shows the screen"
 
     private class Entry(val node: UiNode, val fullLabel: String) {
         val label = truncate(fullLabel)
@@ -50,6 +51,7 @@ object TreeCompressor {
         sb.append("app: ").append(s.packageName).append(" | screen ")
             .append(s.displayWidth).append('x').append(s.displayHeight)
         if (s.keyboardVisible) sb.append(" | keyboard open")
+        if (s.truncated) sb.append(" | $READ_CUT")
         val continues = shown.any { it.node.scrollable && it.node.moreAfter && !it.node.horizontal }
         if (continues) sb.append(" | $LIST_CONTINUES")
         shown.forEachIndexed { idx, e ->

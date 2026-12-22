@@ -42,6 +42,10 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
         var ownApp = false
         var activeIsSystem = false
         var keyboard = false
+        // Views no one can see that take no room on the screen (a list's rows scrolled out of view, a hidden page in
+        // a stack) are read last: on a heavy app they were most of the tree, and the read ran out of time before it
+        // reached what was on the screen (a search bar drawn after the feed).
+        val hidden = ArrayList<Hidden>()
         for (w in windows) {
             // The keyboard only matters as a flag; its keys would shift every element index.
             if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
@@ -62,13 +66,29 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
             }
             if (isApp && firstAppPackage == null) firstAppPackage = pkg
             val above = covers.filter { it.first > w.layer }.flatMap { it.second }
-            val node = convert(root, w.id, emptyList(), above, displayWidth, displayHeight, budget)
+            val node = convert(root, w.id, emptyList(), above, displayWidth, displayHeight, budget, hidden)
             // App windows first (keeping their order), then system windows such as the status bar.
             if (isApp) {
                 appRoots.add(node)
             } else {
                 otherRoots.add(node)
                 systemIds.add(w.id)
+            }
+        }
+        // What is on the screen was read in full; the hidden views get a short while more (they rarely hold anything
+        // shown, but a view of no size can draw children outside itself). Cut short there, the read still counts
+        // as whole.
+        val shownCut = budget.truncated
+        if (!shownCut) {
+            val until = SystemClock.uptimeMillis() + HIDDEN_READ_MS
+            var i = 0
+            while (i < hidden.size && !budget.truncated && SystemClock.uptimeMillis() < until) {
+                val h = hidden[i++]
+                for (c in 0 until h.node.childCount) {
+                    if (budget.spent()) break
+                    val child = h.node.getChild(c) ?: continue
+                    h.children.add(convert(child, h.windowId, h.path + c, h.above, displayWidth, displayHeight, budget, hidden))
+                }
             }
         }
         val packageName = activePackage ?: firstAppPackage
@@ -82,9 +102,18 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
             systemWindowIds = systemIds,
             ownAppInFront = packageName == null && ownApp,
             activeIsSystem = activeIsSystem,
-            truncated = budget.truncated,
+            truncated = shownCut,
         )
     }
+
+    /** A hidden view whose children are read after everything on the screen, into [children]. */
+    private class Hidden(
+        val node: AccessibilityNodeInfo,
+        val windowId: Int,
+        val path: List<Int>,
+        val above: List<Bounds>,
+        val children: ArrayList<UiNode>,
+    )
 
     /** Windows that take the touches over the windows below them (not our overlay, which passes them through). */
     private fun coversBelow(w: AccessibilityWindowInfo): Boolean = when (w.type) {
@@ -120,6 +149,7 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
         width: Int,
         height: Int,
         budget: ReadBudget,
+        hidden: MutableList<Hidden>? = null,
     ): UiNode {
         val r = Rect()
         n.getBoundsInScreen(r)
@@ -130,10 +160,14 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
         val children = ArrayList<UiNode>()
         // A hidden view off the screen (a pre-laid-out page, an off-screen pager tab) shows nothing below it.
         if (!(offScreen && !visibleToUser) && !budget.spent()) {
-            for (i in 0 until n.childCount) {
-                if (budget.truncated) break
-                val c = n.getChild(i) ?: continue
-                children.add(convert(c, windowId, path + i, above, width, height, budget))
+            if (!visibleToUser && bounds.isEmpty && hidden != null && n.childCount > 0) {
+                hidden.add(Hidden(n, windowId, path, above, children))
+            } else {
+                for (i in 0 until n.childCount) {
+                    if (budget.truncated) break
+                    val c = n.getChild(i) ?: continue
+                    children.add(convert(c, windowId, path + i, above, width, height, budget, hidden))
+                }
             }
         }
         var uncovered: Bounds? = null
@@ -232,6 +266,9 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
 
         /** A read stops after this many nodes (the model is shown at most a few hundred elements). */
         const val MAX_NODES = 3000
+
+        /** How long the hidden views are read for, once everything on the screen has been. */
+        const val HIDDEN_READ_MS = 300L
         private const val MAX_SEARCH_DEPTH = 60
     }
 }

@@ -1648,7 +1648,8 @@ class ToolExecutor(
      * which is a video, photo, map, game or canvas the list cannot describe.
      */
     private fun needsPicture(screen: CompressedScreen): Boolean =
-        screen.labels.values.count { it.isNotBlank() } < MIN_LABELS || screen.text.length < MIN_SCREEN_CHARS ||
+        lastRead?.tree?.truncated == true ||
+            screen.labels.values.count { it.isNotBlank() } < MIN_LABELS || screen.text.length < MIN_SCREEN_CHARS ||
             visualGap(screen)
 
     /**

@@ -209,6 +209,9 @@ class AccessibilityDeviceController(
                 bounds.width(), bounds.height(), s.resources.displayMetrics.density, budget,
             )
             val r = Read(start, SystemClock.uptimeMillis(), snap)
+            if (r.doneAt - start > SLOW_READ_MS) {
+                android.util.Log.i("PhoneUse", "slow read ${r.doneAt - start}ms nodes=${budget.nodes} cut=${snap.truncated} app=${snap.packageName}")
+            }
             if (!snap.truncated && start >= minStart) {
                 val prev = settledSample
                 if (prev == null || prev.startedAt <= start) settledSample = r
@@ -815,7 +818,9 @@ class AccessibilityDeviceController(
             val snap = read(s, notBefore = minStart, whole = true).snap
             val waited = SystemClock.uptimeMillis() - start
             if (hasWindow(snap, launching)) return if (polls == 0) "" else "+window${waited}ms"
-            if (waited >= APP_WINDOW_WAIT_MS) return "+nowindow"
+            // An app starting cold (Amazon, Flipkart) shows no window for 3 s or more: the model's own look after
+            // an empty screen costs more than the wait.
+            if (waited >= (if (launching) LAUNCH_WINDOW_WAIT_MS else APP_WINDOW_WAIT_MS)) return "+nowindow"
             // A window that stays empty may be a game or camera view: wait for it only briefly.
             if (snap.packageName != null && waited >= BLANK_WAIT_MS) return "+blank"
             polls++
@@ -871,6 +876,8 @@ class AccessibilityDeviceController(
         const val CLICK_PARENT_DEPTH = 3
         const val TAP_MS = 50L
         const val APP_WINDOW_WAIT_MS = 2000L
+        const val LAUNCH_WINDOW_WAIT_MS = 5000L
+        const val SLOW_READ_MS = 1500L
         const val APP_WINDOW_POLL_MS = 100L
 
         /** How long a window with nothing in it is waited for (a page not laid out yet). */
