@@ -16,6 +16,9 @@ data class PilotReply(val answers: Map<String, PilotAnswer>, val inputTokens: In
 fun interface Pilot {
     suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply
 
+    /** True while [decide] sends a picture on: false makes callers leave it out, and the text must not mention one. */
+    val takesImages: Boolean get() = false
+
     /** With a picture of the screen (JPEG) beside the text; a pilot that cannot take one answers from the text. */
     suspend fun decide(input: String, questions: Map<String, PilotQuestion>, image: ByteArray?): PilotReply =
         decide(input, questions)

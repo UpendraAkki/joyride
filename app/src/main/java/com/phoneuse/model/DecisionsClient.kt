@@ -42,6 +42,8 @@ class DecisionsClient(
     @Volatile
     private var picturesRefused = false
 
+    override val takesImages: Boolean get() = !picturesRefused
+
     override suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply = decide(input, questions, null)
 
     override suspend fun decide(input: String, questions: Map<String, PilotQuestion>, image: ByteArray?): PilotReply {

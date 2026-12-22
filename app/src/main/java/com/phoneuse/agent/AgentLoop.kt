@@ -511,12 +511,19 @@ class AgentLoop(
         suspend fun guardPage(call: InputItem.FunctionCall, before: CompressedScreen?, result: ToolResult): ToolResult {
             val landed = result.screen
             if (declined || call.name !in PageGuard.TOOLS || landed == null || !PageGuard.landed(before, landed)) return result
+            // A step that did not run (stale, interrupted, refused) did not open what is on screen now: an incoming
+            // call or an app the user switched to is not the bot's to leave.
+            if (!PageGuard.ran(call, result.output)) return result
+            // The user asked for exactly this tap ("post it", "open that link").
+            if (PageGuard.userAuthorized(call)) return result
             val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions)) ?: return result
             TRACE.info("page guard step=$step ${PageGuard.page(landed)} -> $verdict")
             val back = executor.execute(InputItem.FunctionCall("guard$step", "press_key", """{"key":"back"}"""), landed)
             // Back did not leave it (a page that traps back): nothing on it is touched while the phone is there.
             blockedPage = PageGuard.page(landed)?.takeIf { it == PageGuard.page(back.screen) }
             pageGuarded = true
+            // A detour the guard undid is not a route to replay (replays are not guarded).
+            recorder.loopSeen()
             trail += "went back from ${PageGuard.page(landed)}"
             return back.copy(output = PageGuard.note(verdict, landed) + "\n\n" + back.output)
         }
@@ -534,7 +541,8 @@ class AgentLoop(
         var pointRead: Pair<Int, CompressedScreen?>? = null
         suspend fun pointScreen(): CompressedScreen? {
             pointRead?.takeIf { it.first == trail.size }?.let { return it.second }
-            val s = if (current == null) null else executor.freshScreen() ?: current
+            // A withheld screen (an app that keeps its screen from us) is never read again for its text.
+            val s = if (current == null || current?.captureBlocked == true) current else executor.freshScreen() ?: current
             pointRead = trail.size to s
             return s
         }
@@ -545,13 +553,15 @@ class AgentLoop(
             if (declined || !finishCheck || finishChecked || !deviceUsed || step < minSteps) return null
             // One request: the review, and where the screen goes if the reply stands.
             val pointOn = if (wantPoint && pilot != null && !pilotDown) pointScreen() else null
-            val shot = if (pilot != null && !pilotDown) executor.reviewShot() else null
-            val reply = decide(
-                FinishReview.input(asked.toString(), trail, answer, pointOn ?: current, followUp, picture = shot != null),
-                FinishReview.questions + EndQuestion.questions(followUp != null) +
-                    (pointOn?.let { PointQuestion.questions(it) } ?: emptyMap()),
-                shot,
-            )
+            val shot = if (pilot?.takesImages == true && !pilotDown) executor.reviewShot() else null
+            val reviewQuestions = FinishReview.questions + EndQuestion.questions(followUp != null) +
+                (pointOn?.let { PointQuestion.questions(it) } ?: emptyMap())
+            fun reviewInput(picture: Boolean) =
+                FinishReview.input(asked.toString(), trail, answer, pointOn ?: current, followUp, picture = picture)
+            var reply = decide(reviewInput(shot != null), reviewQuestions, shot)
+            // The picture was turned down during that request and the text said one came: asked again without it
+            // (once a session: pictures are not sent again).
+            if (shot != null && reply != null && pilot?.takesImages == false) reply = decide(reviewInput(false), reviewQuestions)
             // The end choice holds even when the review is unsure: the model often sends its reply back after the
             // check, the same or reworded, with nothing done in between, and then the end needs no second request.
             if (reply != null) reviewedEnd = Triple(trail.size, followUp != null, EndQuestion.choice(reply))
@@ -613,6 +623,8 @@ class AgentLoop(
                 // The user wrote again after saying no: their new words lead from here.
                 declined = false
                 declineBounces = 0
+                // "Yes, buy it there": the user's own words may send the bot to a page the guard turned away from.
+                blockedPage = null
             }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             val pilotScreen = current
@@ -636,16 +648,15 @@ class AgentLoop(
                     stepStarts += input.size
                     if (call.name in WORK_TOOLS) worked = true
                     val actionId = if (call.name !in QUIET_TOOLS) progress.start(pilotAction, call) else null
-                    val result = guardPage(
-                        call, pilotScreen,
-                        executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
-                            .also { recorder.step(call, pilotScreen, it.output) },
-                    )
-                    progress.complete(actionId, call.name, result, observations)
+                    val executed = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
+                        .also { recorder.step(call, pilotScreen, it.output) }
+                    // The judge of a page it opened reads the step that opened it, as on the main path.
                     trail += pilotAction
+                    val result = guardPage(call, pilotScreen, executed)
+                    progress.complete(actionId, call.name, result, observations)
                     noteScroll(call, pilotScreen)
                     if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(pilotAction, pilotScreen)
-                    recordTip(call, pilotScreen, pilotAction, result.output, pilotScreen.packageName)
+                    if (!pageGuarded) recordTip(call, pilotScreen, pilotAction, result.output, pilotScreen.packageName)
                     // A step that failed or was refused goes to the main model, which sees why.
                     if (result.output.startsWith("ERROR") || result.output.startsWith("CANCELLED") || pageGuarded) pilotStreak = PILOT_STREAK
                     pageGuarded = false
@@ -899,8 +910,10 @@ class AgentLoop(
                 result.remembered?.let { emit(AgentEvent.Remembered(it)) }
                 result.forgotten?.let { emit(AgentEvent.Forgot(it)) }
                 // Opening an app counts for the app it opened; other actions for the app they acted in.
-                recordTip(call, screenBefore, description, result.output,
-                    if (call.name == "open_app" || call.name == "open_uri") current?.packageName else before)
+                if (!pageGuarded) {
+                    recordTip(call, screenBefore, description, result.output,
+                        if (call.name == "open_app" || call.name == "open_uri") current?.packageName else before)
+                }
                 // The pilot may take the next step only after screen actions that ran (see pilotMayAct).
                 if (call.name !in PILOT_AFTER || result.finishedSummary != null || NOT_DONE.any { result.output.startsWith(it) } || pageGuarded) {
                     pageGuarded = false

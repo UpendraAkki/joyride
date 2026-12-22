@@ -1559,6 +1559,7 @@ class AgentLoopTest {
     @Test fun theFinalReviewSeesAPictureOfTheScreen() = runTest {
         val pictures = mutableListOf<Boolean>()
         val pilot = object : Pilot {
+            override val takesImages = true
             override suspend fun decide(input: String, questions: Map<String, PilotQuestion>) = decide(input, questions, null)
             override suspend fun decide(input: String, questions: Map<String, PilotQuestion>, image: ByteArray?): PilotReply {
                 if (FinishReview.NAME !in questions) return PilotReply(emptyMap(), 0, 0)
@@ -1569,6 +1570,25 @@ class AgentLoopTest {
         val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
         pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
         assertEquals(listOf(true), pictures)
+    }
+
+    // The picture was turned down during the request (as DecisionsClient does on a 400): the text that said one came
+    // is asked again without it, and no picture is sent after.
+    @Test fun aRefusedPictureIsReviewedAgainInTextOnly() = runTest {
+        val reviews = mutableListOf<Pair<Boolean, Boolean>>()
+        val pilot = object : Pilot {
+            override var takesImages = true
+            override suspend fun decide(input: String, questions: Map<String, PilotQuestion>) = decide(input, questions, null)
+            override suspend fun decide(input: String, questions: Map<String, PilotQuestion>, image: ByteArray?): PilotReply {
+                if (FinishReview.NAME !in questions) return PilotReply(emptyMap(), 0, 0)
+                if (image != null) takesImages = false
+                reviews += (image != null) to input.contains("A picture of the screen now")
+                return PilotReply(mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95)), 0, 0)
+            }
+        }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
+        pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(listOf(true to true, false to false), reviews)
     }
 
     @Test fun aReviewLeaningCompleteSkipsTheCheck() = runTest {

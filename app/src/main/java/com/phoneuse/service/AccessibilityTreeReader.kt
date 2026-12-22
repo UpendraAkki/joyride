@@ -80,14 +80,17 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
         // as whole.
         val shownCut = budget.truncated
         if (!shownCut) {
-            val until = SystemClock.uptimeMillis() + HIDDEN_READ_MS
+            // Its own budget: one deep hidden subtree must not run on to the whole read's deadline.
+            val rest = ReadBudget(
+                minOf(SystemClock.uptimeMillis() + HIDDEN_READ_MS, budget.deadline), (MAX_NODES - budget.nodes).coerceAtLeast(0),
+            )
             var i = 0
-            while (i < hidden.size && !budget.truncated && SystemClock.uptimeMillis() < until) {
+            while (i < hidden.size && !rest.truncated) {
                 val h = hidden[i++]
                 for (c in 0 until h.node.childCount) {
-                    if (budget.spent()) break
+                    if (rest.spent()) break
                     val child = h.node.getChild(c) ?: continue
-                    h.children.add(convert(child, h.windowId, h.path + c, h.above, displayWidth, displayHeight, budget, hidden))
+                    h.children.add(convert(child, h.windowId, h.path + c, h.above, displayWidth, displayHeight, rest, hidden))
                 }
             }
         }

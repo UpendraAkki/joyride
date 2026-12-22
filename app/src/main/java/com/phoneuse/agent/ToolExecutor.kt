@@ -1028,7 +1028,7 @@ class ToolExecutor(
     }
 
     suspend fun freshScreen(): CompressedScreen? = try {
-        refresh().takeUnless { it.captureBlocked }
+        refresh().takeUnless { it.captureBlocked || protectedApps[it.packageName] == true }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

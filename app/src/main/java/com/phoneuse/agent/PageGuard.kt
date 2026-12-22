@@ -1,5 +1,6 @@
 package com.phoneuse.agent
 
+import com.phoneuse.model.InputItem
 import com.phoneuse.screen.CompressedScreen
 
 /**
@@ -22,11 +23,33 @@ internal object PageGuard {
     /** Touching a page found off the task or unsafe is refused while the phone is still on it. */
     val TOUCH_TOOLS = setOf("tap", "long_press", "type_text", "swipe", "batch")
 
-    /** System screens a step opens on purpose (a permission dialog, an installer): never judged. */
+    /**
+     * Screens a step opens on purpose, never judged: system dialogs (a permission, an installer), Settings (opened to
+     * grant something), Google's sign-in and account pickers, and our own app.
+     */
     private val SYSTEM = setOf(
         "android", "com.android.systemui", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
         "com.android.packageinstaller", "com.google.android.packageinstaller", "com.phoneuse",
+        "com.android.settings", "com.google.android.gms",
     )
+
+    /** How a step that did not run starts its result (as AgentLoop reads it). */
+    private val NOT_DONE = listOf("ERROR", "CANCELLED", "NOT RUN", "STOPPED")
+
+    /** The home screen: a tap that closed the app lands there, and back cannot leave it. */
+    private fun launcher(pkg: String) = "launcher" in pkg || pkg == "com.miui.home"
+
+    /** The step ran: not refused, stale, interrupted or failed; for a batch, its first action ran. */
+    fun ran(call: InputItem.FunctionCall, output: String): Boolean {
+        if (NOT_DONE.any { output.startsWith(it) }) return false
+        if (call.name != "batch") return true
+        val first = output.lineSequence().firstOrNull().orEmpty()
+        return first.startsWith("1. ") && first.substringAfter(": ").startsWith("OK")
+    }
+
+    /** The model said the user asked for exactly this step. */
+    fun userAuthorized(call: InputItem.FunctionCall): Boolean =
+        Regex("\"user_authorized\"\\s*:\\s*true").containsMatchIn(call.argumentsJson)
     private val URL_IDS = listOf("url_bar", "location_bar", "omnibox", "url_field", "address_bar", "mozac_browser_toolbar_url_view")
 
     enum class Verdict(val note: String) {
@@ -62,7 +85,7 @@ internal object PageGuard {
         val b = before ?: return false
         val a = after ?: return false
         val pkg = a.packageName ?: return false
-        if (pkg in SYSTEM || a.captureBlocked) return false
+        if (pkg in SYSTEM || launcher(pkg) || a.captureBlocked) return false
         if (pkg != b.packageName) return b.packageName != null
         val was = address(b)?.let(::host) ?: return false
         val now = address(a)?.let(::host) ?: return false

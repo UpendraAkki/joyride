@@ -43,6 +43,25 @@ class PageGuardTest {
         assertFalse(PageGuard.landed(app("com.app", "A"), app("com.app", "B")))
     }
 
+    @Test fun theHomeScreenSignInAndSettingsAreNeverJudged() {
+        val results = browser("google.com/search?q=dal", "Dal recipe")
+        assertFalse(PageGuard.landed(results, app("com.android.launcher", "Phone")))
+        assertFalse(PageGuard.landed(results, app("com.google.android.apps.nexuslauncher", "Phone")))
+        assertFalse(PageGuard.landed(results, app("com.google.android.gms", "Choose an account")))
+        assertFalse(PageGuard.landed(results, app("com.android.settings", "Allow from this source")))
+    }
+
+    @Test fun onlyAStepThatRanOrWasNotAskedForIsJudged() {
+        fun c(name: String, args: String = "{}") = com.phoneuse.model.InputItem.FunctionCall("c", name, args)
+        assertTrue(PageGuard.ran(c("tap"), "OK\n\n# Screen"))
+        assertFalse(PageGuard.ran(c("tap"), "STOPPED: the screen changed since you read it"))
+        assertFalse(PageGuard.ran(c("tap"), "CANCELLED by user"))
+        assertTrue(PageGuard.ran(c("batch"), "1. tap: OK\n2. type_text: STOPPED: screen changed at step 2"))
+        assertFalse(PageGuard.ran(c("batch"), "1. tap: STOPPED: the screen changed"))
+        assertTrue(PageGuard.userAuthorized(c("tap", """{"index":3,"user_authorized": true}""")))
+        assertFalse(PageGuard.userAuthorized(c("tap", """{"index":3}""")))
+    }
+
     @Test fun onlyASureVerdictSendsThePhoneBack() {
         fun reply(choice: String, confidence: Double) = PilotReply(mapOf(PageGuard.NAME to PilotAnswer(choice, confidence)), 0, 0)
         assertEquals(PageGuard.Verdict.OFF, PageGuard.verdict(reply(PageGuard.OFF_TASK, 0.9)))
