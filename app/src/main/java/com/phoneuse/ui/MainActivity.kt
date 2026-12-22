@@ -620,8 +620,8 @@ private fun AppRoot(
                     // Plus and Own it run on the person's own key: a saved one is switched to at once; without one,
                     // Settings opens on the key field, where "Get my free key for me" fetches it.
                     scope.launch {
-                        val hasKey = settings.providerKey(AuthMode.GEMINI).first().isNotBlank()
-                        settings.setAuthMode(AuthMode.GEMINI)
+                        val hasKey = settings.providerKey(com.phoneuse.app.AuthMode.GEMINI).first().isNotBlank()
+                        settings.setAuthMode(com.phoneuse.app.AuthMode.GEMINI)
                         if (hasKey) {
                             Toast.makeText(context, tr("Plus is on. Tasks run on your Gemini key", "플러스가 켜졌어요. 내 Gemini 키로 실행해요"), Toast.LENGTH_LONG).show()
                         } else {
