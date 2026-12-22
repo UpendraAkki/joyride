@@ -924,6 +924,28 @@ class ToolExecutor(
     }
 
     /** The index on [now] of the element the model called [index] on [seen]; [StaleTarget] when it is gone. */
+    /**
+     * Where finish's point is on the screen now, read afresh: a list can still be settling after the last read (on the
+     * phone the outline landed a row below the thing), or the user moved it. An element is found again as a tap would
+     * find it ([sameElement]); a box with no element stands only if nothing on the screen moved. Null when it cannot
+     * be placed for sure: no outline is better than a wrong one.
+     */
+    suspend fun livePoint(seen: CompressedScreen, element: Int?, box: List<Double>?): com.phoneuse.screen.Bounds? {
+        if (seen.captureBlocked || (element == null && box == null)) return null
+        val now = try {
+            refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        if (now.captureBlocked) return null
+        if (element != null && FinishPoint.element(seen, element) != null) {
+            return sameElement(element, seen, now)?.let { FinishPoint.element(now, it) }
+        }
+        return FinishPoint.resolve(seen, null, box)?.takeIf { now.packageName == seen.packageName && now.text == seen.text }
+    }
+
     private fun liveIndex(index: Int, seen: CompressedScreen, now: CompressedScreen): Int {
         element(index, seen)
         return sameElement(index, seen, now) ?: throw StaleTarget(now, ActionFact.TargetMissing)

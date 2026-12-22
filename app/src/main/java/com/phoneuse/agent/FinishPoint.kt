@@ -110,7 +110,7 @@ internal object PointQuestion {
  */
 internal object ElementMentions {
     private val NAMED = Regex(
-        """(?:\s+(?:at|in|on|as))?(?:\s+(?:the|an?))?\s+(?:index|element|item|number|position|entry)\s*\[(\d{1,3})]""",
+        """(?:\s+(?:at|in|on|as))?(?:\s+(?:the|an?))?\s+(?:index|element|item|number|position|entry)\s*[*_]{0,3}\[(\d{1,3})][*_]{0,3}""",
         RegexOption.IGNORE_CASE,
     )
 

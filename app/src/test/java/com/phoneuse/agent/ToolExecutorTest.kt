@@ -43,6 +43,20 @@ class ToolExecutorTest {
 
     private val base = snap("A", "B", "결제하기", "D")
 
+    @Test fun thePointIsPlacedWhereTheThingIsNowNotWhereItWasRead() = runTest {
+        val read = ScreenSnapshot("com.app", 1080, 2400, listOf(button("Apps", 100), button("Battery", 200), button("AI", 300)))
+        // The list was still settling: everything moved 300 px down after the model's read.
+        val settled = ScreenSnapshot("com.app", 1080, 2400, listOf(button("Apps", 400), button("Battery", 500), button("AI", 600)))
+        val ex = ToolExecutor(FakeDeviceController(listOf(read, settled)), FakeUserGate())
+        val seen = ex.observe().screen!!
+        val battery = seen.elements.entries.single { it.value.text == "Battery" }.key
+        assertEquals(Bounds(100, 500, 300, 560), ex.livePoint(seen, battery, null))
+        // A box with no element: only when nothing moved (here it did, so no outline at all).
+        assertNull(ex.livePoint(seen, null, listOf(80.0, 90.0, 110.0, 280.0)))
+        // Nothing to point at.
+        assertNull(ex.livePoint(seen, null, null))
+    }
+
     @Test fun tickingClockDoesNotProveThatTappingSearchWorked() = runTest {
         val before = snap("Search", "10:00")
         val after = snap("Search", "10:01")

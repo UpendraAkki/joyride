@@ -881,7 +881,8 @@ class AgentLoop(
                     val unpointed = result.pointElement == null && result.pointBox == null && named == null
                     val end = endFor(summary, result.followUp, wantPoint = unpointed)
                     val element = result.pointElement ?: named ?: if (unpointed) pickedPoint() else null
-                    val point = FinishPoint.resolve(current, element, result.pointBox)
+                    // Placed on a fresh read: the screen may have moved since the model saw it.
+                    val point = current?.let { executor.livePoint(it, element, result.pointBox) }
                     emit(AgentEvent.Finished(summary, stayHonoured, result.followUp, end, point))
                     return
                 }
