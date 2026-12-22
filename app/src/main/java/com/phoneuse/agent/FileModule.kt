@@ -21,7 +21,7 @@ internal class FileModule(private val files: FileTools?, private val gate: UserG
     override val specs: List<ToolSpec> get() = SPECS
 
     override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {
-        val tools = files ?: return fail("the all-files access permission is needed", ActionFact.Permission)
+        val tools = files ?: return fail(NO_ACCESS, ActionFact.Permission)
         return try {
             when (name) {
                 "list_dir" -> ok(tools.listDir(args.requireStr("path"), args.int("limit") ?: DEFAULT_LIST_LIMIT, args.int("offset") ?: 0))
@@ -109,6 +109,13 @@ internal class FileModule(private val files: FileTools?, private val gate: UserG
         }
         const val MAX_PATH_CHARS = 60
         const val DEFAULT_LIST_LIMIT = 200
+
+        /**
+         * Without the permission no file tool works: on the phone the bot tried file search and folder listing three
+         * times in one run, one main-model call each.
+         */
+        const val NO_ACCESS = "the all-files access permission is needed and is off, so no file tool works in this run. " +
+            "Do not call file tools again; if the task needs files, tell the user to turn on all-files access for this app."
         const val DEFAULT_SEARCH_LIMIT = 100
 
         private val filePath = prop("string", "Absolute path under /storage/emulated/0.")

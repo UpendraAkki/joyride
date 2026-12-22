@@ -1682,7 +1682,7 @@ class ToolExecutorTest {
     @Test fun fileToolsWithoutPermissionReturnError() = runTest {
         val (_, _, ex) = setup()
         val r = ex.execute(call("list_dir", """{"path":"/storage/emulated/0"}"""), null)
-        assertEquals("ERROR: the all-files access permission is needed", r.output)
+        assertEquals("ERROR: ${FileModule.NO_ACCESS}", r.output)
     }
 
     @Test fun moveFilesRunsWithoutAConfirmationAndNamesWhatItDid() = runTest {

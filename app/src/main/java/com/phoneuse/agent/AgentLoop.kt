@@ -472,6 +472,9 @@ class AgentLoop(
             }
         }
         var finishChecked = false
+        // Step checks in a row that found the run going nowhere, and whether the model was told (see PilotMoves.stuck).
+        var stuckSeen = 0
+        var stuckTold = false
         // Where the check sent the reply back (actions so far), and whether the reply that ends the run is one the
         // free review still could not find on the screen after that.
         var checkedAt = -1
@@ -716,6 +719,8 @@ class AgentLoop(
                 landFrom = null
                 landTap = null
                 badTaps.clear()
+                stuckSeen = 0
+                stuckTold = false
             }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             val pilotScreen = current
@@ -723,8 +728,9 @@ class AgentLoop(
                 pilotStreak < PILOT_STREAK && !pilotScreen.captureBlocked && !steering.pending()
             ) {
                 val scrollingUp = scrollUpIn != null && scrollUpIn == pilotScreen.packageName
-                val move = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen, scrollingUp))
-                    ?.let { PilotMoves.move(it, ++pilotCalls) }
+                val pilotReply = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen, scrollingUp))
+                stuckSeen = if (PilotMoves.stuck(pilotReply)) stuckSeen + 1 else 0
+                val move = pilotReply?.let { PilotMoves.move(it, ++pilotCalls) }
                 // The user spoke while it decided: that move was for the old instruction.
                 if (steering.pending()) continue@steps
                 val call = move?.call
@@ -770,6 +776,12 @@ class AgentLoop(
             pilotStreak = 0
             // Set again below from what this turn runs.
             pilotMayAct = false
+            // The free step check found the run going nowhere twice in a row, after some work: told once (no extra call).
+            if (stuckSeen >= STUCK_ROUNDS && !stuckTold && trail.size >= STUCK_MIN_ACTIONS) {
+                stuckTold = true
+                input += InputItem.UserText(PilotMoves.STUCK_NOTE)
+                TRACE.info("stuck note step=$step")
+            }
             step++
             emit(AgentEvent.Thinking)
             trimToBudget()
@@ -1502,6 +1514,10 @@ class AgentLoop(
         /** Outputs of a step that did not do what was asked: the main model reads why and moves next. */
         val NOT_DONE = listOf("ERROR", "CANCELLED", "NOT RUN", "STOPPED")
         const val FINISH_CHECK_MIN_STEPS = 3
+
+        /** Step checks in a row that must find the run stuck, and the actions it must have taken, before it is told. */
+        const val STUCK_ROUNDS = 2
+        const val STUCK_MIN_ACTIONS = 6
 
         /** A tap whose read caught no app in front (mid-switch) is read again after this long (see PageGuard). */
         const val MID_SWITCH_READ_MS = 400L

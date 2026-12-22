@@ -38,6 +38,7 @@ internal object PilotMoves {
     const val NEXT = "next"
     const val STATE = "state"
     const val OTHER = "other"
+    const val STUCK = "stuck"
     private const val SCROLL = "scroll_down"
     private const val SCROLL_UP = "scroll_up"
     private const val BACK = "back"
@@ -46,6 +47,17 @@ internal object PilotMoves {
     const val ACT_CONFIDENCE = 0.80
     const val STATE_CONFIDENCE = 0.60
     const val LOADING_CONFIDENCE = 0.75
+    /** How sure the step check must be that the run is going nowhere (see [stuck]). */
+    const val STUCK_CONFIDENCE = 0.70
+
+    /**
+     * Told once, when the step check found the run going nowhere twice in a row: on the phone the bot looked for a
+     * recipe a page did not have for 30 more steps (page source, file search, the address typed three times, other
+     * sites) and then answered from another site's recipe.
+     */
+    const val STUCK_NOTE = "Check: your last steps do not seem to be getting closer to what the user asked. If the " +
+        "pages you have seen do not have it, stop searching: finish and tell the user what you found and where you " +
+        "looked. If you are close, carry on."
     private const val LOADING_WAIT_MS = 900
 
     fun input(task: String, trail: List<String>, thought: String?, screen: CompressedScreen): String = buildString {
@@ -98,10 +110,16 @@ internal object PilotMoves {
                     "loading" to "The screen is still loading: a spinner, a blank page, placeholders or a splash screen",
                     "finished" to "Everything the request asked for is done, or the information it asked for is visible now",
                     "blocked" to "A sign-in, a payment, a permission, a captcha or the user's own choice is needed before going on",
+                    STUCK to "The request is not getting closer: the last actions go in circles or keep searching, and what " +
+                        "it asks for does not seem to be on the pages tried",
                 ),
             ),
         )
     }
+
+    /** The step check is sure the run is going nowhere. */
+    fun stuck(reply: PilotReply?): Boolean =
+        reply?.answers?.get(STATE)?.let { it.choice == STUCK && it.confidence >= STUCK_CONFIDENCE } == true
 
     /** The step to take, or null when the main model should decide this one. */
     fun move(reply: PilotReply, n: Int): PilotMove? {

@@ -1586,6 +1586,46 @@ class AgentLoopTest {
         assertTrue(told, told.contains("com.flipkart.android before") && told.contains("not tapped again"))
     }
 
+    private fun stepCheck(state: String) = FakePilot { q ->
+        if (PilotMoves.NEXT in q) mapOf(PilotMoves.NEXT to PilotAnswer(PilotMoves.OTHER, 0.9), PilotMoves.STATE to PilotAnswer(state, 0.9))
+        else emptyMap()
+    }
+
+    private fun stuckNotes(input: List<InputItem>) = input.count { it is InputItem.UserText && it.text == PilotMoves.STUCK_NOTE }
+
+    // The free step check found the run going nowhere twice in a row: the main model is told once, after some work,
+    // and no step check costs an extra request.
+    @Test fun aRunGoingNowhereIsToldOnceToStopAndSayWhatItFound() = runTest {
+        val pilot = stepCheck(PilotMoves.STUCK)
+        val model = FakeModelClient(List(10) { tap() } + finish())
+        pilotLoop(model, pilot).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(1, stuckNotes(model.inputs.last()))
+        // Not before the run had taken six actions; then at once (two stuck checks in a row long before).
+        assertEquals(0, stuckNotes(model.inputs[5]))
+        assertEquals(1, stuckNotes(model.inputs[6]))
+    }
+
+    @Test fun aRunGettingCloserIsNotTold() = runTest {
+        val model = FakeModelClient(List(10) { tap() } + finish())
+        pilotLoop(model, stepCheck("working")).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(0, stuckNotes(model.inputs.last()))
+    }
+
+    // One unsure or lone "stuck" between working steps is not enough.
+    @Test fun aSingleStuckAnswerIsNotEnough() = runTest {
+        var n = 0
+        val pilot = FakePilot { q ->
+            if (PilotMoves.NEXT !in q) emptyMap()
+            else mapOf(
+                PilotMoves.NEXT to PilotAnswer(PilotMoves.OTHER, 0.9),
+                PilotMoves.STATE to if (n++ % 2 == 0) PilotAnswer(PilotMoves.STUCK, 0.9) else PilotAnswer("working", 0.9),
+            )
+        }
+        val model = FakeModelClient(List(10) { tap() } + finish())
+        pilotLoop(model, pilot).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(0, stuckNotes(model.inputs.last()))
+    }
+
     @Test fun aPageTheTaskNeedsStands() = runTest {
         val dev = shopRig()
         val pilot = FakePilot { q -> if (PageGuard.NAME in q) mapOf(PageGuard.NAME to PilotAnswer(PageGuard.ON_TASK, 0.9)) else emptyMap() }
