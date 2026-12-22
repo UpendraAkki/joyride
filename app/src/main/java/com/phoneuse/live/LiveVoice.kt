@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.ReadAloud
+import com.phoneuse.app.said
 import com.phoneuse.assist.AssistSender
 import com.phoneuse.assist.AssistSession
 import com.phoneuse.assist.SubmitResult
@@ -30,6 +31,7 @@ import com.phoneuse.voice.VoiceRecognizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.Locale
 
 /**
@@ -48,7 +50,6 @@ object LiveVoice {
     private const val AFTER_SOUND_MS = 700L
     private const val WAIT_SECONDS = 30
     private const val NOTICE_MS = 2500L
-    private const val PENDING_MS = 12_000L
 
     /** After "stop", how long the next words still go on in the stopped task's chat, without a "yes" first. */
     private const val AFTER_STOP_MS = 15_000L
@@ -80,9 +81,11 @@ object LiveVoice {
     private var pillLabel: TextView? = null
     private var pillStart: android.view.View? = null
 
-    /** A task heard while idle, waiting for "yes" or a tap on Start: nothing overheard starts on its own. */
-    private var pending: String? = null
-    private var pendingUntil = 0L
+    /**
+     * What the person is saying, joined across their pauses; it goes as one instruction once they have finished (see
+     * [Utterance]). Start on the pill sends it at once; nothing has to be tapped.
+     */
+    private val utterance = Utterance()
 
     /**
      * The chat of a task just stopped by voice. Words said right after a "stop" are the new instruction: they run at
@@ -120,6 +123,7 @@ object LiveVoice {
         if (!_on.value) return@onMain
         _on.value = false
         main.removeCallbacks(tick)
+        utterance.clear()
         recognizer?.destroy()
         recognizer = null
         _heard.value = ""
@@ -169,29 +173,37 @@ object LiveVoice {
             }
         }
         val now2 = r.state.value
-        _heard.value = now2.partial
         _level.value = if (now2.listening) now2.level else 0f
         _listening.value = now2.listening && !sound
         if (_notice.value.isNotEmpty() && now >= noticeUntil) _notice.value = ""
-        if (pending != null && now >= pendingUntil) pending = null
-        val ask = pending
+        val speaking = now2.partial.isNotBlank()
+        // They are talking again: a notice ("go ahead…", "stopped…") gives way to their words.
+        if (speaking) _notice.value = ""
+        if (utterance.shouldPrompt(now, speaking)) {
+            val line = tr("Go ahead, I'm still listening…", "계속 말씀하세요, 듣고 있어요…")
+            note(line, Utterance.HOLD_MS - Utterance.PROMPT_MS)
+            // During a task it goes on the cursor's card, where the person is looking.
+            if (AppGraph.runner.running.value) service.overlay?.state?.update { said(it, line) }
+        }
+        if (utterance.done(now, speaking)) dispatch(service, utterance.take())
+        val saying = listOf(utterance.text, now2.partial).filter { it.isNotBlank() }.joinToString(" ")
+        _heard.value = saying
         showPill(
             service,
             visible = !AppGraph.runner.running.value,
-            ask = ask != null,
+            ask = !utterance.isEmpty,
             text = when {
-                _notice.value.isNotEmpty() -> _notice.value
-                ask != null -> "“$ask”"
-                now2.partial.isNotBlank() -> now2.partial
+                _notice.value.isNotEmpty() && !speaking -> _notice.value
+                saying.isNotBlank() -> saying
                 sound -> tr("Paused while sound plays", "소리가 나는 동안 멈춤")
                 else -> tr("Listening… say what to do", "듣는 중… 할 일을 말해 주세요")
             },
         )
     }
 
-    private fun note(text: String) {
+    private fun note(text: String, ms: Long = NOTICE_MS) {
         _notice.value = text
-        noticeUntil = SystemClock.uptimeMillis() + NOTICE_MS
+        noticeUntil = SystemClock.uptimeMillis() + ms
     }
 
     /** Names the recognizer should expect: the apps on this phone, and the words that control Live. */
@@ -204,58 +216,61 @@ object LiveVoice {
         listOf("stop", "cancel", "stop listening", "open", "search for", "scroll down", "go back") + apps
     }.getOrDefault(emptyList())
 
+    /** One piece of speech, ended by a pause: "stop" and "stop listening" act at once; anything else is gathered. */
     private fun onText(text: String) {
-        val service = PhoneUseAccessibilityService.instance ?: return
+        PhoneUseAccessibilityService.instance ?: return
         val runner = AppGraph.runner
-        when (val heard = LiveRouter.route(text)) {
+        when (LiveRouter.route(text)) {
             null -> Unit
-            LiveRouter.Heard.Off -> turnOff()
-            LiveRouter.Heard.Stop -> if (runner.running.value) {
-                stoppedChat = runner.activeConversation.value
-                stoppedUntil = SystemClock.uptimeMillis() + AFTER_STOP_MS
-                pending = null
-                runner.stop()
-                note(tr("Stopped. What should I do instead?", "멈췄어요. 대신 뭘 할까요?"))
+            LiveRouter.Heard.Off -> {
+                utterance.clear()
+                turnOff()
             }
-            is LiveRouter.Heard.Say -> if (runner.running.value) {
-                pending = null
-                val overlay = service.overlay
-                when (val card = overlay?.state?.value?.card) {
-                    is DockCard.Confirm -> note(tr("Tap Allow or Deny", "허용 또는 거부를 눌러 주세요"))
-                    is DockCard.Ask -> overlay?.onCardResult?.invoke(card.id, heard.text)
-                    else -> when {
-                        !LiveRouter.clear(heard.text, recognizer?.lastConfidence) -> Unit
-                        !runner.steer(heard.text) -> note(tr("Couldn't take that right now", "지금은 받을 수 없어요"))
-                    }
+            LiveRouter.Heard.Stop -> {
+                utterance.clear()
+                if (runner.running.value) {
+                    stoppedChat = runner.activeConversation.value
+                    stoppedUntil = SystemClock.uptimeMillis() + AFTER_STOP_MS
+                    runner.stop()
+                    note(tr("Stopped. What should I do instead?", "멈췄어요. 대신 뭘 할까요?"))
                 }
-            } else {
-                val waiting = pending
-                val answer = if (waiting != null) LiveRouter.yesNo(heard.text) else null
-                val chat = stoppedChat?.takeIf { SystemClock.uptimeMillis() < stoppedUntil }
-                when {
-                    // Right after "stop": the new instruction, at once, in the stopped task's chat.
-                    chat != null && waiting == null && LiveRouter.clear(heard.text, recognizer?.lastConfidence) -> {
-                        stoppedChat = null
-                        val result = AssistSession.sender.submit(heard.text, chat) {}
-                        if (result is SubmitResult.Blocked) note(result.reason)
-                    }
-                    answer == true -> startPending()
-                    answer == false -> pending = null
-                    !LiveRouter.clear(heard.text, recognizer?.lastConfidence) -> Unit
-                    else -> {
-                        pending = heard.text
-                        pendingUntil = SystemClock.uptimeMillis() + PENDING_MS
-                    }
-                }
+            }
+            is LiveRouter.Heard.Say -> {
+                // Background talk the recognizer was unsure of is not part of what the person says.
+                val confidence = recognizer?.lastConfidence
+                if (confidence != null && confidence > 0f && confidence < LiveRouter.MIN_CONFIDENCE) return
+                utterance.add(text, SystemClock.uptimeMillis())
             }
         }
     }
 
-    private fun startPending() {
-        val text = pending ?: return
-        pending = null
-        val result = AssistSession.sender.submit(text, null) {}
+    /**
+     * What the person said, once they finished. During a task it answers an open question or becomes the task's new
+     * instruction, which comes first (see AgentRunner.steer); otherwise it starts a task at once: in the chat of a task
+     * just stopped by voice (which keeps what it did), or a new one.
+     */
+    private fun dispatch(service: PhoneUseAccessibilityService, text: String) {
+        if (!LiveRouter.clear(text, null)) return
+        val runner = AppGraph.runner
+        if (runner.running.value) {
+            val overlay = service.overlay
+            when (val card = overlay?.state?.value?.card) {
+                is DockCard.Confirm -> note(tr("Tap Allow or Deny", "허용 또는 거부를 눌러 주세요"))
+                is DockCard.Ask -> overlay?.onCardResult?.invoke(card.id, text)
+                else -> if (!runner.steer(text)) note(tr("Couldn't take that right now", "지금은 받을 수 없어요"))
+            }
+            return
+        }
+        val chat = stoppedChat?.takeIf { SystemClock.uptimeMillis() < stoppedUntil }
+        stoppedChat = null
+        val result = AssistSession.sender.submit(text, chat) {}
         if (result is SubmitResult.Blocked) note(result.reason)
+    }
+
+    /** Start on the pill: send what was said without waiting for the pause to end. */
+    private fun startPending() {
+        val service = PhoneUseAccessibilityService.instance ?: return
+        if (!utterance.isEmpty) dispatch(service, utterance.take())
     }
 
     private fun languageTag(): String = AppGraph.voiceLanguage.value?.tag ?: Locale.getDefault().toLanguageTag()

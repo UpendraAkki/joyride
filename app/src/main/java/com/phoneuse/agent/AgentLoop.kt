@@ -710,8 +710,8 @@ class AgentLoop(
                     continue
                 }
                 // The user gave a new instruction after this turn was chosen: none of its steps run, the instruction
-                // leads (finish has its own account of this, below).
-                if (call.name != "finish" && steering.pending()) {
+                // leads (finish has its own account of this, below). Notes that only record still go in.
+                if (call.name != "finish" && call.name !in RECORD_ONLY && steering.pending()) {
                     pilotBlocked = true
                     input += call
                     addOutput(InputItem.FunctionOutput(call.callId, STEERED_NOT_RUN), null)
@@ -1229,6 +1229,9 @@ class AgentLoop(
         const val SCREEN_CHANGED = "# Screen changed while you were deciding (act on this one)\n"
 
         val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate", PlanModule.NAME, StepNoteModule.NAME)
+
+        /** Tools that only record (the plan, the note on the last step): they still run after a new instruction. */
+        val RECORD_ONLY = setOf(PlanModule.NAME, StepNoteModule.NAME)
 
         /** Actions that make up an app tip: the ones that change the screen. */
         val TIP_ACTIONS = setOf("tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch")
