@@ -21,6 +21,21 @@ class FinishPointTest {
         displayHeight = 2000,
     )
 
+    @Test fun theDecisionModelIsOfferedOnlyThingsItCanPointAtAndOnlyASurePickCounts() {
+        fun labelled(blocked: Boolean) = CompressedScreen(
+            text = "", elements = screen.elements, labels = mapOf(3 to "330 m", 4 to "Whole page"), packageName = "app",
+            fullLabels = emptyMap(), displayWidth = 1000, displayHeight = 2000, captureBlocked = blocked,
+        )
+        val options = PointQuestion.questions(labelled(false)).getValue(PointQuestion.NAME).options
+        // The whole page is not a thing to point at, so it is not offered.
+        assertEquals(setOf("e3", PointQuestion.NONE), options.keys)
+        fun reply(choice: String, confidence: Double) = PilotReply(mapOf(PointQuestion.NAME to PilotAnswer(choice, confidence)), 0, 0)
+        assertEquals(3, PointQuestion.element(reply("e3", 0.9)))
+        assertNull(PointQuestion.element(reply("e3", 0.5)))
+        assertNull(PointQuestion.element(reply(PointQuestion.NONE, 0.95)))
+        assertEquals(emptyMap<String, PilotQuestion>(), PointQuestion.questions(labelled(true)))
+    }
+
     @Test fun anElementNumberGivesItsExactBounds() {
         assertEquals(price, FinishPoint.resolve(screen, 3, null))
     }

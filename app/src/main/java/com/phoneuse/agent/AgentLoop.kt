@@ -423,6 +423,11 @@ class AgentLoop(
         var step = 0
         // What was done so far, in words, and the main model's last note: all the pilot knows of the run.
         val trail = ArrayList<String>()
+        // The app whose screen the run last scrolled up (null after a scroll down): the pilot scrolls on that way only.
+        var scrollUpIn: String? = null
+        fun noteScroll(call: InputItem.FunctionCall, screen: CompressedScreen?) {
+            PilotMoves.scrollsUp(call)?.let { up -> scrollUpIn = if (up) screen?.packageName else null }
+        }
         // Each step with the screen it started on: a repeat only counts as a circle when the screens repeat too, so
         // scrolling on to new content or liking post after post never does. Asked-for repeats are exempt.
         val cycleTrail = ArrayList<String>()
@@ -491,7 +496,10 @@ class AgentLoop(
         // The end question asked with the review: the actions so far, whether a follow-up was offered, the choice
         // (see endFor).
         var reviewedEnd: Triple<Int, Boolean, EndChoice?>? = null
-        suspend fun finishCheckFor(answer: String, followUp: String? = null): String? {
+        // The element the decision model said the reply is about, asked in the same request when the reply named
+        // none: the actions so far and the element (see PointQuestion).
+        var reviewedPoint: Pair<Int, Int?>? = null
+        suspend fun finishCheckFor(answer: String, followUp: String? = null, wantPoint: Boolean = false): String? {
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
             // After the user's no, the request is meant to stay part-done: no review pushes to finish it.
@@ -499,11 +507,13 @@ class AgentLoop(
             // One request: the review, and where the screen goes if the reply stands.
             val reply = decide(
                 FinishReview.input(asked.toString(), trail, answer, current, followUp),
-                FinishReview.questions + EndQuestion.questions(followUp != null),
+                FinishReview.questions + EndQuestion.questions(followUp != null) +
+                    (if (wantPoint) PointQuestion.questions(current) else emptyMap()),
             )
             // The end choice holds even when the review is unsure: the model often sends its reply back after the
             // check, the same or reworded, with nothing done in between, and then the end needs no second request.
             if (reply != null) reviewedEnd = Triple(trail.size, followUp != null, EndQuestion.choice(reply))
+            if (reply != null && wantPoint) reviewedPoint = trail.size to PointQuestion.element(reply)
             val verdict = reply?.let(FinishReview::verdict)
             if (verdict == FinishVerdict.Complete) return null
             // The review answered but is not sure anything is missing: the reply stands. Sent back anyway, the same
@@ -517,15 +527,22 @@ class AgentLoop(
          * Where the screen goes after [answer] (ask, back or stay): the decision model's choice from the review's
          * request when it ran, else one free decision request. Null without the pilot or when it is not sure.
          */
-        suspend fun endFor(answer: String, followUp: String?): EndChoice? {
+        suspend fun endFor(answer: String, followUp: String?, wantPoint: Boolean = false): EndChoice? {
             // Asked with the review and nothing done since: the same screen, the same choice. A follow-up that is new
             // (or gone) changes the options, so that one is asked again.
-            reviewedEnd?.let { (actions, offered, choice) -> if (actions == trail.size && offered == (followUp != null)) return choice }
+            reviewedEnd?.let { (actions, offered, choice) ->
+                if (actions == trail.size && offered == (followUp != null) && (!wantPoint || reviewedPoint?.first == actions)) return choice
+            }
             if (!deviceUsed) return null
-            return EndQuestion.choice(
-                decide(FinishReview.input(asked.toString(), trail, answer, current, followUp), EndQuestion.questions(followUp != null)),
+            val reply = decide(
+                FinishReview.input(asked.toString(), trail, answer, current, followUp),
+                EndQuestion.questions(followUp != null) + (if (wantPoint) PointQuestion.questions(current) else emptyMap()),
             )
+            if (reply != null && wantPoint) reviewedPoint = trail.size to PointQuestion.element(reply)
+            return EndQuestion.choice(reply)
         }
+        /** The element the decision model picked for the reply on the screen as it is now, if it was asked. */
+        fun pickedPoint(): Int? = reviewedPoint?.takeIf { it.first == trail.size }?.second
         // A reply in Korean to a user who wrote in another language goes back once (see ReplyLanguage).
         var languageChecked = false
         fun wrongLanguage(answer: String): Boolean {
@@ -559,7 +576,8 @@ class AgentLoop(
             if (pilot != null && !pilotDown && !declined && pilotMayAct && pilotScreen != null && deviceUsed && step >= 1 &&
                 pilotStreak < PILOT_STREAK && !pilotScreen.captureBlocked && !steering.pending()
             ) {
-                val move = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen))
+                val scrollingUp = scrollUpIn != null && scrollUpIn == pilotScreen.packageName
+                val move = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen, scrollingUp))
                     ?.let { PilotMoves.move(it, ++pilotCalls) }
                 // The user spoke while it decided: that move was for the old instruction.
                 if (steering.pending()) continue@steps
@@ -579,6 +597,7 @@ class AgentLoop(
                         .also { recorder.step(call, pilotScreen, it.output) }
                     progress.complete(actionId, call.name, result, observations)
                     trail += pilotAction
+                    noteScroll(call, pilotScreen)
                     if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(pilotAction, pilotScreen)
                     recordTip(call, pilotScreen, pilotAction, result.output, pilotScreen.packageName)
                     // A step that failed or was refused goes to the main model, which sees why.
@@ -769,6 +788,7 @@ class AgentLoop(
                 val before = current?.packageName
                 toolNames += call.name
                 if (call.name !in QUIET_TOOLS) trail += journalAction
+                noteScroll(call, current)
                 if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(journalAction, current)
                 if (call.name == "delegate" && helper != null) {
                     pilotBlocked = true
@@ -806,7 +826,7 @@ class AgentLoop(
                 val languageRecheck = !idleRecheck && result.finishedSummary != null &&
                     wrongLanguage(listOfNotNull(result.finishedSummary, result.followUp).joinToString(" "))
                 val recheck = if (!idleRecheck && !languageRecheck && result.finishedSummary != null) {
-                    finishCheckFor(result.finishedSummary, result.followUp)
+                    finishCheckFor(result.finishedSummary, result.followUp, wantPoint = result.pointElement == null && result.pointBox == null)
                 } else {
                     null
                 }
@@ -856,8 +876,9 @@ class AgentLoop(
                     // The model's stay_in_app is not taken on its word: a game it finished or a form it filled is
                     // not something the user stays to watch, so after working in an app only live media or a call keeps it.
                     val stayHonoured = result.stayInApp && (!worked || executor.playingOrInCall())
-                    val end = endFor(result.finishedSummary, result.followUp)
-                    val point = FinishPoint.resolve(current, result.pointElement, result.pointBox)
+                    val unpointed = result.pointElement == null && result.pointBox == null
+                    val end = endFor(result.finishedSummary, result.followUp, wantPoint = unpointed)
+                    val point = FinishPoint.resolve(current, result.pointElement ?: if (unpointed) pickedPoint() else null, result.pointBox)
                     emit(AgentEvent.Finished(result.finishedSummary, stayHonoured, result.followUp, end, point))
                     return
                 }

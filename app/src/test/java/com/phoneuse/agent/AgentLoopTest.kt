@@ -1471,6 +1471,24 @@ class AgentLoopTest {
         assertTrue(options.toString(), options.values.any { "Back" in it })
     }
 
+    @Test fun thePilotScrollsOnlyTheWayTheRunWasScrolling() {
+        val list = UiNode(
+            windowId = 0, path = listOf(1), className = "android.webkit.WebView", text = null,
+            contentDescription = null, hint = null, viewId = null,
+            bounds = Bounds(0, 200, 1080, 2400), scrollable = true, moreBefore = true, moreAfter = true,
+        )
+        val screen = com.phoneuse.screen.TreeCompressor.compress(ScreenSnapshot("com.app", 1080, 2400, listOf(list, button("Back", 300))))
+        fun options(up: Boolean) = PilotMoves.questions(screen, scrollingUp = up).getValue(PilotMoves.NEXT).options.keys
+        assertTrue(options(false).toString(), "scroll_down" in options(false) && "scroll_up" !in options(false))
+        assertTrue(options(true).toString(), "scroll_up" in options(true) && "scroll_down" !in options(true))
+        val move = PilotMoves.move(
+            PilotReply(mapOf(PilotMoves.NEXT to PilotAnswer("scroll_up", 0.9), PilotMoves.STATE to PilotAnswer("working", 0.9)), 0, 0), 1,
+        )
+        assertEquals(true, move?.call?.let { PilotMoves.scrollsUp(it) })
+        assertEquals(false, PilotMoves.scrollsUp(InputItem.FunctionCall("c", "scroll", """{"index":1,"direction":"down"}""")))
+        assertEquals(null, PilotMoves.scrollsUp(InputItem.FunctionCall("c", "scroll", """{"direction":"left"}""")))
+    }
+
     @Test fun aFinishTheDecisionModelIsSureOfSkipsTheExtraCheck() = runTest {
         val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95)) else emptyMap() }
         val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))

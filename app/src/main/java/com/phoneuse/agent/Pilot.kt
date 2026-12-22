@@ -24,7 +24,7 @@ data class PilotMove(val call: InputItem.FunctionCall, val confidence: Double)
 
 /**
  * Turns a screen into pilot questions and its answers into one safe step. The pilot only ever taps a listed
- * element, scrolls down, goes back or waits: typing, opening apps, answering and finishing stay with the main model,
+ * element, scrolls on the way the run was scrolling, goes back or waits: typing, opening apps, answering and finishing stay with the main model,
  * and every step it takes still passes the same risk checks and confirmation cards as any other.
  */
 internal object PilotMoves {
@@ -32,6 +32,7 @@ internal object PilotMoves {
     const val STATE = "state"
     const val OTHER = "other"
     private const val SCROLL = "scroll_down"
+    private const val SCROLL_UP = "scroll_up"
     private const val BACK = "back"
     private const val MAX_OPTIONS = 160
     /** How sure the pilot must be of the action, and that the screen is ready and the task still open. */
@@ -53,7 +54,11 @@ internal object PilotMoves {
         append(screen.text.take(12_000))
     }
 
-    fun questions(screen: CompressedScreen): Map<String, PilotQuestion> {
+    /**
+     * [scrollingUp]: the run's last scroll on this app went up. The pilot then may only scroll on up, and otherwise
+     * only down: offered down after the assistant had scrolled up to look for something, it scrolled straight back.
+     */
+    fun questions(screen: CompressedScreen, scrollingUp: Boolean = false): Map<String, PilotQuestion> {
         val options = LinkedHashMap<String, String>()
         for ((i, node) in screen.elements) {
             if (options.size >= MAX_OPTIONS) break
@@ -63,7 +68,13 @@ internal object PilotMoves {
             if (label.isEmpty()) continue
             options["e$i"] = "Tap element [$i]: ${label.take(80)}"
         }
-        if (screen.listContinues) options[SCROLL] = "Scroll down: what is needed is probably further down this screen"
+        if (scrollingUp) {
+            if (screen.elements.values.any { it.scrollable && it.moreBefore && !it.horizontal }) {
+                options[SCROLL_UP] = "Scroll up: what is needed is probably further up this screen"
+            }
+        } else if (screen.listContinues) {
+            options[SCROLL] = "Scroll down: what is needed is probably further down this screen"
+        }
         options[BACK] = "Go back: this screen is a wrong turn, a pop-up or an advert in the way"
         options[OTHER] = "None of the above is clearly the right next action: text has to be typed, another app has to be " +
             "opened, the request is already fulfilled, the user has to decide, or it is unclear"
@@ -97,6 +108,7 @@ internal object PilotMoves {
         val key = next.choice
         val call = when {
             key == SCROLL -> call(n, "scroll", """{"direction":"down"}""")
+            key == SCROLL_UP -> call(n, "scroll", """{"direction":"up"}""")
             key == BACK -> call(n, "press_key", """{"key":"back"}""")
             key.startsWith("e") -> key.drop(1).toIntOrNull()?.let { call(n, "tap", """{"index":$it}""") }
             else -> null
@@ -105,6 +117,18 @@ internal object PilotMoves {
     }
 
     private fun call(n: Int, name: String, args: String) = InputItem.FunctionCall("pilot_$n", name, args)
+
+    private val DIRECTION = Regex("\"direction\"\\s*:\\s*\"(\\w+)\"")
+
+    /** True for a scroll up, false for one down, null for any other call (a sideways scroll included). */
+    fun scrollsUp(call: InputItem.FunctionCall): Boolean? {
+        if (call.name != "scroll") return null
+        return when (DIRECTION.find(call.argumentsJson)?.groupValues?.get(1)) {
+            "up" -> true
+            "down" -> false
+            else -> null
+        }
+    }
 }
 
 /** What the decision model made of a finish: sure it is complete, or sure a part is missing (and which kind). */

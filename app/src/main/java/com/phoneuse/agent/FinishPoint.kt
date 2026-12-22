@@ -65,3 +65,40 @@ internal object FinishPoint {
         return if (union <= 0) 0.0 else inter.toDouble() / union
     }
 }
+
+/**
+ * When the reply names nothing to point at, the decision model picks the one element on the screen it is about. It is
+ * asked in the finish's own decision request (review, end), so it never adds a call; unsure, nothing is pointed at.
+ */
+internal object PointQuestion {
+    const val NAME = "point"
+    const val NONE = "none"
+    /** A wrong outline misleads more than none: only a clear pick counts. */
+    const val CONFIDENCE = 0.70
+    private const val MAX_OPTIONS = 120
+
+    fun questions(screen: CompressedScreen?): Map<String, PilotQuestion> {
+        if (screen == null || screen.captureBlocked) return emptyMap()
+        val options = LinkedHashMap<String, String>()
+        for ((i, _) in screen.elements) {
+            if (options.size >= MAX_OPTIONS) break
+            val label = screen.labels[i]?.trim().orEmpty()
+            if (label.isNotEmpty() && FinishPoint.element(screen, i) != null) options["e$i"] = "[$i] ${label.take(80)}"
+        }
+        if (options.isEmpty()) return emptyMap()
+        options[NONE] = "The reply is not about one particular thing shown on this screen"
+        return mapOf(
+            NAME to PilotQuestion(
+                "The assistant's reply shows on a card over this screen, with a pointer at what it is about. Which one " +
+                    "element of the screen is the reply about, so the pointer shows it to the user?",
+                options,
+            ),
+        )
+    }
+
+    fun element(reply: PilotReply?): Int? {
+        val a = reply?.answers?.get(NAME) ?: return null
+        if (a.confidence < CONFIDENCE || !a.choice.startsWith("e")) return null
+        return a.choice.drop(1).toIntOrNull()
+    }
+}
