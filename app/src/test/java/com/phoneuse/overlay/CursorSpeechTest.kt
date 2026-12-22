@@ -54,6 +54,15 @@ class CursorSpeechTest {
         )
     }
 
+    @Test fun aSentenceJustOverAPageSplitsEvenlyNotIntoAPageAndAStrayTail() {
+        val reply = "Construction of the Eiffel Tower started in 1887 (lasting until 1889), as stated in the opening " +
+            "paragraph of the Wikipedia page."
+        val pages = cardPages(reply)
+        assertEquals(2, pages.size)
+        assertTrue(pages.toString(), pages.all { it.length in 45..PAGE_CHARS + 1 })
+        assertEquals(reply.split(' ').size, pages.sumOf { it.split(' ').size })
+    }
+
     @Test fun noPageIsLongerThanACard() {
         val text = (1..40).joinToString(" ") { "Sentence number $it is here." }
         val pages = cardPages(text)

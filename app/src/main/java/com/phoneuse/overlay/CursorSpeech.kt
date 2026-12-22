@@ -108,7 +108,7 @@ fun showMs(text: String): Long = cardPages(plainText(text)).sumOf { typeMs(it) +
 
 /**
  * [text] cut into card pages of at most [max] characters, whole sentences together; a sentence longer than a page is
- * cut at a word near the end of the page (marked "…"). Empty for blank text. Pure.
+ * cut at words into even pieces (marked "…"), so its last page is never a stray word or two. Empty for blank text. Pure.
  */
 fun cardPages(text: String, max: Int = PAGE_CHARS): List<String> {
     val t = text.trim().replace(SPACES, " ")
@@ -125,7 +125,10 @@ fun cardPages(text: String, max: Int = PAGE_CHARS): List<String> {
         if (rest.isEmpty()) continue
         while (rest.length > max) {
             flush()
-            var cut = rest.lastIndexOf(' ', max).takeIf { it > max / 2 } ?: max
+            // 127 characters make two pages of about 64, not 105 and a dangling 22.
+            val pieces = (rest.length + max - 1) / max
+            val target = minOf(max, (rest.length + pieces - 1) / pieces + max / 12)
+            var cut = rest.lastIndexOf(' ', target).takeIf { it > target / 2 } ?: target
             // Never between the two halves of an emoji.
             if (cut < rest.length && Character.isLowSurrogate(rest[cut])) cut--
             pages += rest.substring(0, cut).trimEnd(',', ';', ':', ' ') + "…"
