@@ -203,6 +203,8 @@ fun DockContent(
     /** After the person dragged the cursor onto something: a question about it, sent by one tap. */
     pointSuggestion: String? = null,
     onPointSuggestion: () -> Unit = {},
+    /** The bot asked a question: closing the bar reads "Not now", so it is never taken for an answer. */
+    replyAsks: Boolean = false,
 ) {
     val card = state.card
     if (card is DockCard.HandOff) {
@@ -261,6 +263,7 @@ fun DockContent(
             FoldedReply(onOpen = onUnfoldReply, onDrag = onIslandDrag)
         } else if (replyOpen) {
             ReplyBar(
+                asks = replyAsks,
                 suggestion = pointSuggestion,
                 onSuggestion = {
                     onPointSuggestion()
@@ -497,6 +500,7 @@ private const val BAR_OPEN_MS = 6_000L
  */
 @Composable
 private fun ReplyBar(
+    asks: Boolean = false,
     suggestion: String? = null,
     onSuggestion: () -> Unit = {},
     draft: TextFieldValue,
@@ -576,8 +580,9 @@ private fun ReplyBar(
                 }
             }
             Spacer(Modifier.width(6.dp))
-            // One button in one place: OK closes the card while the box is empty; once something is typed it is the
-            // blue send. Nothing else closes the card.
+            // One button in one place: OK closes the card while the box is empty ("Not now" when the bot asked
+            // something, so it never reads as a yes); once something is typed it is the blue send. Nothing else
+            // closes the card.
             Crossfade(ready, animationSpec = tween(160), label = "replyAction") { typed ->
                 if (typed) {
                     Box(
@@ -599,10 +604,13 @@ private fun ReplyBar(
                             .background(Color(0x33FFFFFF))
                             .clickable(role = Role.Button, onClick = onClose)
                             .padding(horizontal = 18.dp)
-                            .semantics { contentDescription = tr("OK, close", "확인, 닫기") },
+                            .semantics { contentDescription = if (asks) tr("Not now, close", "나중에, 닫기") else tr("OK, close", "확인, 닫기") },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(tr("OK", "확인"), color = Color.White, fontSize = 15.sp, fontFamily = PlexSans, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(
+                            if (asks) tr("Not now", "나중에") else tr("OK", "확인"),
+                            color = Color.White, fontSize = 15.sp, fontFamily = PlexSans, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        )
                     }
                 }
             }

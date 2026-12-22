@@ -755,14 +755,14 @@ class AccessibilityDeviceController(
 
     override suspend fun settleAfterAction(baseline: String?, kind: SettleKind): String {
         val (policy, _) = policies(kind, quick = false)
-        return settle(policy.scaled(SettleSpeed.scale), baseline) + awaitAppWindow()
+        return settle(policy.scaled(SettleSpeed.scale), baseline) + awaitAppWindow(launching = kind != SettleKind.ACTION)
     }
 
     override suspend fun settleQuick(baseline: String?, kind: SettleKind): QuickSettle {
         val start = SystemClock.uptimeMillis()
         val (quick, full) = policies(kind, quick = true)
         val scale = SettleSpeed.scale
-        val how = settle(quick.scaled(scale), baseline) + awaitAppWindow()
+        val how = settle(quick.scaled(scale), baseline) + awaitAppWindow(launching = kind != SettleKind.ACTION)
         val remaining = full.scaled(scale).capMs - (SystemClock.uptimeMillis() - start)
         return QuickSettle(how, remaining.coerceAtLeast(0))
     }
@@ -801,16 +801,16 @@ class AccessibilityDeviceController(
      * with nothing in it yet (a new page not laid out) counts as none. The read is the one the settle left
      * running, if any, and is kept for the model's read right after (see [snapshot]).
      */
-    private suspend fun awaitAppWindow(): String {
+    private suspend fun awaitAppWindow(launching: Boolean = false): String {
         val kept = settledSample
-        if (kept != null && !kept.snap.truncated && hasWindow(kept.snap)) return ""
+        if (kept != null && !kept.snap.truncated && hasWindow(kept.snap, launching)) return ""
         val s = service()
         val start = SystemClock.uptimeMillis()
         var polls = 0
         while (true) {
             val snap = read(s, notBefore = minStart, whole = true).snap
             val waited = SystemClock.uptimeMillis() - start
-            if (hasWindow(snap)) return if (polls == 0) "" else "+window${waited}ms"
+            if (hasWindow(snap, launching)) return if (polls == 0) "" else "+window${waited}ms"
             if (waited >= APP_WINDOW_WAIT_MS) return "+nowindow"
             // A window that stays empty may be a game or camera view: wait for it only briefly.
             if (snap.packageName != null && waited >= BLANK_WAIT_MS) return "+blank"
@@ -821,7 +821,12 @@ class AccessibilityDeviceController(
         }
     }
 
-    private fun hasWindow(snap: ScreenSnapshot) = snap.ownAppInFront || (snap.packageName != null && !ScreenBusy.isBlank(snap))
+    /**
+     * [launching]: an app or link was just opened from here. Then our own app still in front is the launch not done
+     * yet (a run started from the chat), not a window to read: the read would show only the status bar.
+     */
+    private fun hasWindow(snap: ScreenSnapshot, launching: Boolean = false) =
+        (!launching && snap.ownAppInFront) || (snap.packageName != null && !ScreenBusy.isBlank(snap))
 
     /**
      * The hash of the screen text the model would see now, for the speculation watch (see ScreenWatch): while

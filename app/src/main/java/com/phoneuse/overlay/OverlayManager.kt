@@ -102,6 +102,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         val onDropped: () -> Unit,
     )
     private var replyHold by mutableStateOf<ReplyHold?>(null)
+    /** The held question is on the card now (it waits for the final reply to be read first): its one-tap answer shows. */
+    private var questionShown by mutableStateOf(false)
+    /** The reply bar's one-tap answer to the held question ("Yes"), once it is on the card. */
+    private val questionChip: String? get() = if (questionShown) ReplyChips.yes(replyHold?.question) else null
     /** Says the held question once the final reply before it has been read (see [holdForReply]). */
     private var askLater: Runnable? = null
     /** The final reply the card is playing ([Said.whole]): its id, and when the card first showed it (uptime ms). */
@@ -352,8 +356,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 stopOnScreen = !com.phoneuse.notify.Notifier.canPost(service),
                 replyFolded = replyFolded,
                 onUnfoldReply = { replyFolded = false },
-                pointSuggestion = pointAsk?.question,
-                onPointSuggestion = { pointAsk?.let { a -> answerReply(a.message, shownAs = a.question) } },
+                // What the person pointed at comes first; else the held question's one-tap answer.
+                pointSuggestion = pointAsk?.question ?: questionChip,
+                onPointSuggestion = {
+                    val a = pointAsk
+                    if (a != null) answerReply(a.message, shownAs = a.question) else questionChip?.let { answerReply(it) }
+                },
+                replyAsks = !replyHold?.question.isNullOrEmpty(),
                 onIslandDrag = { start, dx, dy ->
                     if (start) dragFrom = islandOrigin()
                     if (!start) dragIsland(dragFrom, dx, dy)
@@ -404,6 +413,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         // run releasing it, the next run taking it over) already knows.
         val dropped = replyHold
         replyHold = null
+        questionShown = false
         replyFolded = false
         lingering = false
         grabJob?.cancel()
@@ -500,6 +510,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         val previous = replyHold
         val hold = ReplyHold(q, onAnswer, onClose, onDropped)
         replyHold = hold
+        questionShown = false
         replyFolded = false
         lingering = true
         closing = false
@@ -520,7 +531,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
         val ask = Runnable {
             askLater = null
-            if (shown && replyHold === hold) state.update { said(it, q) }
+            if (shown && replyHold === hold) {
+                state.update { said(it, q) }
+                questionShown = true
+            }
         }
         val wait = replyLeftMs(q)
         if (wait > 0) {
@@ -553,6 +567,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         val hold = replyHold ?: return false
         if (t.isEmpty() || !shown) return false
         replyHold = null
+        questionShown = false
         askLater?.let(main::removeCallbacks)
         askLater = null
         // The person's line, in blue, until the next run takes over.
@@ -570,6 +585,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private fun closeReply() {
         val hold = replyHold ?: return
         replyHold = null
+        questionShown = false
         // hide() would report the hold as dropped too: ✕ is reported as closed only.
         hide()
         guardedCallback("reply close", hold.onClose)

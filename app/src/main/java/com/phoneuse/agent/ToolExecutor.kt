@@ -629,12 +629,18 @@ class ToolExecutor(
                 val asked = args.requireInt("index")
                 val now = liveScreen(live)
                 element(asked, seen)
-                val index = sameElement(asked, seen, now) ?: sameField(asked, seen, now)
+                val index = sameElement(asked, seen, now) ?: sameField(asked, seen, now) ?: sameSearch(asked, seen, now)
                     ?: throw StaleTarget(now, ActionFact.TargetMissing)
                 val node = element(index, now)
                 if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
                 if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
-                if (!node.editable) throw StepFail("element [$asked] is not editable")
+                if (!node.editable) {
+                    // Many apps show a search bar that is only a button: a tap opens the real field.
+                    if (searchLike(index, now)) {
+                        throw StepFail("element [$asked] is a search button, not a text field: tap it, then type into the field it opens (one batch: tap, then type_text)")
+                    }
+                    throw StepFail("element [$asked] is not editable")
+                }
                 val text = args.requireStr("text")
                 // A field whose label reads as a send ("Send a message") asks with the text on the card, so the user
                 // never approves a send without seeing what goes.
@@ -990,6 +996,26 @@ class ToolExecutor(
         return now.elements.entries.singleOrNull { it.value.viewId == id }?.takeIf { it.value.editable }?.key
     }
 
+    /**
+     * For typing: a search box the model chose on [seen] whose screen has since become the app's search page (a tap on
+     * a search bar opens a new page with a new field). Then the one search field on [now], the focused one if several
+     * fields are up. Only search to search, in the same app: a query never goes into a message box.
+     */
+    private fun sameSearch(index: Int, seen: CompressedScreen, now: CompressedScreen): Int? {
+        if (seen.packageName == null || seen.packageName != now.packageName || !searchLike(index, seen)) return null
+        val fields = now.elements.entries.filter { it.value.editable && !it.value.password }
+        val pick = fields.singleOrNull { it.value.focused } ?: fields.singleOrNull() ?: return null
+        return pick.key.takeIf { isSearchField(pick.value) && !isSensitiveField(pick.value) }
+    }
+
+    /** A search field or a search bar shown as a button: by its id, hint or description, or its label. */
+    private fun searchLike(index: Int, screen: CompressedScreen): Boolean {
+        val node = screen.elements[index] ?: return false
+        if (isSearchField(node)) return true
+        val label = screen.fullLabels[index]?.lowercase() ?: return false
+        return SEARCH_MARKERS.any { it in label }
+    }
+
     private data class Identity(val packageName: String?, val className: String?, val label: String?, val bounds: Bounds)
 
     private fun identity(index: Int, screen: CompressedScreen): Identity? {
@@ -1290,7 +1316,10 @@ class ToolExecutor(
                     val index = stepArgs.int("index")
                     if (index != null) {
                         // Indices refer to the screen the model saw; find that same element now.
-                        val now = if (fresh.packageName == current.packageName) relocate(index, current, fresh) else null
+                        // Typing after a tap on a search bar: the search page it opened has the field (see sameSearch).
+                        val now = if (fresh.packageName == current.packageName) {
+                            relocate(index, current, fresh) ?: if (tool == "type_text") sameSearch(index, current, fresh) else null
+                        } else null
                         if (now == null) {
                             stop = ActionFact.TargetMissing
                             lines += "$n. $tool: STOPPED: screen changed at step $n"

@@ -43,6 +43,52 @@ class ToolExecutorTest {
 
     private val base = snap("A", "B", "결제하기", "D")
 
+    private fun searchPage(field: UiNode) = ScreenSnapshot("com.music", 1080, 2400, listOf(field, button("Cancel", 2200)))
+    private val musicHome = ScreenSnapshot("com.music", 1080, 2400, listOf(
+        UiNode(
+            windowId = 0, path = listOf(1), className = "android.widget.Button", text = "Search songs",
+            contentDescription = null, hint = null, viewId = "com.music:id/search_bar", bounds = Bounds(100, 200, 980, 300), clickable = true,
+        ),
+        button("Home", 2200),
+    ))
+
+    @Test fun tapThenTypeOnASearchBarTypesIntoTheSearchPageItOpened() = runTest {
+        val query = UiNode(
+            windowId = 0, path = listOf(5), className = "android.widget.EditText", text = null, contentDescription = null,
+            hint = "What do you want to listen to?", viewId = "com.music:id/query", bounds = Bounds(100, 150, 980, 250),
+            editable = true, focused = true,
+        )
+        val dev = FakeDeviceController(listOf(musicHome))
+        // The bar opens the search page once it is tapped, however often the screen is read before.
+        dev.snapshotHook = { s -> if (dev.calls.any { it.startsWith("click(") || it.startsWith("tap(") }) searchPage(query) else s }
+        val seen = screenOf(musicHome)
+        val bar = seen.elements.entries.single { it.value.text == "Search songs" }.key
+        val result = ToolExecutor(dev, FakeUserGate()).execute(
+            call("batch", """{"actions":[{"tool":"tap","args":{"index":$bar}},{"tool":"type_text","args":{"index":$bar,"text":"light playlist","submit":true}}]}"""),
+            seen,
+        )
+        assertFalse(result.output, result.output.contains("STOPPED"))
+        assertEquals("com.music:id/query", dev.setTextNodes.single().viewId)
+    }
+
+    @Test fun aSearchBarThatOpenedAMessageBoxNeverGetsTheQuery() = runTest {
+        val message = UiNode(
+            windowId = 0, path = listOf(5), className = "android.widget.EditText", text = null, contentDescription = null,
+            hint = "Message", viewId = "com.music:id/compose", bounds = Bounds(100, 2000, 980, 2100), editable = true, focused = true,
+        )
+        val dev = FakeDeviceController(listOf(musicHome))
+        // The bar opens the search page once it is tapped, however often the screen is read before.
+        dev.snapshotHook = { s -> if (dev.calls.any { it.startsWith("click(") || it.startsWith("tap(") }) searchPage(message) else s }
+        val seen = screenOf(musicHome)
+        val bar = seen.elements.entries.single { it.value.text == "Search songs" }.key
+        val result = ToolExecutor(dev, FakeUserGate()).execute(
+            call("batch", """{"actions":[{"tool":"tap","args":{"index":$bar}},{"tool":"type_text","args":{"index":$bar,"text":"light playlist","submit":true}}]}"""),
+            seen,
+        )
+        assertTrue(result.output, result.output.contains("STOPPED"))
+        assertTrue(dev.setTextNodes.isEmpty())
+    }
+
     @Test fun thePointIsPlacedWhereTheThingIsNowNotWhereItWasRead() = runTest {
         val read = ScreenSnapshot("com.app", 1080, 2400, listOf(button("Apps", 100), button("Battery", 200), button("AI", 300)))
         // The list was still settling: everything moved 300 px down after the model's read.
