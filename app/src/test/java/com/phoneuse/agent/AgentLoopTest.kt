@@ -1556,6 +1556,21 @@ class AgentLoopTest {
         assertTrue(check, check.startsWith("Not finished yet.") && check.contains("leaves out a detail"))
     }
 
+    @Test fun theFinalReviewSeesAPictureOfTheScreen() = runTest {
+        val pictures = mutableListOf<Boolean>()
+        val pilot = object : Pilot {
+            override suspend fun decide(input: String, questions: Map<String, PilotQuestion>) = decide(input, questions, null)
+            override suspend fun decide(input: String, questions: Map<String, PilotQuestion>, image: ByteArray?): PilotReply {
+                if (FinishReview.NAME !in questions) return PilotReply(emptyMap(), 0, 0)
+                pictures += image != null && input.contains("A picture of the screen now")
+                return PilotReply(mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95)), 0, 0)
+            }
+        }
+        val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))
+        pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(listOf(true), pictures)
+    }
+
     @Test fun aReviewLeaningCompleteSkipsTheCheck() = runTest {
         val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.6)) else emptyMap() }
         val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))

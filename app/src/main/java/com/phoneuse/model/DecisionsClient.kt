@@ -9,18 +9,21 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.util.Base64
 
 /**
  * Google's Decisions API (Gemini Decision models): typed questions over one shared input, answered as calibrated
@@ -31,13 +34,48 @@ class DecisionsClient(
     private val apiKey: String,
     private val http: OkHttpClient,
     private val model: String = MODEL,
+    private val url: String = URL,
 ) : Pilot {
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply {
+    /** The API turned a picture down once (a bad request): the rest of the session asks in text only. */
+    @Volatile
+    private var picturesRefused = false
+
+    override suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply = decide(input, questions, null)
+
+    override suspend fun decide(input: String, questions: Map<String, PilotQuestion>, image: ByteArray?): PilotReply {
+        if (image == null || picturesRefused) return send(input, questions, null)
+        return try {
+            send(input, questions, image)
+        } catch (e: ModelException) {
+            // A refused picture must not cost the request (and a refusal would turn the decision model off).
+            if (e.status != 400) throw e
+            picturesRefused = true
+            send(input, questions, null)
+        }
+    }
+
+    private suspend fun send(input: String, questions: Map<String, PilotQuestion>, image: ByteArray?): PilotReply {
         val body = buildJsonObject {
             put("model", model)
-            put("input", input)
+            if (image == null) {
+                put("input", input)
+            } else {
+                // A low resolution is enough to tell an empty page from a full one, at a few hundred tokens.
+                putJsonArray("input") {
+                    addJsonObject {
+                        put("type", "text")
+                        put("text", input)
+                    }
+                    addJsonObject {
+                        put("type", "image")
+                        put("data", Base64.getEncoder().encodeToString(image))
+                        put("mime_type", "image/jpeg")
+                        put("resolution", "low")
+                    }
+                }
+            }
             putJsonObject("questions") {
                 for ((name, q) in questions) {
                     putJsonObject(name) {
@@ -48,7 +86,7 @@ class DecisionsClient(
                 }
             }
         }.toString()
-        val request = Request.Builder().url(URL)
+        val request = Request.Builder().url(url)
             .header("x-goog-api-key", apiKey)
             .post(body.toRequestBody(JSON))
             .build()

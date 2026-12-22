@@ -447,11 +447,11 @@ class AgentLoop(
         // The user's latest words: the reply's language follows them.
         var lastUserWords = message
         /** One decision request; null when the pilot is down or the request failed (see pilotFaults). */
-        suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply? {
+        suspend fun decide(input: String, questions: Map<String, PilotQuestion>, image: ByteArray? = null): PilotReply? {
             val p = pilot ?: return null
             if (pilotDown) return null
             return try {
-                p.decide(input, questions).also {
+                p.decide(input, questions, image).also {
                     pilotFaults = 0
                     emit(AgentEvent.Usage(step, it.inputTokens, 0, it.millis, 0, decision = true))
                     TRACE.info("pilot step=$step answers=${it.answers} in=${it.inputTokens} ms=${it.millis}")
@@ -545,10 +545,12 @@ class AgentLoop(
             if (declined || !finishCheck || finishChecked || !deviceUsed || step < minSteps) return null
             // One request: the review, and where the screen goes if the reply stands.
             val pointOn = if (wantPoint && pilot != null && !pilotDown) pointScreen() else null
+            val shot = if (pilot != null && !pilotDown) executor.reviewShot() else null
             val reply = decide(
-                FinishReview.input(asked.toString(), trail, answer, pointOn ?: current, followUp),
+                FinishReview.input(asked.toString(), trail, answer, pointOn ?: current, followUp, picture = shot != null),
                 FinishReview.questions + EndQuestion.questions(followUp != null) +
                     (pointOn?.let { PointQuestion.questions(it) } ?: emptyMap()),
+                shot,
             )
             // The end choice holds even when the review is unsure: the model often sends its reply back after the
             // check, the same or reworded, with nothing done in between, and then the end needs no second request.

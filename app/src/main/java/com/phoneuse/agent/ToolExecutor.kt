@@ -946,6 +946,23 @@ class ToolExecutor(
     }
 
     /** The screen as it is now, read afresh; null when it cannot be read or is protected. */
+    /**
+     * A plain picture of the screen for the decision model's final review, so it can tell an empty results page from
+     * a full one when the list has no text. Null when screenshots are off or the app keeps its screen from us.
+     */
+    suspend fun reviewShot(): ByteArray? {
+        if (!screenshots) return null
+        val pkg = lastRead?.screen?.packageName
+        if (pkg == null || protectedApps[pkg] == true) return null
+        return try {
+            device.screenshot()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     suspend fun freshScreen(): CompressedScreen? = try {
         refresh().takeUnless { it.captureBlocked }
     } catch (e: CancellationException) {

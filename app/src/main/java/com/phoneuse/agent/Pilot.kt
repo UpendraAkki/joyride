@@ -15,6 +15,10 @@ data class PilotReply(val answers: Map<String, PilotAnswer>, val inputTokens: In
  */
 fun interface Pilot {
     suspend fun decide(input: String, questions: Map<String, PilotQuestion>): PilotReply
+
+    /** With a picture of the screen (JPEG) beside the text; a pilot that cannot take one answers from the text. */
+    suspend fun decide(input: String, questions: Map<String, PilotQuestion>, image: ByteArray?): PilotReply =
+        decide(input, questions)
 }
 
 data class PilotQuestion(val instructions: String, val options: Map<String, String>)
@@ -153,7 +157,10 @@ internal object FinishReview {
     const val COMPLETE_CONFIDENCE = 0.45
     const val MISSING_CONFIDENCE = 0.70
 
-    fun input(task: String, trail: List<String>, answer: String, screen: CompressedScreen?, followUp: String? = null): String = buildString {
+    fun input(
+        task: String, trail: List<String>, answer: String, screen: CompressedScreen?, followUp: String? = null,
+        picture: Boolean = false,
+    ): String = buildString {
         append("An assistant operated an Android phone for its user and now wants to stop with the reply below.\n\n")
         append("The user's request:\n").append(task.take(1500)).append("\n\n")
         if (trail.isNotEmpty()) {
@@ -167,9 +174,15 @@ internal object FinishReview {
         }
         // The main model also reads screenshots: a web page, a map or a picture often has no text in the tree, so a fact
         // the reply read off one is missing here without having been made up.
-        append("The assistant also looked at screenshots, which this text leaves out: web pages, maps and pictures often ")
-        append("show no text above. A fact missing from the screen text is not a sign it was made up when the actions ")
-        append("opened the page, app or search where it would appear.\n\n")
+        if (picture) {
+            // Many apps' lists carry no text (a shop's product cards): the picture tells an empty page from a full one.
+            append("A picture of the screen now comes with this text: check what the reply says about this screen ")
+            append("against it. The assistant also looked at pictures of earlier screens, which are not here.\n\n")
+        } else {
+            append("The assistant also looked at screenshots, which this text leaves out: web pages, maps and pictures often ")
+            append("show no text above. A fact missing from the screen text is not a sign it was made up when the actions ")
+            append("opened the page, app or search where it would appear.\n\n")
+        }
         append("The assistant's reply to the user:\n").append(answer.take(3_000))
         followUp?.let { append("\n\nThe assistant's follow-up question to the user:\n").append(it.take(300)) }
     }
@@ -185,7 +198,8 @@ internal object FinishReview {
                 "missing_detail" to "The reply leaves out a detail the user asked for, such as a rating, price, time, date, " +
                     "name, title, count or link",
                 "unsupported" to "The reply states facts that nothing in this run could have shown: no app, page or search " +
-                    "where they would appear was opened, so they were guessed, remembered or made up",
+                    "where they would appear was opened, or the page it relies on shows no such results (empty, still " +
+                    "loading, an error), so they were guessed, remembered or made up",
             ),
         ),
     )
@@ -205,6 +219,6 @@ internal object FinishReview {
         "missing_detail" to "A quick review of your reply found that it leaves out a detail the user asked for " +
             "(such as a rating, price, time or name).",
         "unsupported" to "A quick review of your reply found facts in it that no app, page or search opened in this run " +
-            "would show.",
+            "showed. Say only what the screens showed; if the results never appeared, say so.",
     )
 }
