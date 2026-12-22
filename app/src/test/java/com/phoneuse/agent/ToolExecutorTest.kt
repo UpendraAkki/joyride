@@ -89,6 +89,49 @@ class ToolExecutorTest {
         assertTrue(dev.setTextNodes.isEmpty())
     }
 
+    // Amazon and Flipkart show their search bar as a button: typing into it used to fail, and the model then spent two
+    // more calls tapping it and typing again.
+    @Test fun typingIntoASearchButtonOpensItAndTypesInTheFieldItOpened() = runTest {
+        val query = UiNode(
+            windowId = 0, path = listOf(5), className = "android.widget.EditText", text = null, contentDescription = null,
+            hint = "What do you want to listen to?", viewId = "com.music:id/query", bounds = Bounds(100, 150, 980, 250),
+            editable = true, focused = true,
+        )
+        val dev = FakeDeviceController(listOf(musicHome))
+        dev.snapshotHook = { s -> if (dev.calls.any { it.startsWith("click(") || it.startsWith("tap(") }) searchPage(query) else s }
+        val seen = screenOf(musicHome)
+        val bar = seen.elements.entries.single { it.value.text == "Search songs" }.key
+        val result = ToolExecutor(dev, FakeUserGate()).execute(
+            call("type_text", """{"index":$bar,"text":"light playlist","submit":true}"""), seen,
+        )
+        assertTrue(result.output, result.output.startsWith("OK"))
+        assertEquals("com.music:id/query", dev.setTextNodes.single().viewId)
+    }
+
+    @Test fun aSearchButtonThatOpensNoSearchFieldGetsNothingTyped() = runTest {
+        val message = UiNode(
+            windowId = 0, path = listOf(5), className = "android.widget.EditText", text = null, contentDescription = null,
+            hint = "Message", viewId = "com.music:id/compose", bounds = Bounds(100, 2000, 980, 2100), editable = true, focused = true,
+        )
+        val dev = FakeDeviceController(listOf(musicHome))
+        dev.snapshotHook = { s -> if (dev.calls.any { it.startsWith("click(") || it.startsWith("tap(") }) searchPage(message) else s }
+        val seen = screenOf(musicHome)
+        val bar = seen.elements.entries.single { it.value.text == "Search songs" }.key
+        val result = ToolExecutor(dev, FakeUserGate()).execute(
+            call("type_text", """{"index":$bar,"text":"light playlist","submit":true}"""), seen,
+        )
+        assertTrue(result.output, result.output.startsWith("STOPPED: the element was a search button: it was tapped"))
+        assertTrue(result.output, result.output.contains("Message"))
+        assertTrue(dev.setTextNodes.isEmpty())
+    }
+
+    @Test fun typingIntoAPlainButtonStillFails() = runTest {
+        val (dev, _, ex) = setup(base)
+        val r = ex.execute(call("type_text", """{"index":1,"text":"hello"}"""), screenOf(base))
+        assertTrue(r.output, r.output.startsWith("ERROR: element [1] is not editable"))
+        assertTrue(dev.calls.none { it.startsWith("click(") || it.startsWith("tap(") })
+    }
+
     @Test fun thePointIsPlacedWhereTheThingIsNowNotWhereItWasRead() = runTest {
         val read = ScreenSnapshot("com.app", 1080, 2400, listOf(button("Apps", 100), button("Battery", 200), button("AI", 300)))
         // The list was still settling: everything moved 300 px down after the model's read.

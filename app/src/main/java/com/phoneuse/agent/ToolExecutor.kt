@@ -93,6 +93,8 @@ internal suspend fun withActionFacts(
 /** The element the model chose is no longer on the live screen [fresh]; nothing was done. */
 private class StaleTarget(val fresh: CompressedScreen, val fact: ActionFact = ActionFact.TargetChanged) : Exception("screen changed")
 private class WithheldScreen(val screen: CompressedScreen) : Exception("screen capture failed")
+/** type_text tapped a search button for its field, and no single search field opened: [fresh] is the screen now. */
+private class SearchOpenedNoField(val fresh: CompressedScreen) : Exception("no search field opened")
 
 /**
  * [trustUserAuthorized] false (a run started from a card button, whose text the user did not write) makes
@@ -427,6 +429,8 @@ class ToolExecutor(
         } catch (e: StaleTarget) {
             onFact(e.fact)
             screenResult("STOPPED: $STALE Nothing was done.", e.fresh).copy(fact = e.fact)
+        } catch (e: SearchOpenedNoField) {
+            screenResult("STOPPED: $SEARCH_NO_FIELD", e.fresh).copy(fact = ActionFact.TargetChanged)
         } catch (e: ServiceUnavailableException) {
             throw e
         } catch (e: CancellationException) {
@@ -678,20 +682,27 @@ class ToolExecutor(
             "type_text" -> {
                 val seen = need(screenOrNull)
                 val asked = args.requireInt("index")
-                val now = liveScreen(live)
+                var now = liveScreen(live)
                 element(asked, seen)
-                val index = sameElement(asked, seen, now) ?: sameField(asked, seen, now) ?: sameSearch(asked, seen, now)
+                var index = sameElement(asked, seen, now) ?: sameField(asked, seen, now) ?: sameSearch(asked, seen, now)
                     ?: throw StaleTarget(now, ActionFact.TargetMissing)
-                val node = element(index, now)
+                var node = element(index, now)
+                if (!node.editable) {
+                    if (!searchLike(index, now)) throw StepFail("element [$asked] is not editable")
+                    // Many apps show a search bar that is only a button (Amazon, Flipkart): a tap opens the real field,
+                    // and the text goes there. The model used to be told to tap it and type again: two more calls.
+                    if (allowed("tap", index, now, args) == Gate.DENIED) return null
+                    val clicked = device.click(node, false) || device.tap(node.bounds.centerX, node.bounds.centerY)
+                    if (!clicked) throw StepFail("$tool failed: the search button did not take the tap")
+                    onPartial(dispatchedFact("tap"))
+                    val opened = refresh("tap", now)
+                    index = sameSearch(index, now, opened) ?: throw SearchOpenedNoField(opened)
+                    now = opened
+                    node = element(index, now)
+                    actedOn = now
+                }
                 if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
                 if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
-                if (!node.editable) {
-                    // Many apps show a search bar that is only a button: a tap opens the real field.
-                    if (searchLike(index, now)) {
-                        throw StepFail("element [$asked] is a search button, not a text field: tap it, then type into the field it opens (one batch: tap, then type_text)")
-                    }
-                    throw StepFail("element [$asked] is not editable")
-                }
                 val text = args.requireStr("text")
                 // A field whose label reads as a send ("Send a message") asks with the text on the card, so the user
                 // never approves a send without seeing what goes.
@@ -1428,6 +1439,11 @@ class ToolExecutor(
                 lines += "$n. $tool: STOPPED: $STALE"
                 finalScreen = e.fresh
                 break
+            } catch (e: SearchOpenedNoField) {
+                stop = ActionFact.TargetChanged
+                lines += "$n. $tool: STOPPED: $SEARCH_NO_FIELD"
+                finalScreen = e.fresh
+                break
             } catch (e: ServiceUnavailableException) {
                 throw e
             } catch (e: CancellationException) {
@@ -2035,6 +2051,9 @@ class ToolExecutor(
 
         /** The first line of a step's result when the screen did not change; %s is the usual line ("OK"). */
         private const val NO_CHANGE_HEAD = "%s (no visible change)"
+        /** type_text tapped a search button that opened no single search field; nothing was typed. */
+        private const val SEARCH_NO_FIELD = "the element was a search button: it was tapped, but no single search " +
+            "field opened, so nothing was typed. Type into the field on the screen below."
         /** The list's text did not change but its pixels moved: its items have no text (a shop's product cards). */
         private const val TEXTLESS_MOVE_HEAD = "%s (the list moved, but its items have no text: see the picture)"
         /** The list's text did not change and its pixels cannot tell (a plain or changing area). */
