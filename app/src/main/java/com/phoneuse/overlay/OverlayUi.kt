@@ -83,6 +83,7 @@ import com.phoneuse.ui.chat.OptionButtons
 import com.phoneuse.ui.chat.confirmCopy
 import com.phoneuse.ui.chat.look
 import com.phoneuse.ui.theme.ButtonKind
+import com.phoneuse.ui.theme.glass
 import com.phoneuse.ui.theme.ButtonPair
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.Motion
@@ -397,10 +398,8 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
             Modifier
                 .height(52.dp)
                 .widthIn(min = 236.dp, max = 340.dp)
-                .shadow(14.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+                .glass(shape)
                 .clip(shape)
-                .background(com.phoneuse.ui.theme.BubbleInk)
-                .border(1.dp, Color(0x26FFFFFF), shape)
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -494,10 +493,8 @@ private fun ReplyBar(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .height(52.dp)
-                .shadow(14.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+                .glass(shape)
                 .clip(shape)
-                .background(com.phoneuse.ui.theme.BubbleInk)
-                .border(1.dp, Color(0x26FFFFFF), shape)
                 .padding(start = 18.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -575,10 +572,9 @@ private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit) {
                 alpha = pop.coerceIn(0f, 1f)
             }
             .size(48.dp)
-            .shadow(10.dp, CircleShape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+            .glass(CircleShape, elevation = 10.dp)
             .clip(CircleShape)
-            .background(com.phoneuse.ui.theme.BubbleInk)
-            .border(if (live) 2.dp else 1.dp, if (live) Color(0xFF347AFF) else Color(0x26FFFFFF), CircleShape)
+            .then(if (live) Modifier.border(2.dp, Color(0xFF347AFF), CircleShape) else Modifier)
             .clickable(role = Role.Button, onClick = onTap)
             .semantics { contentDescription = tr("Show controls: voice, type, stop", "조작 보기: 음성, 입력, 중단") },
         contentAlignment = Alignment.Center,

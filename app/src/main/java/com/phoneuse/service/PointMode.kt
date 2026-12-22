@@ -82,6 +82,7 @@ import com.phoneuse.overlay.rememberHoldToPage
 import com.phoneuse.screen.Bounds
 import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.ui.theme.BubbleInk
+import com.phoneuse.ui.theme.glass
 import com.phoneuse.ui.theme.CursorBubble
 import com.phoneuse.ui.theme.EYE_CURSOR_TIP
 import com.phoneuse.ui.theme.EyeCursor
@@ -852,8 +853,8 @@ object PointMode {
                 }
             }
             Row(
-                Modifier.fillMaxWidth().shadow(10.dp, shape).clip(shape).background(BubbleInk)
-                    .border(1.dp, Color(0x26FFFFFF), shape).height(56.dp).padding(start = 18.dp, end = 6.dp),
+                Modifier.fillMaxWidth().height(56.dp).glass(shape, elevation = 10.dp).clip(shape)
+                    .padding(start = 18.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {

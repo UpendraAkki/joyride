@@ -15,11 +15,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +31,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -178,19 +176,20 @@ fun EyeCursor(
 
 private fun DrawScope.drawBody(body: Path, u: Float) {
     scale(u, u, Offset.Zero) {
-        // Soft drop shadow, then the pearl body, a faint rim and a highlight.
+        // A drop shadow and a dark outline under the pearl body, then a highlight. The pearl reads on dark screens; the
+        // outline and shadow keep it apart from white ones, as a pointer's dark edge does.
         drawIntoCanvas { canvas ->
             val paint = Paint().apply {
-                color = Color(0xFFDDE2F7)
-                asFrameworkPaint().setShadowLayer(1.6f, 0f, 0.9f, Color(0x4A1B1840).toArgb())
+                color = EyeInk
+                asFrameworkPaint().setShadowLayer(2.2f, 0f, 1.1f, Color(0x701B1840).toArgb())
             }
             canvas.drawPath(body, paint)
         }
+        drawPath(body, EyeInk.copy(alpha = 0.78f), style = Stroke(width = 1.5f, join = StrokeJoin.Round))
         drawPath(
             body,
             Brush.radialGradient(listOf(Pearl0, Pearl1, Pearl2), Offset(6.7f, 6f), 18.2f),
         )
-        drawPath(body, Color(0x40828FC8), style = Stroke(width = 0.35f))
         drawOval(
             Brush.radialGradient(listOf(Color(0xCCFFFFFF), Color(0x00FFFFFF)), Offset(5.6f, 4.2f), 3.2f),
             topLeft = Offset(2.6f, 2.2f), size = Size(6f, 4f),
@@ -224,9 +223,10 @@ private fun DrawScope.drawEyes(u: Float, open: Float, scale: Float, happy: Float
 }
 
 /**
- * Joyride's speech pill: near-black, a hairline of white, white medium text. Pill-round on one line, softer when wrapped.
- * [container] is the fill (Joyride blue for the person's own words). With [animateSize] the pill grows and shrinks with
- * a spring as its text changes (typing, a new page) instead of jumping; the shadow, fill and hairline follow it.
+ * Joyride's speech pill: the [glass] material with white medium text, so it reads over any app, light or dark.
+ * Pill-round on one line, softer when wrapped. [container] other than [BubbleInk] tints it (Joyride blue for the
+ * person's own words). With [animateSize] the pill grows and shrinks with a spring as its text changes (typing, a new
+ * page) instead of jumping; the shadow, fill and edge follow it.
  */
 @androidx.compose.runtime.Composable
 fun CursorBubble(
@@ -241,11 +241,9 @@ fun CursorBubble(
     androidx.compose.material3.Text(
         text,
         modifier
-            .shadow(8.dp, shape, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+            .glass(shape, container.takeUnless { it == BubbleInk }, elevation = 12.dp)
             .clip(shape)
-            .background(container)
-            .border(1.dp, Color(0x26FFFFFF), shape)
-            // After the fill and hairline, so they are drawn at the animated size; the words inside are clipped to it.
+            // After the surface, so it is drawn at the animated size; the words inside are clipped to it.
             .then(
                 if (animateSize) {
                     Modifier.animateContentSize(
