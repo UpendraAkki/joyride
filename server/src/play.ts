@@ -82,6 +82,8 @@ export interface SubscriptionStatus {
   expiresAt: number; // unix ms, 0 if unknown
   state: string;
   needsAck: boolean;
+  /** The purchase this one took the place of (a change of plan in Google Play): it is over. */
+  replaced?: string;
 }
 
 const ACTIVE_STATES = new Set(["SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"]);
@@ -97,7 +99,8 @@ export function subscriptionStatus(resp: any, productId: string, now: number): S
     .reduce((a, b) => Math.max(a, b), 0);
   const inTime = expiresAt > now;
   const active = inTime && (ACTIVE_STATES.has(state) || state === "SUBSCRIPTION_STATE_CANCELED");
-  return { active, expiresAt, state, needsAck: resp?.acknowledgementState === "ACKNOWLEDGEMENT_STATE_PENDING" };
+  const replaced = typeof resp?.linkedPurchaseToken === "string" && resp.linkedPurchaseToken ? { replaced: resp.linkedPurchaseToken } : {};
+  return { active, expiresAt, state, needsAck: resp?.acknowledgementState === "ACKNOWLEDGEMENT_STATE_PENDING", ...replaced };
 }
 
 export async function verifySubscription(

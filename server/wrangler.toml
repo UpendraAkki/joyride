@@ -21,18 +21,23 @@ MAX_CALLS_PER_TASK = "400"
 MAX_CALLS_PER_TRIAL_TASK = "150"
 # Setup runs per install, ever: the bot fetching the person's free Gemini key. They never use a demo task.
 SETUP_TASKS = "2"
+# The same cap for one setup run: it always goes the same short way.
+MAX_CALLS_PER_SETUP_TASK = "80"
 # Where plans are on sale: "web" (the web checkout, for copies of the app from the website or other stores), "play"
 # (once the Play products exist, which needs the Play payments profile), or "web,play". The app then shows the plans and
 # the free limits (3 shortcuts, no phone routines). Anything else is early access: no plans, no limits, own key free.
 # The app reads it from GET /v1/config at start, so changing it needs a deploy, not an app update.
 SALES = "closed"
 # The web checkout (README, "Web shop"): our product IDs and the ones Dodo Payments gave them, and Dodo's page where
-# buyers sign in with their email. DODO_API = "https://test.dodopayments.com" while trying it out with test keys.
+# buyers sign in with their email. A product that got a new ID there keeps its old one here, before the new one, or
+# whoever bought it loses it. Try it out on a server of its own first (wrangler.test.toml), never here.
 DODO_PRODUCTS = ""
 DODO_PORTAL = ""
-# New installs per IP (IPv6: per /64) per UTC day; past it POST /v1/register answers 429.
-REGISTRATIONS_PER_IP_PER_DAY = "10"
-# New free trials per hour across everyone; past it new installs start with the trial used up (they can still subscribe).
+# New installs with something free per IP (IPv6: per /64) per UTC day. The next ones there start with the trial and the
+# setup runs used up, and can still buy or bring back a plan; past 20 times as many POST /v1/register answers 429.
+# Mobile networks and schools put many phones behind one address, so this is not a small number.
+REGISTRATIONS_PER_IP_PER_DAY = "30"
+# New installs with something free per hour across everyone; past it as above.
 TRIALS_PER_HOUR = "100"
 # Most tokens one chat answer may use (thinking included); added to requests that set none.
 MAX_OUTPUT_TOKENS = "16384"

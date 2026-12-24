@@ -11,8 +11,9 @@ import {
   messageIds,
   openCheckout,
   portalUrl,
+  saidNo,
   signedByShop,
-  stopRenewing,
+  stopCharging,
   webCode,
   webShop,
   webToken,
@@ -57,6 +58,8 @@ import * as store from "./store";
 import { hmacHex, sha256Hex, signToken, verifyToken } from "./token";
 
 const REGISTER_PER_MINUTE_PER_IP = 10;
+/** Installs from one address in a day, as a multiple of those that get something free; past it nobody gets in from there. */
+const CROWD = 20;
 /** The app's routes for plans bought on the web, and how often an install may call each in an hour. */
 const WEB_ROUTES: Record<string, number> = { "/v1/checkout": 20, "/v1/checkout/check": 200, "/v1/restore": 10, "/v1/manage": 20 };
 /** The shop unreachable, or a renewal it has not settled yet: a paid plan holds this long past the expiry last reported. */
@@ -72,6 +75,8 @@ const ENDED = new Set([
   UNKNOWN_TO_SHOP,
   MONEY_BACK,
 ]);
+/** A renewal didn't go through: the shop tries again, or the subscription waits for its buyer. */
+const UNPAID = new Set(["SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_ON_HOLD"]);
 /** States in which the shop is still renewing: an expiry that just passed is not the end yet. */
 const RENEWING = new Set(["SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"]);
 
@@ -95,6 +100,7 @@ function limitsOf(env: Env): Limits {
     maxCallsPerTask: int(env.MAX_CALLS_PER_TASK, 400),
     maxCallsPerTrialTask: int(env.MAX_CALLS_PER_TRIAL_TASK, 150),
     setupTasks: int(env.SETUP_TASKS, 2),
+    maxCallsPerSetupTask: int(env.MAX_CALLS_PER_SETUP_TASK, 80),
   };
 }
 
@@ -110,8 +116,11 @@ async function authenticate(req: Request, env: Env): Promise<string | null> {
 /** A 429 once `key` passed `limit` hits in the current fixed window of `minutes`. */
 async function rateLimited(env: Env, key: string, limit: number, minutes: number, now: number): Promise<Response | null> {
   const end = windowEnd(now, minutes);
-  const count = await store.hitRate(env.DB, key, end);
-  if (count <= limit) return null;
+  return (await store.hitRate(env.DB, key, end)) <= limit ? null : tooMany(end, now);
+}
+
+/** The answer to someone who has to wait for the window that ends at minute `end`. */
+function tooMany(end: number, now: number): Response {
   const retry = secondsUntil(end, now);
   return err(429, "rate_limited", { retry_after: retry }, { "retry-after": String(retry) });
 }
@@ -197,7 +206,7 @@ async function shopStatus(env: Env, productId: string, purchaseToken: string, no
     const shop = webShop(env);
     const ids = idsOf(webCode(purchaseToken));
     if (!shop || !ids) throw new ShopError("the web shop is not set up");
-    const bought = await lookUp(shop, ids, now);
+    const bought = await lookUp(shop, ids);
     return bought?.status ?? { active: false, expiresAt: 0, state: UNKNOWN_TO_SHOP, needsAck: false };
   }
   if (productKind(productId) === "inapp") {
@@ -227,23 +236,25 @@ async function callerOf(install: store.InstallRow, shop: Shop, now: number): Pro
 }
 
 /**
- * Whether a new install gets the free trial: at most REGISTRATIONS_PER_IP_PER_DAY installs per IP (IPv6 by /64)
- * per UTC day are created at all, and at most TRIALS_PER_HOUR new trials are handed out per hour overall. Past the
- * hourly cap an install is still created (so it can subscribe) but its trial starts used up.
+ * A new install, with the free trial for at most REGISTRATIONS_PER_IP_PER_DAY installs per IP (IPv6 by /64) and UTC day,
+ * and for at most TRIALS_PER_HOUR an hour overall. Past that an install starts with everything free used up, the setup
+ * runs included, and can still buy a plan or bring one along: many phones share one address in a mobile network.
  */
 async function register(req: Request, env: Env, now: number): Promise<Response> {
   const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
   const ipKey = await hmacHex(ipRateKey(ip), env.TOKEN_SECRET);
-  const limited =
-    (await rateLimited(env, `ip:${ipKey}`, REGISTER_PER_MINUTE_PER_IP, 1, now)) ??
-    (await rateLimited(env, `ipday:${ipKey}`, int(env.REGISTRATIONS_PER_IP_PER_DAY, 10), DAY_MINUTES, now));
+  const limited = await rateLimited(env, `ip:${ipKey}`, REGISTER_PER_MINUTE_PER_IP, 1, now);
   if (limited) return limited;
+  const midnight = windowEnd(now, DAY_MINUTES);
+  const today = await store.hitRate(env.DB, `ipday:${ipKey}`, midnight);
+  const share = int(env.REGISTRATIONS_PER_IP_PER_DAY, 10);
+  if (today > share * CROWD) return tooMany(midnight, now);
   // HOOK (abuse): verify a Play Integrity token from the body here before handing out a new trial.
   const limits = limitsOf(env);
-  const trials = await store.hitRate(env.DB, "trials", windowEnd(now, HOUR_MINUTES));
-  const used = trials <= int(env.TRIALS_PER_HOUR, 100) ? 0 : limits.trialTasks;
+  const free = today <= share && (await store.hitRate(env.DB, "trials", windowEnd(now, HOUR_MINUTES))) <= int(env.TRIALS_PER_HOUR, 100);
+  const used = free ? 0 : limits.trialTasks;
   const installId = crypto.randomUUID();
-  await store.createInstall(env.DB, installId, now, used);
+  await store.createInstall(env.DB, installId, now, free ? undefined : { trial: used, setup: limits.setupTasks });
   const token = await signToken({ iid: installId, iat: Math.floor(now / 1000) }, env.TOKEN_SECRET);
   const sales = onSale(env, shopOf(req.headers.get("x-shop")));
   return Response.json({ token, install_id: installId, ...usageView("trial", used, limits, now), sales });
@@ -286,9 +297,9 @@ async function purchase(req: Request, c: Caller, env: Env, now: number): Promise
   if (typeof token !== "string" || !token || token.length > 4096 || isWeb(token)) return err(400, "bad_purchase_token");
   if (typeof productId !== "string" || !productPlan(productId)) return err(400, "unknown_product");
   try {
-    const { active, expiresAt, state } = await shopStatus(env, productId, token, now);
+    const { active, expiresAt, state, replaced } = await shopStatus(env, productId, token, now);
     if (!active) return err(402, "purchase_inactive", { state });
-    await store.applyPurchase(env.DB, c.installId, { token, productId, expiresAt, state }, now);
+    await store.applyPurchase(env.DB, c.installId, { token, productId, expiresAt, state, replaced }, now);
     return usageNow(c, env, now);
   } catch (e) {
     if (e instanceof PlayError) return err(e.status, e.status === 402 ? "purchase_invalid" : "play_unavailable", { message: e.message });
@@ -296,18 +307,19 @@ async function purchase(req: Request, c: Caller, env: Env, now: number): Promise
   }
 }
 
-/** Notes a web purchase, and lets the subscriptions it takes the place of end with the period that is paid. */
-async function noteWeb(env: Env, shop: WebShop, p: WebPurchase, now: number): Promise<void> {
+/** Notes a web purchase, and stops what must not be charged again: itself once its money went back, and what it takes the place of. */
+async function noteWeb(env: Env, shop: WebShop, p: WebPurchase): Promise<void> {
+  if (p.status.state === MONEY_BACK && p.goesOn) await stopCharging(shop, webCode(p.token), false).catch(saidNo);
   // One that was never paid is nothing to keep.
   if (!p.status.active && !(await store.getPurchase(env.DB, p.token))) return;
-  await store.notePurchase(env.DB, p.installId, { ...p, ...p.status }, p.paid, now);
-  if (!p.paid) return;
+  await store.notePurchase(env.DB, p.installId, { ...p, ...p.status }, p.askedAt);
+  if (!p.status.active || !p.paid) return;
   for (const subscriptionId of p.replaces) {
     const old = await store.getPurchase(env.DB, webToken(subscriptionId));
-    if (!old || !RENEWING.has(old.state)) continue;
-    await stopRenewing(shop, subscriptionId).catch(notFound);
-    const ending = await lookUp(shop, { subscriptionId }, now);
-    if (ending) await noteWeb(env, shop, ending, now);
+    if (!old || !(RENEWING.has(old.state) || UNPAID.has(old.state))) continue;
+    await stopCharging(shop, subscriptionId, UNPAID.has(old.state)).catch(saidNo);
+    const ending = await lookUp(shop, { subscriptionId });
+    if (ending) await noteWeb(env, shop, ending);
   }
 }
 
@@ -323,8 +335,8 @@ async function webMessage(req: Request, env: Env, now: number): Promise<Response
   } catch {
     return err(400, "bad_json");
   }
-  const bought = ids ? await lookUp(shop, ids, now) : null;
-  if (bought) await noteWeb(env, shop, bought, now);
+  const bought = ids ? await lookUp(shop, ids) : null;
+  if (bought) await noteWeb(env, shop, bought);
   return Response.json({ ok: true });
 }
 
@@ -339,42 +351,43 @@ async function webRoute(path: string, req: Request, c: Caller, env: Env, now: nu
 
   if (path === "/v1/checkout") {
     const { productId } = body;
-    if (!onSale(env, "web")) return err(403, "not_on_sale");
+    // A copy from Google Play sells there only.
+    if (c.shop !== "web" || !onSale(env, "web")) return err(403, "not_on_sale");
     if (typeof productId !== "string" || !shop.products.has(productId)) return err(400, "unknown_product");
-    const running = await store.runningPurchases(env.DB, c.installId, now);
-    const renewing = running.filter((p) => isWeb(p.purchase_token) && productKind(p.product_id) === "subs" && RENEWING.has(p.state));
-    if (renewing.some((p) => p.product_id === productId)) return err(409, "already_bought");
-    const replaces = renewing.map((p) => webCode(p.purchase_token));
+    const live = await store.livePurchases(env.DB, c.installId, now);
+    const forGood = live.some((p) => productKind(p.product_id) === "inapp");
+    const subs = live.filter((p) => isWeb(p.purchase_token) && productKind(p.product_id) === "subs");
+    const same = subs.some((p) => p.product_id === productId && RENEWING.has(p.state));
+    if (same || (forGood && productPlan(productId) === "plus")) return err(409, "already_bought");
+    const replaces = subs.filter((p) => RENEWING.has(p.state) || UNPAID.has(p.state)).map((p) => webCode(p.purchase_token));
     return Response.json(await openCheckout(shop, productId, c.installId, replaces, new URL("/paid", req.url).href));
   }
   if (path === "/v1/checkout/check") {
     if (typeof body.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.id)) return err(400, "bad_checkout");
     const paymentId = await checkoutPayment(shop, body.id);
-    const bought = paymentId ? await lookUp(shop, { paymentId }, now) : null;
+    const bought = paymentId ? await lookUp(shop, { paymentId }) : null;
     const mine = bought?.installId === c.installId;
-    if (bought && mine) await noteWeb(env, shop, bought, now);
+    if (bought && mine) await noteWeb(env, shop, bought);
     // Whether this very checkout is paid: someone who changes plans had one before, too.
     return usageNow(c, env, now, { done: mine && bought.status.active });
   }
   if (path === "/v1/restore") {
     const ids = idsOf(typeof body.code === "string" ? body.code.trim() : "");
-    const bought = ids ? await lookUp(shop, ids, now).catch(notFound) : null;
+    const bought = ids ? await lookUp(shop, ids).catch(saidNo) : null;
     if (!bought) return err(404, "unknown_code");
-    const known = await store.getPurchase(env.DB, bought.token);
-    if (!bought.status.active || (known?.state === MONEY_BACK && !bought.paid)) return err(402, "purchase_inactive", { state: bought.status.state });
-    await store.applyPurchase(env.DB, c.installId, { ...bought, ...bought.status }, now);
+    if (!bought.status.active) return err(402, "purchase_inactive", { state: bought.status.state });
+    await store.applyPurchase(env.DB, c.installId, { ...bought, ...bought.status }, bought.askedAt);
     return usageNow(c, env, now);
   }
-  // /v1/manage
+  // /v1/manage. A copy from Google Play must not lead to another way to pay.
   const token = c.install.purchase_token;
-  if (!token || !isWeb(token)) return err(404, "nothing_bought");
-  return Response.json({ url: await portalUrl(shop, token) });
-}
-
-/** That there is no such thing (any more) is an answer, not a failure of the shop. */
-function notFound(e: unknown): null {
-  if (e instanceof ShopError && e.status >= 400 && e.status < 500) return null;
-  throw e;
+  const ids = token && isWeb(token) && c.shop === "web" ? idsOf(webCode(token)) : null;
+  if (!ids) return err(404, "nothing_bought");
+  const bought = await lookUp(shop, ids);
+  // Signed in only where it was bought: a code can be passed on, and that page has the buyer's name, address and receipts.
+  const own = bought?.installId === c.installId && bought.customerId;
+  const url = own ? await portalUrl(shop, own) : env.DODO_PORTAL;
+  return url ? Response.json({ url }) : err(503, "shop_unavailable");
 }
 
 async function proxy(req: Request, route: Route, c: Caller, env: Env, ctx: ExecutionContext, now: number): Promise<Response> {
@@ -398,7 +411,7 @@ async function proxy(req: Request, route: Route, c: Caller, env: Env, ctx: Execu
   const reserved = await store.reserveCall(env.DB, {
     ...slot,
     taskLimit: setup ? limits.setupTasks : taskLimit(c.plan, limits),
-    maxCalls: setup ? limits.maxCallsPerTrialTask : maxCalls(c.plan, limits),
+    maxCalls: setup ? limits.maxCallsPerSetupTask : maxCalls(c.plan, limits),
     now,
   });
   const refused = setup ? setupRefusal(reserved, limits) : refusal(c.plan, reserved, limits, now);

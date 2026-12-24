@@ -206,18 +206,32 @@ describe("2. free trials cannot be farmed", () => {
     expect((await register("2001:db8:1:3::1")).status).toBe(200);
   });
 
-  it("caps registrations per IP per UTC day", async () => {
-    vars.REGISTRATIONS_PER_IP_PER_DAY = "3";
-    for (let i = 0; i < 3; i++) expect((await register("203.0.113.9")).status).toBe(200);
+  it("a day's share of free trials per IP; the next ones there can only buy, and a flood is turned away", async () => {
+    vars.REGISTRATIONS_PER_IP_PER_DAY = "1";
+    expect((await newInstall("203.0.113.9")).used).toBe(0);
+    // A second phone behind the same address: nothing free, but a plan can be bought.
+    const second = await newInstall("203.0.113.9");
+    expect(second.used).toBe(3);
+    expect((await chat(second.token, "t1")).status).toBe(402);
+    expect((await chat(second.token, "s1", appBody, "setup")).status).toBe(402);
+    expect((await buyPro(second.token, "from-a-crowd", T0 + 30 * DAY)).status).toBe(200);
+    expect((await chat(second.token, "t2")).status).toBe(200);
+    // Someone else is not touched by it, nor is the hour's count of trials.
+    expect((await newInstall("203.0.113.10")).used).toBe(0);
+    expect(db.rows("SELECT count FROM rate WHERE key = 'trials'")).toEqual([{ count: 2 }]);
+
+    for (let i = 3; i <= 20; i++) {
+      vi.setSystemTime(T0 + i * 60_000);
+      expect((await register("203.0.113.9")).status).toBe(200);
+    }
     const blocked = await register("203.0.113.9");
     expect(blocked.status).toBe(429);
-    expect(blocked.headers.get("retry-after")).toBe(String(14 * 3600)); // until UTC midnight
-    expect((await register("203.0.113.10")).status).toBe(200);
+    expect(blocked.headers.get("retry-after")).toBe(String(14 * 3600 - 20 * 60)); // until UTC midnight
     vi.setSystemTime(T0 + DAY);
-    expect((await register("203.0.113.9")).status).toBe(200);
+    expect((await newInstall("203.0.113.9")).used).toBe(0);
   });
 
-  it("past the hourly trial cap a new install can subscribe but gets no free tasks", async () => {
+  it("past the hourly trial cap a new install can subscribe but gets nothing free", async () => {
     vars.TRIALS_PER_HOUR = "2";
     expect((await newInstall()).used).toBe(0);
     expect((await newInstall()).used).toBe(0);
@@ -225,6 +239,9 @@ describe("2. free trials cannot be farmed", () => {
     expect(late).toMatchObject({ plan: "trial", used: 3, limit: 3 });
     const res = await chat(late.token, "t1");
     expect(res.status).toBe(402);
+    const setup = await chat(late.token, "s1", appBody, "setup");
+    expect(setup.status).toBe(402);
+    expect(await setup.json()).toMatchObject({ error: "setup_limit" });
     expect(googleFetch).not.toHaveBeenCalled();
     expect((await buyPro(late.token, "late-purchase", T0 + 30 * DAY)).status).toBe(200);
     expect((await chat(late.token, "t2")).status).toBe(200);
@@ -317,6 +334,25 @@ describe("4. paid usage is counted per subscription", () => {
     expect(over.status).toBe(402);
     expect(await over.json()).toMatchObject({ error: "limit", plan: "pro", used: 3, limit: 3 });
     expect((await usageOf(a.token)).plan).toBe("trial");
+  });
+
+  it("a change of plan in Google Play ends the old one, also on another phone", async () => {
+    const a = await newInstall();
+    expect((await buyPro(a.token, "pro-old", T0 + 30 * DAY)).status).toBe(200);
+    // Down to Plus: Play's new purchase names the one it took the place of.
+    verify.mockResolvedValueOnce({ ...active(T0 + 60 * DAY), replaced: "pro-old" });
+    const b = await newInstall();
+    const changed = await fetchWorker("/v1/purchase", {
+      method: "POST",
+      headers: { authorization: `Bearer ${b.token}` },
+      body: JSON.stringify({ purchaseToken: "plus-new", productId: "dothis_plus_yearly" }),
+    });
+    expect(await changed.json()).toMatchObject({ plan: "plus" });
+    expect((await usageOf(a.token)).plan).toBe("trial");
+    expect(db.rows("SELECT purchase_token, state FROM purchases ORDER BY purchase_token")).toEqual([
+      { purchase_token: "plus-new", state: "SUBSCRIPTION_STATE_ACTIVE" },
+      { purchase_token: "pro-old", state: "SUBSCRIPTION_STATE_EXPIRED" },
+    ]);
   });
 });
 
@@ -476,6 +512,9 @@ describe("setup runs (the bot fetching the person's own key)", () => {
     const third = await chat(token, "s3", appBody, "setup");
     expect(third.status).toBe(402);
     expect(await third.json()).toMatchObject({ error: "setup_limit", limit: 2 });
+    // One run is short: it goes the same way every time.
+    db.sql.prepare("UPDATE tasks SET calls = 80 WHERE task_id = 's1'").run();
+    expect(await (await chat(token, "s1", appBody, "setup")).json()).toMatchObject({ error: "task_too_long", max_calls: 80 });
 
     const plus = await newInstall();
     verify.mockResolvedValueOnce(active(T0 + 30 * DAY));

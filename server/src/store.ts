@@ -1,7 +1,7 @@
 // D1 access. Every query is parameterised; no request bodies are ever written here.
 // D1 runs each statement, and each batch, atomically, so the meter below reserves with conditional statements
 // (reading a count and writing it back later would let parallel calls all see the same count).
-import { PRODUCTS, type Reserved } from "./plans";
+import { PRODUCTS, SETUP_PERIOD, type Reserved } from "./plans";
 
 export interface InstallRow {
   id: string;
@@ -13,17 +13,15 @@ export interface InstallRow {
   google_sub: string | null;
 }
 
-/** A new install. `trialUsed` > 0 starts its trial already used (no free tasks; it can still subscribe). */
-export async function createInstall(db: D1Database, id: string, now: number, trialUsed = 0): Promise<void> {
+/** A new install. With `used`, what is free starts used up (trial tasks and setup runs): it can only buy or bring back a plan. */
+export async function createInstall(db: D1Database, id: string, now: number, used?: { trial: number; setup: number }): Promise<void> {
   const insert = db.prepare("INSERT INTO installs (id, created_at, plan) VALUES (?, ?, 'trial')").bind(id, now);
-  if (trialUsed <= 0) {
+  if (!used) {
     await insert.run();
     return;
   }
-  await db.batch([
-    insert,
-    db.prepare("INSERT INTO usage (owner, period, tasks) VALUES (?, 'trial', ?) ON CONFLICT (owner, period) DO NOTHING").bind(id, trialUsed),
-  ]);
+  const spent = db.prepare("INSERT INTO usage (owner, period, tasks) VALUES (?, ?, ?) ON CONFLICT (owner, period) DO NOTHING");
+  await db.batch([insert, spent.bind(id, "trial", used.trial), spent.bind(id, SETUP_PERIOD, used.setup)]);
 }
 
 export async function getInstall(db: D1Database, id: string): Promise<InstallRow | null> {
@@ -189,6 +187,8 @@ export interface Purchase {
   productId: string;
   expiresAt: number;
   state: string;
+  /** The purchase it took the place of, which is over with it. */
+  replaced?: string;
 }
 
 /**
@@ -199,6 +199,9 @@ export interface Purchase {
 export async function applyPurchase(db: D1Database, installId: string, p: Purchase, now: number): Promise<void> {
   await db.batch([
     db
+      .prepare("UPDATE purchases SET state = 'SUBSCRIPTION_STATE_EXPIRED', expires_at = MIN(expires_at, ?), updated_at = ? WHERE purchase_token = ?")
+      .bind(now, now, p.replaced ?? ""),
+    db
       .prepare(
         `INSERT INTO purchases (purchase_token, install_id, product_id, expires_at, state, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)
@@ -206,26 +209,27 @@ export async function applyPurchase(db: D1Database, installId: string, p: Purcha
            expires_at = excluded.expires_at, state = excluded.state, updated_at = excluded.updated_at`,
       )
       .bind(p.token, installId, p.productId, p.expiresAt, p.state, now),
-    bestPlan(db, now, "id = ? OR purchase_token = ?", installId, p.token),
+    bestPlan(db, now, "id = ? OR purchase_token IN (?, ?)", installId, p.token, p.replaced ?? ""),
   ]);
 }
 
 /**
  * Notes what the web shop says about a purchase, asked at `askedAt`. It stays with the install that has it now (its
- * buyer may have moved it); a new one goes to `installId`. Money that went back stays so until a payment that holds
- * (`paid`) comes in, and an answer older than the one noted changes nothing.
+ * buyer may have moved it); a new one goes to `installId`, also when that wasn't known at first. An answer older than
+ * the one noted changes nothing.
  */
-export async function notePurchase(db: D1Database, installId: string, p: Purchase, paid: boolean, askedAt: number): Promise<void> {
+export async function notePurchase(db: D1Database, installId: string, p: Purchase, askedAt: number): Promise<void> {
   await db.batch([
     db
       .prepare(
         `INSERT INTO purchases (purchase_token, install_id, product_id, expires_at, state, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (purchase_token) DO UPDATE SET product_id = excluded.product_id, expires_at = excluded.expires_at,
-           state = excluded.state, updated_at = excluded.updated_at
-         WHERE excluded.updated_at >= purchases.updated_at AND (purchases.state != 'MONEY_BACK' OR ?)`,
+           state = excluded.state, updated_at = excluded.updated_at,
+           install_id = CASE purchases.install_id WHEN '' THEN excluded.install_id ELSE purchases.install_id END
+         WHERE excluded.updated_at >= purchases.updated_at`,
       )
-      .bind(p.token, installId, p.productId, p.expiresAt, p.state, askedAt, paid ? 1 : 0),
+      .bind(p.token, installId, p.productId, p.expiresAt, p.state, askedAt),
     bestPlan(db, askedAt, "id = (SELECT install_id FROM purchases WHERE purchase_token = ?)", p.token),
   ]);
 }
@@ -242,9 +246,12 @@ export async function getPurchase(db: D1Database, purchaseToken: string): Promis
   return db.prepare("SELECT * FROM purchases WHERE purchase_token = ?").bind(purchaseToken).first<PurchaseRow>();
 }
 
-/** The purchases of an install that run now. */
-export async function runningPurchases(db: D1Database, installId: string, now: number): Promise<PurchaseRow[]> {
-  const found = await db.prepare("SELECT * FROM purchases WHERE install_id = ? AND expires_at > ?").bind(installId, now).all<PurchaseRow>();
+/** The purchases of an install that run now, and the subscriptions that wait for their buyer. */
+export async function livePurchases(db: D1Database, installId: string, now: number): Promise<PurchaseRow[]> {
+  const found = await db
+    .prepare(`SELECT * FROM purchases WHERE install_id = ? AND (expires_at > ? OR state = ${ON_HOLD})`)
+    .bind(installId, now)
+    .all<PurchaseRow>();
   return found.results;
 }
 

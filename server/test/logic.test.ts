@@ -26,7 +26,7 @@ import { BadRequest, MAX_IMAGES, MAX_TEXT_CHARS, prepare } from "../src/proxy";
 import { sha256Hex, signToken, verifyToken } from "../src/token";
 import { usageOfJson, usageOfSse } from "../src/tokens-used";
 
-const limits: Limits = { trialTasks: 3, proTasksPerMonth: 300, maxCallsPerTask: 400, maxCallsPerTrialTask: 150, setupTasks: 2 };
+const limits: Limits = { trialTasks: 3, proTasksPerMonth: 300, maxCallsPerTask: 400, maxCallsPerTrialTask: 150, setupTasks: 2, maxCallsPerSetupTask: 80 };
 const now = Date.UTC(2026, 11, 20, 12, 0, 0);
 
 describe("plans", () => {
@@ -84,7 +84,7 @@ describe("plans", () => {
     expect(setupRefusal({ kind: "task" }, limits)).toBeNull();
     expect(setupRefusal({ kind: "call" }, limits)).toBeNull();
     expect(setupRefusal({ kind: "limit", used: 2 }, limits)).toMatchObject({ status: 402, body: { error: "setup_limit", limit: 2 } });
-    expect(setupRefusal({ kind: "too_long" }, limits)).toMatchObject({ status: 429, body: { error: "task_too_long", max_calls: 150 } });
+    expect(setupRefusal({ kind: "too_long" }, limits)).toMatchObject({ status: 429, body: { error: "task_too_long", max_calls: 80 } });
   });
 
   it("fixed windows end on UTC minute, hour and day boundaries", () => {
@@ -283,6 +283,8 @@ describe("play status", () => {
     expect(subscriptionStatus({ subscriptionState: "SUBSCRIPTION_STATE_EXPIRED", lineItems: [item(now - 1)] }, "dothis_pro_monthly", now).active).toBe(false);
     expect(subscriptionStatus({ subscriptionState: "SUBSCRIPTION_STATE_ACTIVE", lineItems: [item(now + 1e6)] }, "dothis_byok_monthly", now).active).toBe(false);
     expect(subscriptionStatus({ subscriptionState: "SUBSCRIPTION_STATE_ON_HOLD", lineItems: [item(now + 1e6)] }, "dothis_pro_monthly", now).active).toBe(false);
+    const changed = { subscriptionState: "SUBSCRIPTION_STATE_ACTIVE", lineItems: [item(now + 1e6)], linkedPurchaseToken: "the-old-one" };
+    expect(subscriptionStatus(changed, "dothis_pro_monthly", now).replaced).toBe("the-old-one");
   });
 
   it("reads one-time purchases: bought, refunded, pending", () => {

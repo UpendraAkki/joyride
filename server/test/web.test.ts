@@ -32,15 +32,18 @@ class FakeShop {
   sessions: Record<string, any> = {};
   asked: string[] = [];
   opened: any[] = [];
-  down = false;
+  /** What it answers instead of an answer: down, over its limit, or no longer taking our key. */
+  refuses = 0;
+  /** Whether a checkout's metadata is on the subscription, too. Its docs promise it only for the payment. */
+  tellsSubscriptions = true;
   private count = 0;
 
   fetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
-    const { pathname } = new URL(url);
+    const { pathname, searchParams } = new URL(url);
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     this.asked.push(`${method} ${pathname}`);
-    if (this.down) return new Response("busy", { status: 500 });
+    if (this.refuses) return new Response("no", { status: this.refuses });
     if (new Headers(init.headers).get("authorization") !== "Bearer shop-key") return new Response("no", { status: 401 });
     const [, kind, id, rest] = pathname.split("/");
     const found = (thing: any) => (thing ? Response.json(thing) : new Response("unknown", { status: 404 }));
@@ -51,7 +54,18 @@ class FakeShop {
       return Response.json(session);
     }
     if (method === "POST" && rest === "customer-portal") return Response.json({ link: `https://portal.example/${id}` });
-    if (method === "PATCH" && kind === "subscriptions") Object.assign(this.subscriptions[id], body);
+    if (method === "PATCH" && kind === "subscriptions") {
+      if (!this.subscriptions[id] || this.subscriptions[id].status === "cancelled") return new Response("not active", { status: 409 });
+      Object.assign(this.subscriptions[id], body);
+    }
+    if (method === "GET" && pathname === "/payments") {
+      const items = Object.values(this.payments)
+        .filter((p) => p.subscription_id === searchParams.get("subscription_id") && p.status === searchParams.get("status"))
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+        // An item of the list has no disputes, only what became of the last one.
+        .map(({ disputes, product_cart, ...item }) => ({ ...item, dispute_status: disputes.at(-1)?.dispute_status ?? null }));
+      return Response.json({ items: items.slice(0, Number(searchParams.get("page_size"))) });
+    }
     return found((this as any)[kind === "checkouts" ? "sessions" : kind]?.[id]);
   };
 
@@ -68,6 +82,7 @@ class FakeShop {
       status: "succeeded",
       refund_status: null,
       disputes: [],
+      created_at: iso(Date.now()),
       product_cart: subscriptionId ? null : session.body.product_cart,
       ...common,
     };
@@ -78,7 +93,10 @@ class FakeShop {
         status: "active",
         next_billing_date: iso(until),
         cancel_at_next_billing_date: false,
+        payment_frequency_count: 1,
+        payment_frequency_interval: product.endsWith("_y") ? "Year" : "Month",
         ...common,
+        ...(this.tellsSubscriptions ? {} : { metadata: {} }),
       };
     }
     Object.assign(session, { payment_id: paymentId, payment_status: "succeeded" });
@@ -89,7 +107,8 @@ class FakeShop {
   renew(subscriptionId: string, until: number): string {
     const paymentId = `pay_payment${++this.count}`;
     const { metadata, customer } = this.subscriptions[subscriptionId];
-    this.payments[paymentId] = { payment_id: paymentId, subscription_id: subscriptionId, status: "succeeded", refund_status: null, disputes: [], metadata, customer };
+    const paid = { payment_id: paymentId, subscription_id: subscriptionId, status: "succeeded", refund_status: null, disputes: [], created_at: iso(Date.now()) };
+    this.payments[paymentId] = { ...paid, metadata, customer };
     Object.assign(this.subscriptions[subscriptionId], { status: "active", next_billing_date: iso(until) });
     return paymentId;
   }
@@ -249,11 +268,56 @@ describe("buying", () => {
     expect(shop.asked.length).toBe(asked);
   });
 
-  it("the same subscription can't be bought twice", async () => {
+  it("the same subscription can't be bought twice, and nothing of Plus once it is theirs for good", async () => {
     const token = await newInstall();
     const { paymentId } = await buy(token, "dothis_plus_yearly");
     await message("payment.succeeded", { payment_id: paymentId });
     expect((await post(token, "/v1/checkout", { productId: "dothis_plus_yearly" })).status).toBe(409);
+
+    const owner = await newInstall();
+    await message("payment.succeeded", { payment_id: (await buy(owner, "dothis_own_it")).paymentId });
+    // Also while Pro is what runs.
+    await message("payment.succeeded", { payment_id: (await buy(owner, "dothis_pro_monthly")).paymentId });
+    for (const productId of ["dothis_own_it", "dothis_plus_yearly", "dothis_plus_monthly"]) {
+      const res = await post(owner, "/v1/checkout", { productId });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "already_bought" });
+    }
+    expect((await post(owner, "/v1/checkout", { productId: "dothis_pro_yearly" })).status).toBe(200);
+  });
+
+  it("finds its install when only the payment carries what we gave the checkout", async () => {
+    shop.tellsSubscriptions = false;
+    const token = await newInstall();
+    const opened = (await (await post(token, "/v1/checkout", { productId: "dothis_pro_yearly" })).json()) as any;
+    const { paymentId, subscriptionId } = shop.pay(opened.id, T0 + 365 * DAY);
+    // The first message is about the subscription alone: its payment is not in the list yet.
+    const payment = shop.payments[paymentId];
+    delete shop.payments[paymentId];
+    expect((await message("subscription.active", { subscription_id: subscriptionId })).status).toBe(200);
+    expect((await usageOf(token)).plan).toBe("trial");
+    shop.payments[paymentId] = payment;
+    await message("payment.succeeded", { payment_id: paymentId });
+    expect((await usageOf(token)).plan).toBe("pro");
+  });
+
+  it("a plan sold under an older product goes on, and the newest product is the one sold", async () => {
+    const token = await newInstall();
+    const { paymentId } = await buy(token, "dothis_own_it");
+    vars = { DODO_PRODUCTS: "dothis_own_it=pdt_own, dothis_own_it=pdt_own_new" };
+    await message("payment.succeeded", { payment_id: paymentId });
+    expect((await usageOf(token)).plan).toBe("plus");
+    await post(await newInstall(), "/v1/checkout", { productId: "dothis_own_it" });
+    expect(shop.opened.at(-1).product_cart[0].product_id).toBe("pdt_own_new");
+  });
+
+  it("a copy from Google Play neither opens a checkout nor the shop's page", async () => {
+    const token = await newInstall();
+    await message("payment.succeeded", { payment_id: (await buy(token, "dothis_plus_yearly")).paymentId });
+    const play = (path: string, body: object) =>
+      fetchWorker(path, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    expect((await play("/v1/checkout", { productId: "dothis_pro_yearly" })).status).toBe(403);
+    expect((await play("/v1/manage", {})).status).toBe(404);
   });
 
   it("a plan that takes another's place stops the old one from renewing, once", async () => {
@@ -267,6 +331,20 @@ describe("buying", () => {
     expect(shop.asked.filter((a) => a.startsWith("PATCH"))).toEqual([`PATCH /subscriptions/${plus.subscriptionId}`]);
     expect(shop.subscriptions[plus.subscriptionId!].cancel_at_next_billing_date).toBe(true);
     expect((await usageOf(token)).plan).toBe("pro");
+  });
+
+  it("a plan that takes the place of one nobody could renew ends that at once, so it is never charged after all", async () => {
+    const token = await newInstall();
+    const plus = await buy(token, "dothis_plus_monthly", T0 + 30 * DAY);
+    await message("payment.succeeded", { payment_id: plus.paymentId });
+    vi.setSystemTime(T0 + 30 * DAY);
+    shop.subscriptions[plus.subscriptionId!].status = "on_hold";
+    await message("subscription.on_hold", { subscription_id: plus.subscriptionId });
+    // The same plan again, with another card.
+    const again = await buy(token, "dothis_plus_monthly", T0 + 60 * DAY);
+    await message("payment.succeeded", { payment_id: again.paymentId });
+    expect(shop.subscriptions[plus.subscriptionId!].status).toBe("cancelled");
+    expect(await usageOf(token)).toMatchObject({ plan: "plus", bought: { code: again.subscriptionId, goes_on: "renews" } });
   });
 
   it("Plus bought for good is back when Pro ends", async () => {
@@ -298,12 +376,35 @@ describe("how a subscription goes on", () => {
     expect((await usageOf(token)).plan).toBe("trial");
   });
 
+  it("one whose renewal failed ends where the money ended, however it is cancelled", async () => {
+    const { token, subscription, id } = await onPro();
+    vi.setSystemTime(T0 + 32 * DAY);
+    // The shop has already written the date after the one that failed.
+    Object.assign(subscription, { status: "cancelled", next_billing_date: iso(T0 + 61 * DAY) });
+    await message("subscription.cancelled", { subscription_id: id });
+    expect((await usageOf(token)).plan).toBe("trial");
+    expect(await (await post(token, "/v1/restore", { code: id })).json()).toMatchObject({ error: "purchase_inactive", state: "SUBSCRIPTION_STATE_EXPIRED" });
+  });
+
+  it("a year that is cancelled halfway runs to its end", async () => {
+    const token = await newInstall();
+    const { paymentId, subscriptionId } = await buy(token, "dothis_plus_yearly", T0 + 365 * DAY);
+    await message("payment.succeeded", { payment_id: paymentId });
+    vi.setSystemTime(T0 + 100 * DAY);
+    shop.subscriptions[subscriptionId!].status = "cancelled";
+    await message("subscription.cancelled", { subscription_id: subscriptionId });
+    expect(await usageOf(token)).toMatchObject({ plan: "plus", bought: { goes_on: "ends", at: iso(T0 + 365 * DAY) } });
+  });
+
   it("a payment that failed is said, then the plan stops, and comes back when it is paid", async () => {
     const { token, subscription, id } = await onPro();
     vi.setSystemTime(T0 + 30 * DAY);
     subscription.status = "past_due";
     await message("subscription.past_due", { subscription_id: id });
     expect(await usageOf(token)).toMatchObject({ plan: "pro", bought: { goes_on: "unpaid" } });
+    // The shop goes on trying for weeks; the plan doesn't go on that long without money.
+    vi.setSystemTime(T0 + 36 * DAY);
+    expect(await usageOf(token)).toMatchObject({ plan: "trial", bought: { goes_on: "unpaid" } });
     subscription.status = "on_hold";
     await message("subscription.on_hold", { subscription_id: id });
     expect(await usageOf(token)).toMatchObject({ plan: "trial", bought: { product: "dothis_pro_monthly", goes_on: "unpaid" } });
@@ -315,12 +416,14 @@ describe("how a subscription goes on", () => {
   it("a renewal whose message got lost is asked for, at most every 15 minutes", async () => {
     const { token, id } = await onPro();
     vi.setSystemTime(T0 + 34 * DAY);
-    shop.down = true;
+    shop.refuses = 500;
     const before = shop.asked.length;
     expect((await usageOf(token)).plan).toBe("pro");
+    const once = shop.asked.length;
+    expect(once).toBeGreaterThan(before);
     expect((await usageOf(token)).plan).toBe("pro");
-    expect(shop.asked.length).toBe(before + 1);
-    shop.down = false;
+    expect(shop.asked.length).toBe(once);
+    shop.refuses = 0;
     shop.renew(id, T0 + 60 * DAY);
     vi.setSystemTime(T0 + 34 * DAY + 16 * 60_000);
     expect(await usageOf(token)).toMatchObject({ plan: "pro", bought: { goes_on: "renews", at: iso(T0 + 60 * DAY) } });
@@ -343,8 +446,40 @@ describe("how a subscription goes on", () => {
     await message("subscription.updated", { subscription_id: id });
     expect((await usageOf(token)).plan).toBe("trial");
     expect((await post(token, "/v1/restore", { code: id })).status).toBe(402);
+    // Nobody is charged again for what they gave back.
+    expect(shop.subscriptions[id].cancel_at_next_billing_date).toBe(true);
+    expect(shop.asked.filter((a) => a.startsWith("PATCH"))).toHaveLength(1);
+    vi.setSystemTime(T0 + HOUR);
     await message("payment.succeeded", { payment_id: shop.renew(id, T0 + 60 * DAY) });
     expect((await usageOf(token)).plan).toBe("pro");
+  });
+
+  it("only the newest payment counts: an old receipt brings nothing back, and an old refund takes nothing away", async () => {
+    const { token, id, paymentId: first } = await onPro();
+    vi.setSystemTime(T0 + 30 * DAY);
+    const second = shop.renew(id, T0 + 60 * DAY);
+    await message("payment.succeeded", { payment_id: second });
+    shop.payments[first].refund_status = "full";
+    await message("refund.succeeded", { payment_id: first });
+    expect(await usageOf(token)).toMatchObject({ plan: "pro", bought: { goes_on: "renews" } });
+    expect(shop.asked.filter((a) => a.startsWith("PATCH"))).toEqual([]);
+
+    shop.payments[first].refund_status = null;
+    shop.payments[second].refund_status = "full";
+    await message("refund.succeeded", { payment_id: second });
+    expect((await usageOf(token)).plan).toBe("trial");
+    for (const code of [first, second, id]) expect((await post(await newInstall(), "/v1/restore", { code })).status).toBe(402);
+  });
+
+  it("money given back and an end that arrive together leave nothing on, in whatever order", async () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      const { token, subscription, id, paymentId } = await onPro();
+      shop.payments[paymentId].refund_status = "full";
+      subscription.status = "cancelled";
+      const both = [() => message("refund.succeeded", { payment_id: paymentId }), () => message("subscription.cancelled", { subscription_id: id })];
+      await Promise.all(order.map((i) => both[i]()));
+      expect((await usageOf(token)).plan).toBe("trial");
+    }
   });
 
   it("a dispute holds the plan back until it is won", async () => {
@@ -357,10 +492,16 @@ describe("how a subscription goes on", () => {
     expect((await usageOf(token)).plan).toBe("pro");
   });
 
-  it("opens the shop's own page to change or cancel it", async () => {
-    const { token, subscription } = await onPro();
+  it("opens the shop's own page to change or cancel it, signed in only for the one who bought it", async () => {
+    const { token, subscription, id } = await onPro();
     expect(await (await post(token, "/v1/manage")).json()).toEqual({ url: `https://portal.example/${subscription.customer.customer_id}` });
-    expect((await post(await newInstall(), "/v1/manage")).status).toBe(404);
+    const other = await newInstall();
+    expect((await post(other, "/v1/manage")).status).toBe(404);
+    // Whoever got the code from the buyer has the plan, but not their name, address and receipts.
+    expect((await post(other, "/v1/restore", { code: id })).status).toBe(200);
+    expect((await post(other, "/v1/manage")).status).toBe(503);
+    vars = { DODO_PORTAL: "https://portal.example/login" };
+    expect(await (await post(other, "/v1/manage")).json()).toEqual({ url: "https://portal.example/login" });
   });
 });
 
@@ -386,6 +527,20 @@ describe("on another phone", () => {
     expect((await post(token, "/v1/restore", { code: "pay_nobodyhasthis" })).status).toBe(429);
   });
 
+  it("a shop that doesn't take our key, or has had enough of us, is not the buyer's mistake", async () => {
+    const token = await newInstall();
+    const { paymentId } = await buy(token, "dothis_own_it");
+    for (const status of [401, 403, 429, 500]) {
+      shop.refuses = status;
+      expect((await post(token, "/v1/restore", { code: paymentId })).status).toBe(503);
+      expect((await message("payment.succeeded", { payment_id: paymentId })).status).toBe(503);
+    }
+    for (const status of [400, 404, 422]) {
+      shop.refuses = status;
+      expect((await post(token, "/v1/restore", { code: paymentId })).status).toBe(404);
+    }
+  });
+
   it("the app's word is never enough for something bought on the web", async () => {
     const token = await newInstall();
     const res = await post(token, "/v1/purchase", { purchaseToken: "dodo:pay_payment1", productId: "dothis_own_it" });
@@ -409,10 +564,10 @@ describe("messages", () => {
   it("come again when the shop can't say more yet, and are done with when they are not for us", async () => {
     const token = await newInstall();
     const { paymentId } = await buy(token, "dothis_own_it");
-    shop.down = true;
+    shop.refuses = 500;
     expect((await message("payment.succeeded", { payment_id: paymentId })).status).toBe(503);
     expect((await usageOf(token)).plan).toBe("trial");
-    shop.down = false;
+    shop.refuses = 0;
     expect((await message("payment.succeeded", { payment_id: paymentId })).status).toBe(200);
     expect((await usageOf(token)).plan).toBe("plus");
 

@@ -15,6 +15,8 @@ export interface Limits {
   maxCallsPerTrialTask: number;
   /** Setup runs (the bot fetching the person's free Gemini key) per install, ever; they never use a demo task. */
   setupTasks: number;
+  /** Model calls of one setup run: it always goes the same short way. */
+  maxCallsPerSetupTask: number;
 }
 
 /** subs: a Play subscription. inapp: a one-time Play product (Own it), checked again every ONE_TIME_RECHECK_MS. */
@@ -172,7 +174,7 @@ export function setupRefusal(reserved: Reserved, limits: Limits): Refusal | null
     return { status: 402, body: { error: "setup_limit", message: "Paste your Gemini key yourself this time.", limit: limits.setupTasks } };
   }
   if (reserved.kind === "too_long") {
-    return { status: 429, body: { error: "task_too_long", message: "This task made too many model calls.", max_calls: limits.maxCallsPerTrialTask } };
+    return { status: 429, body: { error: "task_too_long", message: "This task made too many model calls.", max_calls: limits.maxCallsPerSetupTask } };
   }
   return null;
 }

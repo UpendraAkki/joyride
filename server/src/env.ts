@@ -20,9 +20,13 @@ export interface Env {
   TRIALS_PER_HOUR?: string;
   MAX_OUTPUT_TOKENS?: string;
   SETUP_TASKS?: string;
+  MAX_CALLS_PER_SETUP_TASK?: string;
   /** Where plans are on sale: "web", "play", both ("open"), or nowhere yet: early access, without plans and limits. */
   SALES?: string;
-  /** Our product IDs and Dodo's: "dothis_plus_monthly=pdt_...,dothis_own_it=pdt_...". */
+  /**
+   * Our product IDs and Dodo's: "dothis_plus_monthly=pdt_...,dothis_own_it=pdt_...". One of ours may stand there more
+   * than once: the last one is sold, the ones before it still count for whoever bought them.
+   */
   DODO_PRODUCTS?: string;
   /** https://test.dodopayments.com while trying it out. */
   DODO_API?: string;
