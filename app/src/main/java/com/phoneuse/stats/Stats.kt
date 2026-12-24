@@ -51,6 +51,11 @@ object Stats {
     @Volatile
     private var app: Context? = null
 
+    /** Google's library is just starting. */
+    @Volatile
+    var starting = false
+        private set
+
     fun count(step: Step, vararg facts: Fact) {
         if (available) counter.step(step.event, facts.associate { it.key to it.value })
     }
@@ -129,15 +134,18 @@ object Stats {
     private suspend fun decide(context: Context, yes: Boolean?) {
         _allowed.value = yes
         val sink = try {
+            starting = yes == true
             if (yes == false) counter.close()
             if (yes == true) GoogleSink.open(context) else null
         } catch (e: Exception) {
             // Counting must never be in the way of the app.
             Log.w("Stats", "counting is off: ${e.javaClass.simpleName}")
             null
-        } ?: return
-        // It drops the first screen while it still takes the app to be in the background.
-        delay(SETTLE_MS)
+        }
+        // It hears now which screen is in front, see PhoneUseApp.
+        if (sink != null) delay(SETTLE_MS)
+        starting = false
+        if (sink == null) return
         // A no that came meanwhile holds.
         if (_allowed.value != true) return
         counter.open(sink)

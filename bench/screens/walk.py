@@ -238,6 +238,8 @@ def counted():
 def counting(*expected):
     """The steps this part went through were counted, and nothing but our own words and numbers went with them."""
     time.sleep(3)
+    if "Cannot log screen view" in adb("logcat", "-d", "-v", "raw", "-s", "FA:W", timeout=60):
+        problem("a screen was not counted: Google's library takes the app to be in the background")
     seen = counted()
     (OUT / "counted.txt").write_text("\n".join(f"{n} {f}" for n, f in seen), encoding="utf-8")
     (OUT / "counting.txt").write_text(adb("logcat", "-d", "-v", "time", "-s", "FA:V", "FA-SVC:V", timeout=60), encoding="utf-8")
@@ -684,6 +686,13 @@ def buy_instead_of_a_key():
     time.sleep(1)
     shot("plans-pro-monthly")
     fetch()
+    # Whoever looks at the other plan finds the way back where it was.
+    tap("Plus")
+    time.sleep(1.2)
+    if find("Pro") != pro:
+        problem(f"with the other plan, the plans to choose from move: {pro} to {find('Pro')}")
+    tap("Pro")
+    time.sleep(1.2)
     tap("Yearly")
     if not to_checkout("Get Pro"):
         return
@@ -818,7 +827,9 @@ def plans_everywhere():
         time.sleep(4)
         shot(f"plans-{name}")
         if "small" in name:
-            sh("input swipe 360 800 360 300 400")
+            if not find("Yearly", 2):
+                problem("on a small phone with large text no price is in sight")
+            sh("input swipe 360 700 360 200 400")
             time.sleep(1)
             shot(f"plans-{name}-below")
         sh(off)

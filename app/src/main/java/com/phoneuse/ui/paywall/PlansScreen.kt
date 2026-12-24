@@ -10,7 +10,6 @@ import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VisibilityThreshold
@@ -62,8 +61,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -85,11 +86,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -108,6 +111,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
 import com.phoneuse.app.HostedPlan
 import com.phoneuse.app.TimeSaved
 import com.phoneuse.i18n.tr
@@ -152,16 +156,20 @@ fun PlansOverlay() {
     val shown = remember { MutableTransitionState(false) }
     shown.targetState = state.open
     if (!shown.currentState && !shown.targetState) return
+    // A window of its own starts with the phone's text size, not with the one set in the app.
+    val textSize = LocalDensity.current
     Dialog(Plans::back, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         WholeScreen()
-        AnimatedVisibility(
-            shown,
-            Modifier.fillMaxSize(),
-            // Without a bounce: past its place, the page would show what is under it.
-            enter = slideInVertically(spring(1f, 420f, IntOffset.VisibilityThreshold)) { it },
-            exit = slideOutVertically(spring(1f, 520f, IntOffset.VisibilityThreshold)) { it },
-            label = "plans",
-        ) { Pages(state) }
+        CompositionLocalProvider(LocalDensity provides textSize) {
+            AnimatedVisibility(
+                shown,
+                Modifier.fillMaxSize(),
+                // Without a bounce: past its place, the page would show what is under it.
+                enter = slideInVertically(spring(1f, 420f, IntOffset.VisibilityThreshold)) { it },
+                exit = slideOutVertically(spring(1f, 520f, IntOffset.VisibilityThreshold)) { it },
+                label = "plans",
+            ) { Pages(state) }
+        }
     }
 }
 
@@ -215,21 +223,30 @@ private fun Pages(state: Plans.State) {
 
 /**
  * A page: its words in the middle, scrolling where they don't fit, and what to tap always at the bottom, under the
- * thumb. The way out stays in sight at the top; [onBack] leads one page back instead.
+ * thumb. The way out stays in sight at the top; [onBack] leads one page back instead. Where it is tight (a small phone,
+ * large text) the [quiet] choices leave the bottom and come after the words, so that the words keep the room.
  */
 @Composable
-private fun Frame(onBack: (() -> Unit)? = null, buttons: @Composable ColumnScope.() -> Unit, words: @Composable ColumnScope.() -> Unit) {
+private fun Frame(
+    onBack: (() -> Unit)? = null,
+    buttons: @Composable ColumnScope.() -> Unit,
+    quiet: (@Composable () -> Unit)? = null,
+    words: @Composable ColumnScope.(tight: Boolean) -> Unit,
+) {
     val c = pu
     val scroll = rememberScrollState()
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val tight = maxHeight / LocalDensity.current.fontScale < 600.dp
         Column(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight).padding(horizontal = 20.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    content = words,
-                )
+                ) {
+                    words(tight)
+                    if (tight) quiet?.invoke()
+                }
             }
             Column(
                 Modifier
@@ -238,8 +255,10 @@ private fun Frame(onBack: (() -> Unit)? = null, buttons: @Composable ColumnScope
                     .drawBehind { if (scroll.canScrollForward) drawRect(c.line, size = Size(size.width, 1.dp.toPx())) }
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                content = buttons,
-            )
+            ) {
+                buttons()
+                if (!tight) quiet?.invoke()
+            }
         }
         if (onBack != null) RoundIcon(PuIcons.Back, tr("Back", "뒤로"), onBack, Modifier.align(Alignment.TopStart))
         RoundIcon(PuIcons.Close, tr("Close", "닫기"), Plans::close, Modifier.align(Alignment.TopEnd))
@@ -324,40 +343,54 @@ private fun ChoosePage(state: Plans.State) {
                 Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 fontSize = 13.5.sp, lineHeight = 18.sp, color = c.text2, textAlign = TextAlign.Center,
             )
+        },
+        quiet = {
             Links {
                 if (!state.ownAi && mine == null) TextLink(tr("Get my free key instead", "대신 내 무료 키 받기"), Plans::freeKey, color = c.accentText)
                 if (mine == null) TextLink(tr("Bring my plan back", "내 요금제 되찾기"), { Plans.bringBack(context) })
             }
         },
-    ) {
-        EyeCursor(EyeMood.HAPPY, Modifier.size(76.dp), glow = c.dark)
-        Spacer(Modifier.height(8.dp))
+    ) { tight ->
+        EyeCursor(EyeMood.HAPPY, Modifier.size(if (tight) 48.dp else 76.dp), glow = c.dark)
+        Spacer(Modifier.height(if (tight) 2.dp else 8.dp))
         Headline(title, Modifier.semantics { heading() })
         Sub(line)
-        PlanTabs(pick.pro, state.ownAi, { Plans.pick(Product.like(pick, it)) }, Modifier.padding(top = 18.dp))
-        AnimatedContent(
-            pick.pro,
-            Modifier.fillMaxWidth(),
-            transitionSpec = {
-                (fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fadeOut())) using SizeTransform(clip = false) { _, _ -> Motion.card(IntSize.VisibilityThreshold) }
-            },
-            contentAlignment = Alignment.TopCenter,
-            label = "planOffers",
-        ) { pro ->
-            Column(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    PlanWords.gives(pro, state.ownAi).forEach { Given(it) }
-                }
-                val month = price(if (pro) Product.PRO_MONTHLY else Product.PLUS_MONTHLY)
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    // Whoever has Plus for good needs no other way to pay for it.
-                    val offers = if (has == Product.OWN_IT && !pro) listOf(Product.OWN_IT) else Product.offers(pro)
-                    offers.forEach { p -> Offer(p, price(p), month, picked = p == pick, mine = p == has) { Plans.pick(p) } }
+        val at = animateFloatAsState(if (pick.pro) 0f else 1f, Motion.Page, label = "planTab")
+        PlanTabs(pick.pro, at, state.ownAi, { Plans.pick(Product.like(pick, it)) }, Modifier.padding(top = if (tight) 14.dp else 18.dp))
+        // Both plans lie here on top of each other, as high as the taller one: looking at the other one moves nothing
+        // around it, and lays out nothing either.
+        val ahead = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+        Box(Modifier.fillMaxWidth()) {
+            for (pro in listOf(true, false)) {
+                val seen = pro == pick.pro
+                Column(Modifier.fillMaxWidth().beside(seen, if (pro) -ahead else ahead) { if (pro) at.value else 1f - at.value }) {
+                    Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        PlanWords.gives(pro, state.ownAi).forEach { Given(it) }
+                    }
+                    val month = price(if (pro) Product.PRO_MONTHLY else Product.PLUS_MONTHLY)
+                    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        // Whoever has Plus for good needs no other way to pay for it.
+                        val offers = if (has == Product.OWN_IT && !pro) listOf(Product.OWN_IT) else Product.offers(pro)
+                        offers.forEach { p -> Offer(p, price(p), month, picked = p == pick, mine = p == has, enabled = seen) { Plans.pick(p) } }
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * One of two parts that share a place. [away] is 0 while it is the one [seen] and 1 while the other is: it goes to its
+ * [side] and fades, and only then the other comes.
+ */
+private fun Modifier.beside(seen: Boolean, side: Int, away: () -> Float): Modifier = this
+    .zIndex(if (seen) 1f else 0f)
+    .graphicsLayer {
+        val gone = away()
+        alpha = (1f - 2f * gone).coerceIn(0f, 1f)
+        translationX = side * gone * 32.dp.toPx()
+    }
+    .then(if (seen) Modifier else Modifier.clearAndSetSemantics { })
 
 /** Quiet choices side by side, or under each other where they don't fit. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -366,11 +399,10 @@ private fun Links(content: @Composable () -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.Center) { content() }
 }
 
-/** The two plans side by side; the light behind the one looked at glides over. */
+/** The two plans side by side; the light behind the one looked at glides over, as [at] goes from 0 (Pro) to 1 (Plus). */
 @Composable
-private fun PlanTabs(pro: Boolean, ownAi: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+private fun PlanTabs(pro: Boolean, at: State<Float>, ownAi: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val c = pu
-    val at = animateFloatAsState(if (pro) 0f else 1f, Motion.Page, label = "planTab")
     Row(
         modifier
             .fillMaxWidth()
@@ -424,7 +456,7 @@ private fun Given(text: String) {
 /** One way to pay. What is paid stands out; a year's part of a month is only a help beside it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Offer(p: Product, price: Price?, month: Price?, picked: Boolean, mine: Boolean, onPick: () -> Unit) {
+private fun Offer(p: Product, price: Price?, month: Price?, picked: Boolean, mine: Boolean, enabled: Boolean, onPick: () -> Unit) {
     val c = pu
     val shape = RoundedCornerShape(20.dp)
     val touch = remember { MutableInteractionSource() }
@@ -448,7 +480,7 @@ private fun Offer(p: Product, price: Price?, month: Price?, picked: Boolean, min
             .clip(shape)
             .background(fill)
             .border(if (picked) 2.dp else 1.dp, edge, shape)
-            .selectable(picked, touch, LocalIndication.current, role = Role.RadioButton, onClick = onPick)
+            .selectable(picked, touch, LocalIndication.current, enabled = enabled, role = Role.RadioButton, onClick = onPick)
             .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

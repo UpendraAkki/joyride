@@ -46,6 +46,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -63,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -431,6 +433,8 @@ fun KeySheet() {
     val scope = rememberCoroutineScope()
     val open = !inline && (asked || (state.phase != KeySetup.Phase.IDLE && state.phase != KeySetup.Phase.RUNNING))
     if (!open) return
+    // A window of its own starts with the phone's text size, not with the one set in the app.
+    val textSize = LocalDensity.current
     ModalBottomSheet(
         onDismissRequest = { scope.launch { KeySetup.dismiss() } },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -441,11 +445,13 @@ fun KeySheet() {
             Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(pu.inputBorder))
         },
     ) {
-        KeySteps(
-            AppGraph.settings, onSaved = {},
-            Modifier.verticalScroll(rememberScrollState()).imePadding().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 28.dp),
-            onLater = { scope.launch { KeySetup.dismiss() } },
-        )
+        CompositionLocalProvider(LocalDensity provides textSize) {
+            KeySteps(
+                AppGraph.settings, onSaved = {},
+                Modifier.verticalScroll(rememberScrollState()).imePadding().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 28.dp),
+                onLater = { scope.launch { KeySetup.dismiss() } },
+            )
+        }
     }
 }
 

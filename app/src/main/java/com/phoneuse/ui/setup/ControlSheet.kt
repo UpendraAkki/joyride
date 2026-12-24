@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -185,6 +187,8 @@ fun ControlSheet() {
         ControlGate.dismiss()
         runCatching { current.then() }
     }
+    // A window of its own starts with the phone's text size, not with the one set in the app.
+    val textSize = LocalDensity.current
     ModalBottomSheet(
         onDismissRequest = ControlGate::dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -195,10 +199,12 @@ fun ControlSheet() {
             Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(pu.inputBorder))
         },
     ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
-        ) {
-            ControlSteps(connected, onLater = ControlGate::dismiss)
+        CompositionLocalProvider(LocalDensity provides textSize) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
+            ) {
+                ControlSteps(connected, onLater = ControlGate::dismiss)
+            }
         }
     }
 }

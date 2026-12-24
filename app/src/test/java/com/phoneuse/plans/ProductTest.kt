@@ -43,6 +43,15 @@ class ProductTest {
     }
 
     @Test
+    fun aPriceInArabicHasThePagesDigitsAndItsSignTheRightWayRound() {
+        for (tag in listOf("ar", "ar-EG", "ar-AE", "ar-EG-u-nu-arab")) {
+            val shown = Product.PLUS_YEARLY.listPrice.shown(Locale.forLanguageTag(tag))
+            assertTrue("$tag: $shown", "59.99" in shown)
+            assertTrue("$tag: $shown", Regex("\u2066[^\u2069]*\\$[^\u2069]*\u2069").containsMatchIn(shown))
+        }
+    }
+
+    @Test
     fun aMonthsPartIsNeverLessThanWhatIsPaid() {
         assertEquals("$5", Product.PLUS_YEARLY.listPrice.aMonth().shown(Locale.US))
         assertEquals("$12.50", Product.PRO_YEARLY.listPrice.aMonth().shown(Locale.US))

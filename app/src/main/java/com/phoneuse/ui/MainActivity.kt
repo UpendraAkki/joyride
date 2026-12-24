@@ -288,10 +288,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        inFront = java.lang.ref.WeakReference(this)
         lastResumedAt = SystemClock.elapsedRealtime()
         resumeTick++
         // Maybe back from the page where a plan is paid.
         Plans.resumed(this)
+    }
+
+    override fun onPause() {
+        inFront = null
+        super.onPause()
     }
 
     override fun onStop() {
@@ -340,6 +346,16 @@ class MainActivity : ComponentActivity() {
         @Volatile
         var lastResumedAt: Long = 0L
             private set
+
+        /** The one that is in front now, if any. */
+        @Volatile
+        private var inFront: java.lang.ref.WeakReference<MainActivity>? = null
+
+        /** Tells [late], which registered too late to hear of it itself, that the app is in front; nothing if it isn't. */
+        fun tellIfInFront(late: android.app.Application.ActivityLifecycleCallbacks) {
+            val there = inFront?.get() ?: return
+            android.os.Handler(android.os.Looper.getMainLooper()).post { if (inFront?.get() === there) late.onActivityResumed(there) }
+        }
 
         /**
          * Brings the chat to the front showing [conversationId] (after a run that operated another app).

@@ -145,7 +145,9 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
         step = SetupStep.entries.firstOrNull { it.name == name } ?: SetupStep.HELLO
     }
     LaunchedEffect(Unit) { Stats.screen(Place.SETUP) }
-    LaunchedEffect(step) { step?.let { Stats.count(it.counted) } }
+    // The page this effect is for: by the time it runs, [step] may already be the next one, which has its own.
+    val page = step
+    LaunchedEffect(page) { page?.let { Stats.count(it.counted) } }
     fun leave(via: Via, then: () -> Unit) {
         Stats.count(Step.SETUP_LEFT, Fact.via(via))
         then()

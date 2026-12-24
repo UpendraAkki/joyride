@@ -3,6 +3,7 @@ package com.phoneuse.plans
 import com.phoneuse.i18n.tr
 import com.phoneuse.stats.Plan
 import java.math.BigDecimal
+import java.text.DecimalFormat
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
@@ -48,10 +49,15 @@ data class Price(val micros: Long, val currency: String) {
         val amount = BigDecimal.valueOf(micros, 6)
         val known = money ?: return "${amount.stripTrailingZeros().toPlainString()} $currency"
         val digits = known.defaultFractionDigits.coerceAtLeast(0)
-        return NumberFormat.getCurrencyInstance(locale).apply {
+        val arabic = locale.language == "ar"
+        // The digits every other number on the page has.
+        val written = if (arabic) Locale.Builder().setLocale(locale).setUnicodeLocaleKeyword("nu", "latn").build() else locale
+        return NumberFormat.getCurrencyInstance(written).apply {
             this.currency = known
             maximumFractionDigits = digits
             minimumFractionDigits = if (micros % WHOLE == 0L) 0 else digits
+            // "US$" is written from the left, also in a line that runs from the right; left alone, its "$" jumps to the front.
+            if (arabic && this is DecimalFormat) decimalFormatSymbols = decimalFormatSymbols.apply { currencySymbol = "\u2066$currencySymbol\u2069" }
         }.format(amount)
     }
 

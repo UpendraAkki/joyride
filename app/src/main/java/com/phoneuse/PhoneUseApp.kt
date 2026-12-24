@@ -24,6 +24,15 @@ class PhoneUseApp : Application() {
         com.phoneuse.stats.Stats.start(this)
     }
 
+    /**
+     * Google's counting library starts a while after the first screen, and until it hears of one it takes the app to be
+     * in the background and drops the screens it is given. So what it asks for here while it starts, it gets at once.
+     */
+    override fun registerActivityLifecycleCallbacks(callback: ActivityLifecycleCallbacks?) {
+        super.registerActivityLifecycleCallbacks(callback)
+        if (callback != null && com.phoneuse.stats.Stats.starting) com.phoneuse.ui.MainActivity.tellIfInFront(callback)
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         updateLanguage(newConfig)
