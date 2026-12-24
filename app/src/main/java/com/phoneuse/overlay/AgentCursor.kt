@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -161,14 +164,17 @@ fun AgentCursor(
             else -> mood
         }
         val sizePx = with(density) { CURSOR_SIZE.toPx() }
-        val e = entrance.value
-        val tip = curve(from ?: to, to, flight.value) + Offset(0f, (1f - e) * h * 0.35f)
+        // Where the tip is at this moment. Read while placing and drawing only: a glide composes nothing again.
+        val tipNow = { curve(from ?: to, to, flight.value) + Offset(0f, (1f - entrance.value) * h * 0.35f) }
         EyeCursor(
             shownMood,
             Modifier
                 .size(CURSOR_SIZE)
-                .offset { IntOffset((tip.x - sizePx * EYE_CURSOR_TIP).roundToInt(), (tip.y - sizePx * EYE_CURSOR_TIP).roundToInt()) }
                 .graphicsLayer {
+                    val e = entrance.value
+                    val tip = tipNow()
+                    translationX = tip.x - sizePx * EYE_CURSOR_TIP
+                    translationY = tip.y - sizePx * EYE_CURSOR_TIP
                     val s = 0.55f + 0.45f * e
                     scaleX = s
                     scaleY = s
@@ -177,6 +183,7 @@ fun AgentCursor(
             look = look,
             press = { press.value },
             glow = true,
+            calm = true,
         )
         // What the pill says: the agent's own words while it talks, else the action label for a moment.
         var labelFresh by remember { mutableStateOf(true) }
@@ -213,46 +220,46 @@ fun AgentCursor(
         if (visible) lastFace[0] = face
         val drawn = if (visible) face else lastFace[0]
         // The card's entrance and exit: a spring from 92% with a fade, from the cursor's side.
-        val appear by animateFloatAsState(if (visible) 1f else 0f, Motion.Card, label = "pill")
-        if (appear <= 0.01f) {
+        val appear = animateFloatAsState(if (visible) 1f else 0f, Motion.Card, label = "pill")
+        val gone by remember { derivedStateOf { appear.value <= 0.01f } }
+        // Touchable only while it speaks (or is being read): action labels come and go with the agent's own touches.
+        val readable = say != null || browsing
+        if (gone) {
             androidx.compose.runtime.SideEffect { onBubble(null) }
             return@BoxWithConstraints
         }
         var pill by remember { mutableStateOf(IntSize.Zero) }
         val gap = with(density) { 6.dp.toPx() }
         // Held, the card eases in from the screen's edges far enough for its arrows to show beside it.
-        val arrowRoom by animateFloatAsState(
-            if (pager?.held == true) with(density) { (CARD_ARROW_OUTSET + CARD_ARROW).toPx() } else 0f,
-            Motion.Soft,
-            label = "arrowRoom",
-        )
-        val edge = gap + arrowRoom
+        val roomWanted = if (pager?.held == true) with(density) { (CARD_ARROW_OUTSET + CARD_ARROW).toPx() } else 0f
+        val arrowRoom = animateFloatAsState(roomWanted, Motion.Soft, label = "arrowRoom")
         // Level with the eyes, on whichever side has room. A card too wide for either side goes under the cursor (over
         // it near the bottom of the screen): pushed in from the edge, it used to sit on top of the cursor.
-        val eyesY = tip.y + sizePx * (10f / 28f - EYE_CURSOR_TIP) * 1.6f
-        val cursorLeft = tip.x - sizePx * EYE_CURSOR_TIP
-        val cursorRight = cursorLeft + sizePx
-        val cursorTop = tip.y - sizePx * EYE_CURSOR_TIP
-        val cursorBottom = cursorTop + sizePx
-        val rightX = cursorRight + gap
-        val leftX = cursorLeft - gap - pill.width
-        fun fits(s: CardSide) = when (s) {
-            CardSide.RIGHT -> rightX + pill.width <= w - gap
-            CardSide.LEFT -> leftX >= gap
-            CardSide.BELOW -> cursorBottom + gap + pill.height <= h - gap
-            CardSide.ABOVE -> cursorTop - gap - pill.height >= gap
+        fun fits(s: CardSide, tip: Offset): Boolean {
+            val left = tip.x - sizePx * EYE_CURSOR_TIP
+            val top = tip.y - sizePx * EYE_CURSOR_TIP
+            return when (s) {
+                CardSide.RIGHT -> left + sizePx + gap + pill.width <= w - gap
+                CardSide.LEFT -> left - gap - pill.width >= gap
+                CardSide.BELOW -> top + sizePx + gap + pill.height <= h - gap
+                CardSide.ABOVE -> top - gap - pill.height >= gap
+            }
         }
-        fun at(s: CardSide): Offset {
+        fun at(s: CardSide, tip: Offset, room: Float): Offset {
+            val left = tip.x - sizePx * EYE_CURSOR_TIP
+            val top = tip.y - sizePx * EYE_CURSOR_TIP
+            val eyesY = tip.y + sizePx * (10f / 28f - EYE_CURSOR_TIP) * 1.6f
             val rawX = when (s) {
-                CardSide.RIGHT -> rightX
-                CardSide.LEFT -> leftX
-                else -> (cursorLeft + cursorRight) / 2f - pill.width / 2f
+                CardSide.RIGHT -> left + sizePx + gap
+                CardSide.LEFT -> left - gap - pill.width
+                else -> left + sizePx / 2f - pill.width / 2f
             }
             val rawY = when (s) {
-                CardSide.BELOW -> cursorBottom + gap
-                CardSide.ABOVE -> cursorTop - gap - pill.height
+                CardSide.BELOW -> top + sizePx + gap
+                CardSide.ABOVE -> top - gap - pill.height
                 else -> eyesY - pill.height / 2f
             }
+            val edge = gap + room
             return Offset(
                 rawX.coerceIn(edge, (w - pill.width - edge).coerceAtLeast(edge)),
                 rawY.coerceIn(gap, (h - pill.height - gap).coerceAtLeast(gap)),
@@ -263,24 +270,29 @@ fun AgentCursor(
         val keptAvoid = remember(to) { arrayOfNulls<com.phoneuse.screen.Bounds>(1) }
         if (avoid != null) keptAvoid[0] = avoid
         val outline = avoid ?: keptAvoid[0]
-        fun clearOf(s: CardSide, a: com.phoneuse.screen.Bounds?) = a == null || at(s).let { o ->
-            o.x >= a.right || o.x + pill.width <= a.left || o.y >= a.bottom || o.y + pill.height <= a.top
+        // The side is picked for where the cursor is going, so the card never swaps sides on the way. In order: clear of
+        // both the outline and the reply bar; then of the bar alone (under it, the card cannot be read at all); then the
+        // first side that fits (right, left, below, above).
+        val side by remember(outline, keepClear, w, h, sizePx) {
+            derivedStateOf {
+                fun clearOf(s: CardSide, a: com.phoneuse.screen.Bounds?) = a == null || at(s, to, 0f).let { o ->
+                    o.x >= a.right || o.x + pill.width <= a.left || o.y >= a.bottom || o.y + pill.height <= a.top
+                }
+                CardSide.entries.firstOrNull { fits(it, to) && clearOf(it, outline) && clearOf(it, keepClear) }
+                    ?: CardSide.entries.firstOrNull { fits(it, to) && clearOf(it, keepClear) }
+                    ?: CardSide.entries.firstOrNull { fits(it, to) }
+                    ?: CardSide.ABOVE
+            }
         }
-        // In order: clear of both the outline and the reply bar; then of the bar alone (under it, the card cannot be
-        // read at all); then the first side that fits (right, left, below, above).
-        val side = CardSide.entries.firstOrNull { fits(it) && clearOf(it, outline) && clearOf(it, keepClear) }
-            ?: CardSide.entries.firstOrNull { fits(it) && clearOf(it, keepClear) }
-            ?: CardSide.entries.firstOrNull { fits(it) }
-            ?: CardSide.ABOVE
-        val (px, py) = at(side)
         val maxWidth = with(density) { (w * 0.68f).toDp() }
         Box(
             Modifier
-                .offset { IntOffset(px.roundToInt(), py.roundToInt()) }
+                .offset { at(side, tipNow(), arrowRoom.value).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
                 .onSizeChanged { pill = it }
                 .graphicsLayer {
-                    alpha = if (capturing) 0f else appear.coerceIn(0f, 1f)
-                    val s = 0.92f + 0.08f * appear
+                    val a = appear.value
+                    alpha = if (capturing) 0f else a.coerceIn(0f, 1f)
+                    val s = 0.92f + 0.08f * a
                     scaleX = s
                     scaleY = s
                     transformOrigin = when (side) {
@@ -320,9 +332,14 @@ fun AgentCursor(
                 )
             }
         }
-        // Touchable only while it speaks (or is being read): action labels come and go with the agent's own touches.
-        val box = if ((say != null || browsing) && pill != IntSize.Zero) BubbleBox(px.roundToInt(), py.roundToInt(), pill.width, pill.height) else null
-        androidx.compose.runtime.SideEffect { onBubble(box) }
+        // The touch layer goes straight to where the card will rest, instead of moving its window along on every frame.
+        val latestOnBubble by rememberUpdatedState(onBubble)
+        LaunchedEffect(readable, roomWanted, w, h) {
+            snapshotFlow {
+                if (!readable || pill == IntSize.Zero) null
+                else at(side, to, roomWanted).let { BubbleBox(it.x.roundToInt(), it.y.roundToInt(), pill.width, pill.height) }
+            }.collect { latestOnBubble(it) }
+        }
     }
 }
 

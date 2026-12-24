@@ -4,7 +4,9 @@ import com.phoneuse.i18n.tr
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
@@ -13,6 +15,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,6 +69,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -87,8 +93,10 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.ui.chat.CardHeader
 import com.phoneuse.ui.chat.ConfirmDetails
 import com.phoneuse.ui.chat.OptionButtons
+import com.phoneuse.ui.chat.VoiceBars
 import com.phoneuse.ui.chat.confirmCopy
 import com.phoneuse.ui.chat.look
+import com.phoneuse.ui.chat.rememberVoiceLevel
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.glass
 import com.phoneuse.ui.theme.ButtonPair
@@ -98,6 +106,7 @@ import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.SendCircle
+import com.phoneuse.ui.theme.motionOff
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
 
@@ -111,30 +120,43 @@ private const val CORNER_DP = 36f
 private const val EDGE_DP = 2f
 private const val GLOW_DP = 14f
 
-/** The glow around the screen while the agent works; [shown] false fades it out (the run is over). */
+/**
+ * The glow around the screen while the agent works; [shown] false fades it out (the run is over). Each time the agent
+ * starts to think it swells once, slowly, and again every few seconds if it takes long. In between it holds still, so
+ * the phone is not made to draw the whole screen over and over while an app under it needs the time.
+ */
 @Composable
 fun BorderGlow(phase: AgentPhase, shown: Boolean = true) {
     val visible = animateFloatAsState(if (shown) 1f else 0f, Motion.fade(), label = "glow")
-    if (!shown && visible.value <= 0.01f) return
-    val pulsing = phase == AgentPhase.THINKING
-    // The animation exists only while THINKING; its value is read in the graphics layer (no recomposition).
-    val animated: State<Float>? = if (pulsing) {
-        rememberInfiniteTransition(label = "border").animateFloat(
-            initialValue = 0.5f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse),
-            label = "borderAlpha",
-        )
-    } else {
-        null
+    val gone by remember { derivedStateOf { visible.value <= 0.01f } }
+    if (!shown && gone) return
+    val thinking = phase == AgentPhase.THINKING
+    val swell = remember { Animatable(GLOW_REST) }
+    LaunchedEffect(thinking) {
+        if (!thinking || motionOff()) {
+            swell.animateTo(GLOW_REST, tween(300))
+            return@LaunchedEffect
+        }
+        while (true) {
+            swell.animateTo(1f, tween(650, easing = Motion.EaseOut))
+            swell.animateTo(GLOW_REST, tween(1100, easing = LinearOutSlowInEasing))
+            delay(GLOW_PAUSE_MS)
+        }
     }
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = (animated?.value ?: 0.75f) * visible.value }
+            .graphicsLayer {
+                // Fades each ring by itself: a layer as big as the screen would be filled and blended on every frame.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = swell.value * visible.value
+            }
             .drawBehind { drawInnerGlow() },
     )
 }
+
+private const val GLOW_REST = 0.62f
+private const val GLOW_PAUSE_MS = 2_600L
 
 private fun DrawScope.drawInnerGlow() {
     val edge = EDGE_DP.dp.toPx()
@@ -389,6 +411,7 @@ private fun CompactDock(
     val shape = RoundedCornerShape(28.dp)
     val context = LocalContext.current
     val liveOn by com.phoneuse.live.LiveVoice.on.collectAsState()
+    val listening by com.phoneuse.live.LiveVoice.listening.collectAsState()
     val heard by com.phoneuse.live.LiveVoice.heard.collectAsState()
     val notice by com.phoneuse.live.LiveVoice.notice.collectAsState()
     val working = state.phase == AgentPhase.THINKING || state.phase == AgentPhase.ACTING
@@ -448,7 +471,8 @@ private fun CompactDock(
                     .semantics { contentDescription = if (liveOn) tr("Turn off live voice", "라이브 음성 끄기") else tr("Turn on live voice", "라이브 음성 켜기") },
                 contentAlignment = Alignment.Center,
             ) {
-                if (liveOn) Waveform() else Icon(PuIcons.Mic, null, tint = Color(0xFFFFFFFF), modifier = Modifier.size(20.dp))
+                if (liveOn) VoiceBars(rememberVoiceLevel(true), listening, Color.White, Modifier.fillMaxSize(), bar = 3.dp, gap = 2.5.dp)
+                else Icon(PuIcons.Mic, null, tint = Color(0xFFFFFFFF), modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f, fill = false).widthIn(min = 96.dp), contentAlignment = Alignment.CenterStart) {
@@ -618,6 +642,9 @@ private fun ReplyBar(
     }
 }
 
+private const val RIPPLE_MS = 1_000
+private const val RIPPLE_REST_MS = 700L
+
 /**
  * The folded bar: a 48 dp dark orb at the bottom. While the agent works, three blue dots ripple inside it; with Live
  * on, a blue ring shows it is listening. One tap opens the full bar.
@@ -626,21 +653,27 @@ private fun ReplyBar(
 private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit, onDrag: (Boolean, Float, Float) -> Unit) {
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
-    val pop by animateFloatAsState(if (entered) 1f else 0f, Motion.Card, label = "orb")
-    val loop = androidx.compose.animation.core.rememberInfiniteTransition(label = "dots")
-    val t by loop.animateFloat(
-        0f, 1f,
-        androidx.compose.animation.core.infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "t",
-    )
+    val pop = animateFloatAsState(if (entered) 1f else 0f, Motion.Card, label = "orb")
+    // One ripple, a rest, the next one; read while drawing only, and still when nothing is going on.
+    val ripple = remember { Animatable(0f) }
+    LaunchedEffect(working) {
+        ripple.snapTo(0f)
+        if (!working || motionOff()) return@LaunchedEffect
+        while (true) {
+            ripple.animateTo(1f, tween(RIPPLE_MS, easing = LinearEasing))
+            ripple.snapTo(0f)
+            delay(RIPPLE_REST_MS)
+        }
+    }
     Box(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(bottom = 16.dp)
             .graphicsLayer {
-                scaleX = 0.6f + 0.4f * pop
-                scaleY = 0.6f + 0.4f * pop
-                alpha = pop.coerceIn(0f, 1f)
+                val p = pop.value
+                scaleX = 0.6f + 0.4f * p
+                scaleY = 0.6f + 0.4f * p
+                alpha = p.coerceIn(0f, 1f)
             }
             .size(48.dp)
             .glass(CircleShape, elevation = 10.dp)
@@ -650,18 +683,14 @@ private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit, onDrag: (Boo
             .semantics { contentDescription = tr("Show controls: voice and typing. Drag to move", "조작 보기: 음성, 입력. 끌어서 옮기기") },
         contentAlignment = Alignment.Center,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(width = 23.dp, height = 11.dp)) {
+            val r = 2.5.dp.toPx()
+            val step = 9.dp.toPx()
             for (i in 0 until 3) {
-                // Each dot lifts and brightens a third of a beat after the one before it.
-                val phase = ((t - i / 3f) % 1f + 1f) % 1f
-                val lift = if (working) kotlin.math.sin(phase * Math.PI).toFloat().coerceAtLeast(0f) else 0f
-                Box(
-                    Modifier
-                        .graphicsLayer { translationY = -lift * 3.dp.toPx() }
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF67B3FF).copy(alpha = 0.45f + 0.55f * lift)),
-                )
+                // Each dot lifts and brightens a little after the one before it.
+                val part = (ripple.value * 1.6f - i * 0.3f).coerceIn(0f, 1f)
+                val lift = kotlin.math.sin(part * Math.PI).toFloat()
+                drawCircle(Color(0xFF67B3FF).copy(alpha = 0.45f + 0.55f * lift), r, Offset(r + i * step, center.y - lift * 3.dp.toPx()))
             }
         }
     }
@@ -755,36 +784,6 @@ internal fun CursorGrab(onGrab: (Int, Float, Float) -> Unit) {
     )
 }
 
-/** Four bars that follow the voice. They move only while there is sound, so an idle bar costs nothing. */
-@Composable
-private fun Waveform() {
-    val level by com.phoneuse.live.LiveVoice.level.collectAsState()
-    val listening by com.phoneuse.live.LiveVoice.listening.collectAsState()
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (i in 0 until 4) {
-            val shape = WAVE_SHAPE[i]
-            val target = if (listening) 5f + 15f * (level * shape).coerceIn(0f, 1f) else 4f
-            val h by animateFloatAsState(target, tween(110), label = "wave$i")
-            Box(Modifier.width(3.dp).height(h.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFFFFFFF).copy(alpha = if (listening) 1f else 0.5f)))
-        }
-    }
-}
-
-private val WAVE_SHAPE = floatArrayOf(0.7f, 1.3f, 1.0f, 0.6f)
-
-/** A small orange dot that breathes while the agent works. */
-@Composable
-private fun IslandDot(live: Boolean) {
-    val alpha: Float = if (live) {
-        val t = rememberInfiniteTransition(label = "island")
-        val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "islandDot")
-        a
-    } else {
-        0.6f
-    }
-    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFE4572E).copy(alpha = alpha)))
-}
-
 @Composable
 private fun StatusHeader(phase: AgentPhase, onStop: (() -> Unit)?, onCollapse: () -> Unit) {
     val c = pu
@@ -837,16 +836,15 @@ private fun StopChip(onStop: () -> Unit) {
 /** A 9dp dot in the text colour with a soft blue halo that breathes while the agent works. */
 @Composable
 private fun StatusDot(live: Boolean) {
-    val halo: Float = if (live) {
-        val t = rememberInfiniteTransition(label = "dot")
-        val a by t.animateFloat(0.10f, 0.26f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "halo")
-        a
+    val halo: State<Float> = if (live) {
+        rememberInfiniteTransition(label = "dot").animateFloat(0.10f, 0.26f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "halo")
     } else {
-        0.16f
+        remember { mutableFloatStateOf(0.16f) }
     }
-    Box(Modifier.size(19.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(19.dp).clip(CircleShape).background(Halo.copy(alpha = halo)))
-        Box(Modifier.size(9.dp).clip(CircleShape).background(pu.text))
+    val ink = pu.text
+    Canvas(Modifier.size(19.dp)) {
+        drawCircle(Halo.copy(alpha = halo.value))
+        drawCircle(ink, radius = 4.5.dp.toPx())
     }
 }
 
@@ -907,7 +905,6 @@ private fun InputPill(
                 keyboardActions = KeyboardActions(onSend = { onSend() }),
             )
         }
-        if (text.isBlank()) com.phoneuse.live.LiveChip()
         IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = onVoice, tint = c.textSub, modifier = Modifier.size(48.dp))
         if (stopInPill && text.isBlank()) {
             Box(

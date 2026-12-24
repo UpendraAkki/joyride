@@ -759,7 +759,7 @@ object PointMode {
                     true
                 },
         ) {
-            EyeCursor(if (thinking) EyeMood.THINK else m, Modifier.size(CURSOR_DP.dp), press = { press }, glow = true)
+            EyeCursor(if (thinking) EyeMood.THINK else m, Modifier.size(CURSOR_DP.dp), press = { press }, glow = true, calm = true)
         }
     }
 

@@ -76,7 +76,7 @@ class UsageMeterTest {
         assertEquals("12 requests today", UsageWords.title(m))
         assertEquals("1 request today", UsageWords.title(m.copy(used = 1)))
         assertEquals("12 today", UsageWords.pill(m))
-        assertEquals("You're on your own key, so there's no limit from us.", UsageWords.sub(m, now, india))
+        assertEquals("You're using your own AI, so there's no limit from us.", UsageWords.sub(m, now, india))
     }
 
     @Test

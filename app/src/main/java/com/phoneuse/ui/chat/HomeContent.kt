@@ -54,8 +54,8 @@ import com.phoneuse.today.TodayLayout
 import com.phoneuse.today.TodayTile
 import com.phoneuse.ui.home.NudgeCards
 import com.phoneuse.ui.theme.DisplayStyle
-import com.phoneuse.ui.theme.MascotMood
-import com.phoneuse.ui.theme.Mood
+import com.phoneuse.ui.theme.EyeCursor
+import com.phoneuse.ui.theme.EyeMood
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.enter
 import com.phoneuse.ui.theme.pu
@@ -275,7 +275,7 @@ internal val TASK_COLORS = listOf(Color(0xFF347AFF), Color(0xFF5C4CDB), Color(0x
 private fun HomeHello() {
     val c = pu
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        MascotMood(Mood.HELLO, Modifier.enter(0, rise = 28.dp).size(100.dp), label = tr("DoThis bot saying hi", "인사하는 DoThis bot"))
+        EyeCursor(EyeMood.IDLE, Modifier.enter(0, rise = 28.dp).size(100.dp), glow = c.dark, label = tr("DoThis bot saying hi", "인사하는 DoThis bot"))
         Text(
             tr("What can I do for you?", "뭘 해 드릴까요?"),
             Modifier.enter(1).padding(top = 10.dp).semantics { heading() },

@@ -55,6 +55,13 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
+        // What testers install: the debug build's key and code at the speed people will get. Android runs a debuggable
+        // app several times slower and skips its precompiled code, so a debug build is no way to judge smoothness.
+        create("demo") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            matchingFallbacks += "debug"
+        }
     }
 
     compileOptions {
@@ -85,7 +92,6 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.text.google.fonts)
-    implementation(libs.lottie.compose)
     implementation(libs.activity.compose)
     implementation(libs.fragment) // A library brings 1.1.0, too old for registerForActivityResult (release lint).
     implementation(libs.coroutines.android)

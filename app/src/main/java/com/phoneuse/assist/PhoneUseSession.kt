@@ -62,9 +62,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -703,14 +703,14 @@ private fun SuggestionRow(s: AssistSuggestion, onClick: () -> Unit) {
 @Composable
 private fun SuggestionSkeleton() {
     val c = pu
-    val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
+    val pulse = rememberInfiniteTransition(label = "skeleton").animateFloat(
         initialValue = 0.45f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
         label = "pulse",
     )
     Column(
-        Modifier.padding(horizontal = 8.dp, vertical = 10.dp).alpha(pulse),
+        Modifier.padding(horizontal = 8.dp, vertical = 10.dp).graphicsLayer { alpha = pulse.value },
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         listOf(0.7f, 0.55f, 0.62f).forEach { w ->

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AuthMode
+import com.phoneuse.app.KeySetup
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.auth.PlanConfig
 import com.phoneuse.ui.theme.ButtonKind
@@ -101,7 +102,7 @@ object UsageText {
     }
 }
 
-/** Board Usage: the way to the ChatGPT plan's usage, the last 7 days of requests, and the usage switches. */
+/** Board Usage: the usage bar, the way to the ChatGPT plan's usage, the last 7 days of requests, and the usage switches. */
 @Composable
 fun UsageScreen(
     settings: SettingsStore,
@@ -138,6 +139,8 @@ fun UsageScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // The one answer people come for: how much is used, how much is left, what comes next.
+            rememberUsageMeter()?.let { UsageCard(it, onAddKey = KeySetup::ask) }
             // The plan's usage only applies to ChatGPT sign-in; with an API key only request counts are shown.
             if (authMode == AuthMode.CHATGPT) PlanUsageCard()
             RequestsCard(days)

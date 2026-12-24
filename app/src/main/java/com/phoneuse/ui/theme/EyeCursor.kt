@@ -110,6 +110,9 @@ private fun pose(mood: EyeMood): Pose = when (mood) {
 /** The face changes softly, with a touch of bounce. */
 private val FACE = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow)
 
+/** A look from one side to the other: quick, and settled at once. */
+private val GLANCE = spring<Float>(dampingRatio = 0.85f, stiffness = 260f, visibilityThreshold = 0.01f)
+
 /** Breaths after it appears or its mood changes. Then it holds still between blinks: a still picture costs no battery. */
 private const val BREATHS = 4
 
@@ -127,6 +130,8 @@ fun EyeCursor(
     press: () -> Float = { 0f },
     glow: Boolean = false,
     label: String? = null,
+    /** Over other apps: it does not breathe, so the phone draws nothing between blinks and glances. */
+    calm: Boolean = false,
 ) {
     val target = pose(mood)
     val open = animateFloatAsState(target.open, FACE, label = "open")
@@ -141,21 +146,23 @@ fun EyeCursor(
     )
     val breath = remember { Animatable(0f) }
     LaunchedEffect(mood) {
-        if (motionOff()) return@LaunchedEffect
+        if (calm || motionOff()) return@LaunchedEffect
         val slow = tween<Float>(if (mood == EyeMood.SLEEPY) 3600 else 2400, easing = FastOutSlowInEasing)
         repeat(BREATHS) {
             breath.animateTo(1f, slow)
             breath.animateTo(0f, slow)
         }
     }
-    // Thinking eyes wander a little, never still.
+    // Thinking eyes glance about as real ones do: a quick look, a rest, another look. Nothing is drawn while they rest.
     val drift = remember { Animatable(0f) }
     val thinking = mood == EyeMood.THINK
     LaunchedEffect(thinking) {
         if (thinking && !motionOff()) {
+            var side = -1f
             while (true) {
-                drift.animateTo(1f, tween(1700, easing = FastOutSlowInEasing))
-                drift.animateTo(-1f, tween(1700, easing = FastOutSlowInEasing))
+                delay(Random.nextLong(450, 1100))
+                drift.animateTo(side * (0.55f + 0.45f * Random.nextFloat()), GLANCE)
+                side = -side
             }
         } else {
             drift.animateTo(0f, tween(300))
@@ -194,7 +201,7 @@ fun EyeCursor(
                         rotate(tilt.value, middle) {
                             drawImage(body)
                             translate(PAD * u, PAD * u) {
-                                val at = gaze.value + Offset(drift.value * 0.35f, 0f)
+                                val at = gaze.value + Offset(drift.value * 0.8f, 0f)
                                 val lids = open.value * lid.value * (1f - 0.35f * squash)
                                 drawEye(LEFT_EYE, u, lids, scale.value, happy.value, at)
                                 drawEye(RIGHT_EYE, u, lids, scale.value * (1f + bigRight.value), happy.value, at)

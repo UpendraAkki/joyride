@@ -3,7 +3,6 @@ fragment = "1.9.1"
 agp = "9.5.3"
 kotlin = "2.5.0"
 composeBom = "2026.09.00"
-lottie = "6.7.1"
 coroutines = "1.11.0"
 serialization = "1.13.0"
 okhttp = "5.5.1"
@@ -29,7 +28,6 @@ compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-text-google-fonts = { module = "androidx.compose.ui:ui-text-google-fonts" }
-lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }

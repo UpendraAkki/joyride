@@ -89,7 +89,7 @@ object UsageWords {
         UsageMeter.Plan.PRO -> m.resetsAt?.let { tr("Starts over on ${day(it, zone)}", "${day(it, zone)}에 새로 시작해요") }
         UsageMeter.Plan.OWN_KEY ->
             if (m.out && m.resetsAt != null) startsOver(m.resetsAt, now, zone)
-            else tr("You're on your own key, so there's no limit from us.", "내 키로 쓰고 있어서 저희 쪽 제한은 없어요.")
+            else tr("You're using your own AI, so there's no limit from us.", "내 AI를 쓰고 있어서 저희 쪽 제한은 없어요.")
     }
 
     /** The few words of the home's small pill. */

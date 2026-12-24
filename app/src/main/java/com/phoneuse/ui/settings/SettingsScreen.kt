@@ -100,6 +100,9 @@ import com.phoneuse.ui.theme.PuRadio
 import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.Segmented
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.usage.UsageBar
+import com.phoneuse.ui.usage.rememberUsageMeter
+import com.phoneuse.usage.UsageWords
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -1082,19 +1085,24 @@ private fun CompatibleField(value: String, onChange: (String) -> Unit, placehold
     }
 }
 
+/** How much is used, with the bar; a tap opens Usage. */
 @Composable
 private fun UsageSummary(onOpenUsage: () -> Unit) {
     val c = pu
-    Row(
+    val meter = rememberUsageMeter()
+    Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClickLabel = tr("View usage", "사용량 보기"), onClick = onOpenUsage)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(tr("Usage", "사용량"), Modifier.weight(1f), fontSize = 14.sp, color = c.text)
-        Text("›", fontSize = 13.5.sp, color = c.textSub)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(meter?.let { UsageWords.title(it) } ?: tr("Usage", "사용량"), Modifier.weight(1f), fontSize = 14.sp, color = c.text)
+            Text("›", fontSize = 13.5.sp, color = c.textSub)
+        }
+        if (meter?.fraction != null) UsageBar(meter, Modifier.fillMaxWidth(), height = 8.dp)
     }
 }
 
