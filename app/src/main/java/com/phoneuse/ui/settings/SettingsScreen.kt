@@ -1322,6 +1322,19 @@ private fun PermissionRows(permissions: List<PermissionStatus>) {
             }
         }
     }
+    // Some payment and banking apps refuse to open while the bot is on: one tap switches it off for now.
+    val on by com.phoneuse.service.PhoneUseAccessibilityService.connected.collectAsState()
+    if (on) {
+        Spacer(Modifier.height(10.dp))
+        Group {
+            SubRow(
+                tr("A payment app won't open?", "결제 앱이 안 열리나요?"),
+                tr("Some refuse to work while I'm switched on. Tap to switch me off for now; switch me on again here afterwards.", "제가 켜져 있으면 안 열리는 앱이 있어요. 누르면 잠시 꺼져요. 끝나면 여기서 다시 켜 주세요."),
+                { com.phoneuse.service.PayBreak.pause(context) },
+                first = true,
+            )
+        }
+    }
 }
 
 /**

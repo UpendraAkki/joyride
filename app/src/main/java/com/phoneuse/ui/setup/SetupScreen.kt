@@ -113,13 +113,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** The first run, one thing at a time: what it is, what it needs, that it works, how to keep going, where to start. */
+/**
+ * The first run, one thing at a time: what it is, what it needs, that it works, where to start. How to keep going
+ * (KEY) comes only once the free tasks are gone: nobody is asked for work while there is something free left to try.
+ */
 private enum class SetupStep(val counted: Step) {
     HELLO(Step.SETUP_HELLO), CONTROL(Step.SETUP_CONTROL), TASK(Step.SETUP_TASK), KEY(Step.SETUP_KEY), DONE(Step.SETUP_ALL_SET)
 }
 
 /** The steps drawn as pieces at the top. The first and last page are a hello and a goodbye, not work. */
-private val COUNTED = listOf(SetupStep.CONTROL, SetupStep.TASK, SetupStep.KEY)
+private val COUNTED = listOf(SetupStep.CONTROL, SetupStep.TASK)
 
 /** How long "control is on" is shown before the next page. */
 private const val CONTROL_SHOWN_MS = 1_100L
@@ -129,8 +132,8 @@ private const val LOOK_FIRST_MS = 4_000L
 
 /**
  * What a new person sees first: [SetupStep.HELLO] shows what the bot does, CONTROL switches it on, TASK does one real
- * thing on this phone with nothing to sign up for, KEY gets the person's own free key so it can go on, and DONE hands
- * over the one button to remember. The page is kept, so a trip to Android's settings or a restart comes back to it.
+ * thing on this phone with nothing to sign up for, KEY (only with no free task left) gets the person's own free key so
+ * it can go on, and DONE hands over the one button to remember. The page is kept, so a trip to Android's settings or a restart comes back to it.
  *
  * [onDone] shows the home, [onTalk] the home already listening, [onOtherAi] the settings for other AIs.
  */
@@ -161,6 +164,8 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
     // Pro needs no key: its page is skipped, or left once the plans over it are closed.
     val pro = HostedPlan.usage.collectAsState().value?.plan == "pro"
     val plansOpen by remember { Plans.state.map { it.open } }.collectAsState(false)
+    // The key is asked for when nothing free is left, never before: the other free tasks are theirs to try first.
+    val out = rememberUsageMeter()?.out == true
     LaunchedEffect(step, pro, plansOpen) { if (step == SetupStep.KEY && pro && !plansOpen) go(SetupStep.DONE) }
     // Whether plans are on sale is known by the time the key page may offer one.
     LaunchedEffect(step == SetupStep.TASK || step == SetupStep.KEY) {
@@ -193,7 +198,7 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
                 when (shown) {
                     SetupStep.HELLO -> HelloPage { go(if (connected) SetupStep.TASK else SetupStep.CONTROL) }
                     SetupStep.CONTROL -> ControlPage(connected, onNext = { go(SetupStep.TASK) }, onLater = { leave(Via.LATER, onDone) })
-                    SetupStep.TASK -> TaskPage(settings) { go(if (pro) SetupStep.DONE else SetupStep.KEY) }
+                    SetupStep.TASK -> TaskPage(settings) { go(if (pro || !out) SetupStep.DONE else SetupStep.KEY) }
                     SetupStep.KEY -> KeyPage(settings, onNext = { go(SetupStep.DONE) }, onOtherAi = { leave(Via.OTHER_AI, onOtherAi) })
                     SetupStep.DONE -> DonePage({ leave(Via.TALK, onTalk) }, { leave(Via.LOOK, onDone) })
                 }
@@ -546,6 +551,16 @@ private fun DonePage(onTalk: () -> Unit, onLook: () -> Unit) {
             Spacer(Modifier.height(18.dp))
             Title(tr("You're all set", "준비 끝!"), Modifier.enter(1))
             Sub(tr("From now on, just tap the blue button and tell me what you need.", "이제 파란 버튼을 누르고 필요한 걸 말해 주세요."), Modifier.enter(2))
+            // What is still free, said where the person decides what to ask next.
+            val meter = rememberUsageMeter()
+            val left = meter?.left ?: 0
+            if (meter?.plan == com.phoneuse.usage.UsageMeter.Plan.FREE_TASKS && left > 0) {
+                Sub(
+                    if (left == 1) tr("One free task left: ask me anything.", "무료 작업이 1개 남았어요. 뭐든 시켜 보세요.")
+                    else tr("$left free tasks left: ask me anything.", "무료 작업이 ${left}개 남았어요. 뭐든 시켜 보세요."),
+                    Modifier.enter(3),
+                )
+            }
             CountingQuestion(Modifier.enter(3).padding(top = 26.dp))
         }
         Confetti(Modifier.fillMaxSize())

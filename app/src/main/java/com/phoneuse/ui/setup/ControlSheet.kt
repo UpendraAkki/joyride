@@ -268,6 +268,19 @@ internal fun ControlSteps(
         tried = true
         ControlGate.openSettings(context)
     }
+    // Back from Android's settings with the switch still off: it was most likely greyed out, so the way past that
+    // opens by itself instead of waiting to be found.
+    val owner = remember(context) { lifecycleOf(context) }
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && tried && !blocked && !PhoneUseAccessibilityService.connected.value) {
+                blocked = true
+                Stats.count(Step.CONTROL_HELP, Fact.via(via))
+            }
+        }
+        owner?.lifecycle?.addObserver(watch)
+        onDispose { owner?.lifecycle?.removeObserver(watch) }
+    }
     val phase = if (connected) ControlPhase.DONE else if (tried) ControlPhase.TRIED else ControlPhase.ASK
     frame(
         {
@@ -327,6 +340,16 @@ internal fun ControlSteps(
 }
 
 private enum class ControlPhase { ASK, TRIED, DONE }
+
+/** The activity these steps are shown in, to know when the person comes back to it. */
+private fun lifecycleOf(context: Context): androidx.lifecycle.LifecycleOwner? {
+    var at: Context? = context
+    while (at != null) {
+        if (at is androidx.lifecycle.LifecycleOwner) return at
+        at = (at as? android.content.ContextWrapper)?.baseContext
+    }
+    return null
+}
 
 @Composable
 internal fun Headline(text: String, modifier: Modifier = Modifier) {

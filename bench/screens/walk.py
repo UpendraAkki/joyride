@@ -264,8 +264,6 @@ def quick_start():
     service_on()
     tap("Skip this", 20)
     time.sleep(1)
-    tap("Maybe later")
-    time.sleep(1)
     tap("Look around first")
     time.sleep(2)
     shot("home-after-skipping")
@@ -324,17 +322,14 @@ def first_task():
     shot("it-worked")
 
 
-def key_page():
+def all_set():
+    """After the first task nobody is asked for a key: two free tasks are left, and the home comes next."""
     tap("Next")
-    time.sleep(2)
-    shot("key")
-    if tap("I have a key", 5):
-        time.sleep(1.5)
-        shot("key-own")
-        tap("Get one for me instead", 5)
-        time.sleep(1)
-    tap("Maybe later")
     time.sleep(2.5)
+    if find("Get my free key", 2):
+        problem("a key is asked for while free tasks are left")
+    if not find("free tasks left", 5):
+        problem("the last page doesn't say what is still free")
     shot("all-set")
     cost("all-set page")
     tap("Look around first")
@@ -365,7 +360,7 @@ def home():
         time.sleep(1)
     counting(
         "setup_hello", "control_asked", "control_agreed", "control_help", "control_on", "setup_task",
-        "task_started", "task_done", "first_task_done", "setup_key", "key_offered", "key_own", "key_later", "setup_all_set",
+        "task_started", "task_done", "first_task_done", "setup_all_set",
         "setup_left", "screen_view",
     )
 
@@ -421,6 +416,11 @@ def used_up():
     if tap("Get my free key", 8):
         time.sleep(2)
         shot("used-up-key")
+        if tap("I have a key", 5):
+            time.sleep(1.5)
+            shot("used-up-key-own")
+            tap("Get one for me instead", 5)
+            time.sleep(1)
 
 
 def ask(words, name, seconds):
@@ -567,9 +567,6 @@ def first_run_small():
         shot("small-pick")
         tap("Skip this")
         time.sleep(2)
-        shot("small-key")
-        tap("Maybe later")
-        time.sleep(2)
         shot("small-all-set")
         early = [name for name, _ in counted()[before:]]
         if early:
@@ -647,27 +644,20 @@ def to_checkout(button):
 
 
 def buy_instead_of_a_key():
-    """Someone in the first run who would rather pay than fetch a key: from the key page to a plan that works."""
+    """Someone whose free tasks are gone and who would rather pay than fetch a key: from the plans to one that works."""
     ready_browser()
-    switch(sales="on")
-    open_app()
-    if not tap("Let's go", 25):
+    switch(sales="on", used=3)
+    quick_start()
+    before = count("used up")
+    fetch = ask("check my battery", "plans-open", 14)
+    if fetch is None:
         return
-    time.sleep(1.5)
-    service_on()
-    tap("Skip this", 20)
-    time.sleep(2.5)
-    shot("key-page-while-on-sale")
-    at = find("Skip the key with Pro", 8)
-    if at is None:
-        return problem("the key page doesn't offer the way without a key")
-    time.sleep(1)
-    fetch = record("plans-open", 5)
-    time.sleep(1)
-    touch(*at)
-    time.sleep(2.5)
-    shot("plans")
+    if not wait_for("used up", before, 15):
+        problem("a fourth free task was not refused")
     fetch()
+    if not find("Let's keep going!", 8):
+        return problem("with the free tasks used up, the plans don't open by themselves")
+    shot("plans")
     # The two plans side by side, filmed: this is where people compare, so it has to be smooth.
     pro, plus, monthly = find("Pro"), find("Plus"), find("Monthly")
     if not (pro and plus and monthly):
@@ -705,11 +695,6 @@ def buy_instead_of_a_key():
         problem("a paid plan isn't shown as on")
     shot("pro-is-on")
     tap("Let's go")
-    time.sleep(2)
-    if not find("You're all set", 10):
-        problem("with Pro bought on the key page, the first run doesn't go on")
-    shot("all-set-with-pro")
-    tap("Look around first")
     time.sleep(2)
     shot("home-with-pro")
 
@@ -868,7 +853,7 @@ def crashes():
 
 
 PARTS = {
-    "first": (first_run, first_task, key_page, home),
+    "first": (first_run, first_task, all_set, home),
     "work": (quick_start, thinking, question, approval, used_up),
     "looks": (quick_start, stop, settings_pages, small_and_large, first_run_small, speed),
     "buy": (buy_instead_of_a_key, my_plan, used_up_then_bought, bring_back, plans_everywhere),

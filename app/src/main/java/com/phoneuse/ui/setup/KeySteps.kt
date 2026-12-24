@@ -224,9 +224,9 @@ internal fun KeySteps(
                     KeyPage.SAVED -> 3
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StepLine(1, tr("I open Google AI Studio", "제가 Google AI Studio를 열어요"), at)
-                    StepLine(2, tr("You sign in and tap Copy", "로그인하고 복사를 눌러 주세요"), at)
-                    StepLine(3, tr("I put the key in the box and save it", "제가 키를 상자에 넣고 저장해요"), at)
+                    StepLine(1, tr("I open Google's page", "제가 Google 페이지를 열어요"), at)
+                    StepLine(2, tr("You sign in to Google and tap Copy", "Google에 로그인하고 복사를 눌러 주세요"), at)
+                    StepLine(3, tr("I bring it back here and save it", "제가 여기로 가져와 저장해요"), at)
                 }
             }
             AnimatedVisibility(
@@ -302,8 +302,8 @@ internal fun KeySteps(
 @Composable
 private fun words(page: KeyPage, message: String?): Pair<String, String> = when (page) {
     KeyPage.OFFER -> tr("Keep me going, free", "무료로 계속 쓰세요") to tr(
-        "Google gives everyone a free AI key with a fresh amount every day. I'll take you to it, and we get it together.",
-        "Google은 누구에게나 매일 새로 채워지는 무료 AI 키를 줘요. 제가 안내할 테니 같이 받아요.",
+        "Google lets everyone use its AI for free, with a fresh amount every day. You sign in to Google once, and I do the rest.",
+        "Google은 누구나 매일 새로 채워지는 만큼 AI를 무료로 쓰게 해 줘요. Google에 한 번 로그인하면 나머지는 제가 해요.",
     )
     KeyPage.OWN -> tr("Put your key here", "키를 여기에 넣어 주세요") to (message ?: tr(
         "Any Gemini key from Google AI Studio works. It stays on this phone, encrypted.",

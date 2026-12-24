@@ -218,9 +218,10 @@ fun HomeContent(
 }
 
 /**
- * The three first tasks: each works on a phone with nothing set up, decides something on its own, and ends with
- * something useful, so a person sees in a minute what the bot can do. None sends, buys or deletes anything. Written
- * the way a person would ask, since the words show in the chat.
+ * The three first tasks: each is a problem nearly everyone with a phone has, stays inside Android's own settings (so
+ * it works on a phone with nothing set up, and is quick), and ends with something useful, so a person sees in a
+ * minute what the bot can do. None sends, buys, deletes or changes anything without being asked. Written the way a
+ * person would ask, since the words show in the chat.
  */
 internal val DEMOS get() = listOf(
     QuickAction(
@@ -229,29 +230,29 @@ internal val DEMOS get() = listOf(
             "Why is my phone slow? Look at storage and battery in Settings, find the cause, and give me the three safest things to clear and how much each frees up. Don't delete anything.",
             "폰이 왜 느릴까? 설정에서 저장공간과 배터리를 보고 원인을 찾아서, 가장 안전하게 지울 수 있는 3가지와 각각 얼마나 확보되는지 알려줘. 아무것도 지우지는 마.",
         ),
-        { PuIcons.Bolt },
+        { PuIcons.Phone },
         note = tr("Checks storage and battery, finds the cause", "저장공간과 배터리를 보고 원인을 찾아요"),
         counted = Task.SLOW_PHONE,
     ),
     QuickAction(
-        tr("Find a café I can walk to", "걸어갈 만한 카페 찾기"),
+        tr("What's draining my battery?", "배터리가 왜 빨리 닳을까?"),
         tr(
-            "Find a well-rated café I can walk to that's open now. Compare a few, pick the best one for working on a laptop, tell me why in one line, and start walking directions to it.",
-            "지금 열려 있고 걸어갈 수 있는 평점 좋은 카페를 찾아줘. 몇 곳을 비교해서 노트북 작업하기 가장 좋은 곳을 골라 이유를 한 줄로 말해 주고, 그곳까지 도보 길안내를 시작해줘.",
+            "What's draining my battery? Look at battery usage in Settings, tell me the three apps that used the most since the last charge, and the one change that would help most. Don't change anything.",
+            "배터리가 왜 빨리 닳을까? 설정에서 배터리 사용량을 보고, 마지막 충전 뒤 가장 많이 쓴 앱 3개와 가장 도움이 될 한 가지 변경을 알려줘. 아무것도 바꾸지는 마.",
         ),
-        { PuIcons.Pin },
-        note = tr("Compares a few, then starts directions", "몇 곳을 비교하고 길안내를 시작해요"),
-        counted = Task.CAFE,
+        { PuIcons.Bolt },
+        note = tr("Finds what drains it most", "가장 많이 닳게 하는 걸 찾아요"),
+        counted = Task.BATTERY,
     ),
     QuickAction(
-        tr("Rain tomorrow? Wake me earlier", "내일 비 오면 더 일찍 깨우기"),
+        tr("Stop the alerts that nag me", "귀찮은 알림 끄기"),
         tr(
-            "Check tomorrow morning's weather where I am. If it's going to rain, set a new alarm 15 minutes before my earliest alarm tomorrow and label it 'Rain, leave early'. If not, just tell me the forecast.",
-            "내일 아침 여기 날씨를 확인해줘. 비가 오면 내일 가장 이른 알람보다 15분 먼저 새 알람을 맞추고 이름을 '비, 일찍 출발'로 해줘. 비가 안 오면 예보만 알려줘.",
+            "Which apps send me the most notifications? Look at the notification settings, show me the five that send the most, and ask me which ones to turn off. Don't turn anything off before I answer.",
+            "어떤 앱이 알림을 가장 많이 보내? 알림 설정을 보고 가장 많이 보내는 앱 5개를 보여 주고, 어떤 걸 끌지 물어봐. 내가 답하기 전에는 아무것도 끄지 마.",
         ),
-        { PuIcons.Calendar },
-        note = tr("Checks the weather, sets the alarm if needed", "날씨를 보고 필요하면 알람을 맞춰요"),
-        counted = Task.RAIN,
+        { PuIcons.Lines },
+        note = tr("Finds the noisiest apps, asks before silencing", "가장 시끄러운 앱을 찾고, 끄기 전에 물어봐요"),
+        counted = Task.ALERTS,
     ),
 )
 

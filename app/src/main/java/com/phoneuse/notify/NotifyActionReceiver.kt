@@ -31,6 +31,7 @@ class NotifyActionReceiver : BroadcastReceiver() {
         fun signed(key: String) = LaunchToken.of(context).verify(LaunchToken.notifyAction(action, key), token)
         when (action) {
             ACTION_STOP -> if (signed("run")) AppGraph.runner.stop()
+            ACTION_PAUSE -> if (signed("pause")) com.phoneuse.service.PayBreak.pause(context)
             ACTION_APPROVE, ACTION_DENY, ACTION_OPTION -> {
                 val key = intent.getStringExtra(EXTRA_KEY) ?: return
                 val option = intent.getIntExtra(EXTRA_OPTION, -1)
@@ -112,6 +113,7 @@ class NotifyActionReceiver : BroadcastReceiver() {
         private const val QUEUE_WAIT_MS = 10 * 60_000L
         private val queueScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         const val ACTION_STOP = "com.phoneuse.notify.STOP"
+        const val ACTION_PAUSE = "com.phoneuse.notify.PAUSE"
         const val ACTION_APPROVE = "com.phoneuse.notify.APPROVE"
         const val ACTION_DENY = "com.phoneuse.notify.DENY"
         const val ACTION_OPTION = "com.phoneuse.notify.OPTION"

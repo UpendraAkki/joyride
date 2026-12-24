@@ -99,6 +99,7 @@ object ArabicStrings {
         Template(Regex("Our server didn't answer \\((\\d+)\\)\\. Try again in a minute\\.")) {
             "لم يستجب خادمنا (${it.groupValues[1]}). حاول مرة أخرى بعد دقيقة."
         },
+        Template(Regex("(\\d) free tasks left: ask me anything\\.")) { "بقيت ${it.groupValues[1]} مهام مجانية: اطلب مني أي شيء." },
         // the plans
         Template(Regex("Your free tasks are done, and I've saved you about (.+) so far\\. Choose how we go on\\.")) {
             "انتهت مهامك المجانية، ووفّرت عليك نحو ${part(it.groupValues[1])} حتى الآن. اختر كيف نواصل."

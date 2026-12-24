@@ -84,7 +84,7 @@ enum class Ai {
 }
 
 /** Which task it was: one the app suggests, fetching a key, or the person's own (then nothing more is known). */
-enum class Task { OWN, KEY, SLOW_PHONE, CAFE, RAIN, CATCH_UP, WEEKEND, RIDE_HOME }
+enum class Task { OWN, KEY, SLOW_PHONE, CAFE, RAIN, CATCH_UP, WEEKEND, RIDE_HOME, BATTERY, ALERTS }
 
 /** The plan someone has or picks. */
 enum class Plan {

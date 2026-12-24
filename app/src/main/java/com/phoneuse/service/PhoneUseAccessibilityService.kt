@@ -106,6 +106,8 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             refreshIgnoredWindows()
         }
+        // A payment app that may refuse to open while the bot is on: the way to switch it off is offered, once.
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) PayBreak.seen(this, e.packageName)
         // IdleWaiter keeps only the event types that mean the app's screen changed.
         idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
         // The person scrolling or leaving the app takes the reply's outline away.

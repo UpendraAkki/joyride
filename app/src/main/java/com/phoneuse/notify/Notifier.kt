@@ -60,6 +60,8 @@ object Notifier {
         REMINDERS("phoneuse_reminders", NotificationManager.IMPORTANCE_HIGH, "Reminders", "알림", quietable = false),
         // A routine held while the phone was locked, offered on unlock: high, so it pops up and is one tap away.
         ROUTINE_READY("phoneuse_routine_ready", NotificationManager.IMPORTANCE_HIGH, "Routine ready to start", "시작할 루틴"),
+        // Help at the moment it is needed (a payment app that won't open with the bot on): quiet, and rare.
+        TIPS("phoneuse_tips", NotificationManager.IMPORTANCE_DEFAULT, "Tips", "도움말", silent = true),
         ;
 
         val label: String get() = tr(en, ko)
@@ -348,6 +350,12 @@ object Notifier {
     }
 
     fun cancelProgress(context: Context) = cancel(context, TAG_PROGRESS, 0)
+
+    /** "Switch me off": the bot's break for a payment app ([com.phoneuse.service.PayBreak]). */
+    fun pauseAction(context: Context): Notification.Action = Notification.Action.Builder(
+        null, tr("Switch me off", "저를 끄기"),
+        broadcast(context, NotifyActionReceiver.ACTION_PAUSE, "pause", mutable = false) {},
+    ).build()
 
     // ---- buttons ---------------------------------------------------------------------------------
 

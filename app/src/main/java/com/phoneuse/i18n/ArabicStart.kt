@@ -72,9 +72,10 @@ internal val arabicStart: Map<String, String> = mapOf(
     "Open App info" to "افتح معلومات التطبيق",
     "On" to "مفعَّل",
     // the free key (ui/setup/KeySteps.kt, app/KeySetup.kt)
-    "I open Google AI Studio" to "أفتح Google AI Studio",
-    "You sign in and tap Copy" to "تسجّل الدخول وتنسخ المفتاح",
-    "I put the key in the box and save it" to "أضع المفتاح في مكانه وأحفظه",
+    "I open Google's page" to "أفتح صفحة Google",
+    "You sign in to Google and tap Copy" to "تسجّل الدخول إلى Google وتنقر «نسخ»",
+    "I bring it back here and save it" to "أعود به إلى هنا وأحفظه",
+    "One free task left: ask me anything." to "بقيت مهمة مجانية واحدة: اطلب مني أي شيء.",
     "Get my free key" to "احصل على مفتاحي المجاني",
     "I have a key" to "لديّ مفتاح",
     "Maybe later" to "ربما لاحقاً",
@@ -91,8 +92,8 @@ internal val arabicStart: Map<String, String> = mapOf(
     "Open AI Studio" to "افتح AI Studio",
     "I copied it: paste" to "نسختُه: ألصقه",
     "Keep me going, free" to "أبقِني أعمل مجاناً",
-    "Google gives everyone a free AI key with a fresh amount every day. I'll take you to it, and we get it together." to
-        "تمنح Google الجميع مفتاح ذكاء اصطناعي مجانياً برصيد يتجدد كل يوم. سآخذك إليه ونحصل عليه معاً.",
+    "Google lets everyone use its AI for free, with a fresh amount every day. You sign in to Google once, and I do the rest." to
+        "تتيح Google للجميع استخدام ذكائها الاصطناعي مجاناً برصيد يتجدد كل يوم. تسجّل الدخول إلى Google مرة واحدة، وأنا أتولى الباقي.",
     "Put your key here" to "ضع مفتاحك هنا",
     "Any Gemini key from Google AI Studio works. It stays on this phone, encrypted." to
         "يصلح أي مفتاح Gemini من Google AI Studio. ويبقى على هذا الهاتف مشفَّراً.",
@@ -124,6 +125,14 @@ internal val arabicStart: Map<String, String> = mapOf(
     "Why is my phone slow? Look at storage and battery in Settings, find the cause, and give me the three safest things to clear and how much each frees up. Don't delete anything." to
         "لماذا هاتفي بطيء؟ راجع التخزين والبطارية في الإعدادات، واعرف السبب، وأخبرني بأكثر ثلاثة أشياء يمكن حذفها بأمان وكم توفّر كلٌّ منها. لا تحذف أي شيء.",
     "Checks storage and battery, finds the cause" to "يفحص التخزين والبطارية ويجد السبب",
+    "What's draining my battery?" to "لماذا تنفد بطاريتي بسرعة؟",
+    "What's draining my battery? Look at battery usage in Settings, tell me the three apps that used the most since the last charge, and the one change that would help most. Don't change anything." to
+        "لماذا تنفد بطاريتي بسرعة؟ راجع استخدام البطارية في الإعدادات، وأخبرني بأكثر ثلاثة تطبيقات استهلاكاً منذ آخر شحن، وبالتغيير الواحد الأكثر فائدة. لا تغيّر أي شيء.",
+    "Finds what drains it most" to "يجد أكثر ما يستنزفها",
+    "Stop the alerts that nag me" to "أوقف الإشعارات المزعجة",
+    "Which apps send me the most notifications? Look at the notification settings, show me the five that send the most, and ask me which ones to turn off. Don't turn anything off before I answer." to
+        "ما التطبيقات التي ترسل لي أكثر الإشعارات؟ راجع إعدادات الإشعارات، واعرض عليّ أكثر خمسة إرسالاً، واسألني أيّها أوقف. لا توقف شيئاً قبل أن أجيب.",
+    "Finds the noisiest apps, asks before silencing" to "يجد أكثر التطبيقات إزعاجاً ويسأل قبل إسكاتها",
     "Find a café I can walk to" to "مقهى أصل إليه مشياً",
     "Find a well-rated café I can walk to that's open now. Compare a few, pick the best one for working on a laptop, tell me why in one line, and start walking directions to it." to
         "ابحث عن مقهى ذي تقييم جيد ومفتوح الآن أصل إليه مشياً. قارن بين عدة مقاهٍ، واختر الأفضل للعمل على الحاسوب المحمول، وأخبرني بالسبب في سطر واحد، ثم ابدأ اتجاهات المشي إليه.",

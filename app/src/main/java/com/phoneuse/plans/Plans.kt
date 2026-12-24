@@ -43,7 +43,7 @@ object Plans {
         val why: Why = Why.SETTINGS,
         val page: Page = Page.CHOOSE,
         /** What is picked, being paid for, or on now. */
-        val pick: Product = Product.PRO_YEARLY,
+        val pick: Product = Product.PRO_MONTHLY,
         /** Waiting for the shop. */
         val busy: Boolean = false,
         /** What to say about the last thing they tapped. */
@@ -82,7 +82,7 @@ object Plans {
         // On an AI of their own, Plus is what they lack; without one, or with its day used up, Pro just works.
         scope.launch {
             if (!runCatching { ownAi() }.getOrDefault(false)) return@launch
-            _state.update { it.copy(ownAi = true, pick = if (why == Why.DAY_USED_UP || mine != null) it.pick else Product.PLUS_YEARLY) }
+            _state.update { it.copy(ownAi = true, pick = if (why == Why.DAY_USED_UP || mine != null) it.pick else Product.PLUS_MONTHLY) }
         }
     }
 
