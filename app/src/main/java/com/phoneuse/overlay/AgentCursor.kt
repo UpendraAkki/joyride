@@ -175,7 +175,7 @@ fun AgentCursor(
                     alpha = e.coerceIn(0f, 1f)
                 },
             look = look,
-            press = press.value,
+            press = { press.value },
             glow = true,
         )
         // What the pill says: the agent's own words while it talks, else the action label for a moment.

@@ -1,5 +1,6 @@
 package com.phoneuse.screen
 
+import com.phoneuse.auth.KeyShapes
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -46,11 +47,8 @@ object TreeCompressor {
     /** What an API key on screen is replaced with in the model's text. */
     const val KEY_HIDDEN = "[key hidden]"
 
-    /** API keys as providers print them: Google (AIza + 35), OpenAI and Anthropic (sk-...). */
-    private val API_KEY = Regex("""AIza[0-9A-Za-z_\-]{35}|\bsk-[A-Za-z0-9_\-]{20,}""")
-
     /** True when [text] holds something that looks like an API key. */
-    fun hasKey(text: String): Boolean = API_KEY.containsMatchIn(text)
+    fun hasKey(text: String): Boolean = KeyShapes.hasKey(text)
 
     fun compress(s: ScreenSnapshot, maxElements: Int = 300): CompressedScreen {
         val entries = ArrayList<Entry>()
@@ -219,7 +217,10 @@ object TreeCompressor {
     private val SURFACE_SUFFIXES = listOf("SurfaceView", "TextureView", "VideoView", "PlayerView")
 
     private fun normalize(raw: String): String =
-        API_KEY.replace(raw, KEY_HIDDEN).replace(Regex("\\s+"), " ").trim().replace('"', '\'')
+        KeyShapes.hide(raw, KEY_HIDDEN).replace(SPACES, " ").trim().replace('"', '\'')
+
+    /** Compiled once: every label of every screen read goes through [normalize]. */
+    private val SPACES = Regex("\\s+")
 
     /** Cuts to [MAX_LABEL] chars ending in "...", never splitting a surrogate pair. */
     private fun truncate(t: String): String {

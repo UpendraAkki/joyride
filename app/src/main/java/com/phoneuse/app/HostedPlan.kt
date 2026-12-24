@@ -8,14 +8,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
  * DoThis bot's own AI and plans (the server in /server, on Cloudflare). Free: live tasks on the person's own key,
@@ -44,7 +46,8 @@ object HostedPlan {
     /** Shortcuts a free install may save; past it, saving opens the plans (shortcuts already saved keep working). */
     const val FREE_SHORTCUTS = 3
 
-    data class Usage(val plan: String, val used: Int, val limit: Int)
+    /** The server's count for this install or plan. [resetsAt] (epoch ms) is when it starts over; null when it never does. */
+    data class Usage(val plan: String, val used: Int, val limit: Int, val resetsAt: Long? = null)
 
     private val _usage = MutableStateFlow<Usage?>(null)
     val usage: StateFlow<Usage?> = _usage
@@ -115,7 +118,13 @@ object HostedPlan {
     private const val PREFS = "hosted_plan"
 
     private fun prefs(context: Context) = context.applicationContext.also { appContext = it }.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .also { p -> if (_sales.value == null) _sales.value = p.getBoolean("sales", false) }
+        .also { p ->
+            if (_sales.value == null) _sales.value = p.getBoolean("sales", false)
+            // The last count, so the bar is there at once after a start and offline; [refresh] corrects it.
+            if (_usage.value == null) p.getString("plan", null)?.takeIf { p.contains("limit") }?.let { plan ->
+                _usage.compareAndSet(null, Usage(plan, p.getInt("used", 0), p.getInt("limit", 0), p.getLong("resets_at", 0L).takeIf { it > 0 }))
+            }
+        }
 
     fun token(context: Context): String? = prefs(context).getString("token", null)
 
@@ -128,7 +137,10 @@ object HostedPlan {
         return plan == "plus" || plan == "pro" || plan == "byok"
     }
 
-    private val http by lazy { OkHttpClient() }
+    /** The app's client (its connections and threads), with short waits: nothing here may hold a screen up for long. */
+    private val http by lazy {
+        AppGraph.http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
+    }
     private val json = Json { ignoreUnknownKeys = true }
     private val JSON_TYPE = "application/json".toMediaType()
 
@@ -178,7 +190,14 @@ object HostedPlan {
                 if (it.isSuccessful) json.parseToJsonElement(it.body!!.string()).jsonObject["sales"]?.jsonPrimitive?.booleanOrNull?.let(::setSales)
             }
         }
-        val token = token(context) ?: return@withContext
+        readUsage(context)
+    }
+
+    /** Reads the count again: after every task on our AI, so the usage bar is right as soon as the task ends. */
+    suspend fun refreshUsage(context: Context) = withContext(Dispatchers.IO) { readUsage(context) }
+
+    private fun readUsage(context: Context) {
+        val token = token(context) ?: return
         runCatching {
             http.newCall(Request.Builder().url(BASE + "usage").header("Authorization", "Bearer $token").build()).execute().use {
                 if (it.isSuccessful) read(json.parseToJsonElement(it.body!!.string()).jsonObject)
@@ -240,7 +259,11 @@ object HostedPlan {
     private fun read(o: JsonObject) {
         o["sales"]?.jsonPrimitive?.booleanOrNull?.let(::setSales)
         val plan = o["plan"]?.jsonPrimitive?.content ?: return
-        _usage.value = Usage(plan, o["used"]?.jsonPrimitive?.intOrNull ?: 0, o["limit"]?.jsonPrimitive?.intOrNull ?: 0)
-        appContext?.let { prefs(it).edit().putString("plan", plan).apply() }
+        val resetsAt = o["resets_at"]?.jsonPrimitive?.contentOrNull?.let { at -> runCatching { Instant.parse(at).toEpochMilli() }.getOrNull() }
+        val now = Usage(plan, o["used"]?.jsonPrimitive?.intOrNull ?: 0, o["limit"]?.jsonPrimitive?.intOrNull ?: 0, resetsAt)
+        _usage.value = now
+        appContext?.let {
+            prefs(it).edit().putString("plan", plan).putInt("used", now.used).putInt("limit", now.limit).putLong("resets_at", resetsAt ?: 0L).apply()
+        }
     }
 }

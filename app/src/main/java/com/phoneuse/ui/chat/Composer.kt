@@ -2,11 +2,14 @@ package com.phoneuse.ui.chat
 
 import com.phoneuse.i18n.tr
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +21,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,9 +50,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phoneuse.live.LiveVoice
+import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.theme.IconBtn
+import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.SendCircle
@@ -55,12 +65,16 @@ import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.VoiceBar
 import com.phoneuse.ui.voice.rememberDraftVoiceInput
 
+/** What sits at the end of the input: one button at a time, for the one thing that makes sense now. */
+private enum class EndSlot { NONE, LIVE, SEND, STOP }
+
 /**
- * The pill-shaped input from the boards: the + attach button (× while the attach sheet is open), multi-line
- * text, 🎤, and a 44dp round send button that becomes ■ stop while the agent runs. Typing while it runs steers
+ * The pill-shaped input: the + attach button (× while the attach sheet is open), multi-line text, and one round button
+ * that is whatever helps now: Live while there is nothing to send, Send once there is, Stop while the agent runs. On
+ * the [home] the big Live button above takes the voice, so the input stays plain. Typing while the agent runs steers
  * it (the small arrow sends the text). [hasAttachments] lets a message without text be sent.
- * 🎤 listens in place. The pill turns into [VoiceBar] (waveform, live words, × and ✓) and returns the
- * recognised segment to the editable draft.
+ * There is always one way to speak: Live, or (without control, or during a task) 🎤, which listens in place: the pill
+ * turns into [VoiceBar] (waveform, live words, × and ✓) and returns the words to the editable draft.
  */
 @Composable
 fun Composer(
@@ -75,6 +89,7 @@ fun Composer(
     onStop: () -> Unit,
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
+    home: Boolean = false,
     attachOpen: Boolean = false,
     onAttach: (() -> Unit)? = null,
     hasAttachments: Boolean = false,
@@ -91,6 +106,16 @@ fun Composer(
     // A confirmation hides the mic. Keep the words that were already visible.
     LaunchedEffect(voice, showMic) { if (!showMic) voice.interrupt() }
     val hasText = value.text.isNotBlank()
+    val controlOn by PhoneUseAccessibilityService.connected.collectAsState()
+    val liveOn by LiveVoice.on.collectAsState()
+    val slot = when {
+        running -> EndSlot.STOP
+        hasText || hasAttachments -> EndSlot.SEND
+        home -> EndSlot.NONE
+        controlOn && !liveOn && showMic -> EndSlot.LIVE
+        else -> EndSlot.SEND
+    }
+    val dictation = showMic && !home && !liveOn && slot != EndSlot.LIVE && !(controlOn && hasText)
     val shape = RoundedCornerShape(26.dp)
     val border by animateColorAsState(
         when {
@@ -148,29 +173,40 @@ fun Composer(
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         )
                     }
-                    if (!hasText) com.phoneuse.live.LiveChip()
-                    if (showMic) IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = voice::toggle, tint = c.textSub)
+                    if (dictation) IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = voice::toggle, tint = c.textSub)
                     if (running && hasText) IconBtn(PuIcons.Send, tr("Send instruction", "지시 보내기"), onSend, tint = c.text, iconSize = 20.dp)
-                    if (running) {
-                        StopCircle(onStop)
-                    } else {
-                        Box {
-                            var later by remember { mutableStateOf(false) }
-                            SendCircle(onSend, enabled = hasText || hasAttachments, onLongClick = onSendLater?.takeIf { hasText }?.let { { later = true } })
-                            androidx.compose.material3.DropdownMenu(later, { later = false }) {
-                                Text(tr("Do it for me later", "나중에 해 주기"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontSize = 13.sp, color = c.textSub)
-                                LATER_WHEN.forEach { (label, phrase) ->
-                                    androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text(label) },
-                                        onClick = { later = false; onSendLater?.invoke(phrase) },
-                                    )
-                                }
-                                if (onPoint != null) {
-                                    androidx.compose.material3.HorizontalDivider()
-                                    androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text(tr("Point at something on screen…", "화면에서 가리키기…")) },
-                                        onClick = { later = false; onPoint() },
-                                    )
+                    AnimatedContent(
+                        targetState = slot,
+                        transitionSpec = {
+                            (fadeIn(Motion.fade()) + scaleIn(Motion.Card, initialScale = 0.5f)) togetherWith
+                                (fadeOut(Motion.fadeOut()) + scaleOut(Motion.Page, targetScale = 0.5f)) using
+                                SizeTransform(clip = false) { _, _ -> Motion.card(IntSize.VisibilityThreshold) }
+                        },
+                        contentAlignment = Alignment.Center,
+                        label = "composerEnd",
+                    ) { shown ->
+                        when (shown) {
+                            EndSlot.NONE -> Spacer(Modifier.height(44.dp))
+                            EndSlot.LIVE -> LiveButton()
+                            EndSlot.STOP -> StopCircle(onStop)
+                            EndSlot.SEND -> Box {
+                                var later by remember { mutableStateOf(false) }
+                                SendCircle(onSend, enabled = hasText || hasAttachments, onLongClick = onSendLater?.takeIf { hasText }?.let { { later = true } })
+                                androidx.compose.material3.DropdownMenu(later, { later = false }) {
+                                    Text(tr("Do it for me later", "나중에 해 주기"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontSize = 13.sp, color = c.textSub)
+                                    LATER_WHEN.forEach { (label, phrase) ->
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = { later = false; onSendLater?.invoke(phrase) },
+                                        )
+                                    }
+                                    if (onPoint != null) {
+                                        androidx.compose.material3.HorizontalDivider()
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(tr("Point at something on screen…", "화면에서 가리키기…")) },
+                                            onClick = { later = false; onPoint() },
+                                        )
+                                    }
                                 }
                             }
                         }

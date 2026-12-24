@@ -2,14 +2,18 @@ package com.phoneuse.app
 
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.phoneuse.auth.KeyShapes
 import com.phoneuse.i18n.tr
+import com.phoneuse.model.ModelException
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.ui.MainActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,27 +32,34 @@ import kotlinx.coroutines.withTimeoutOrNull
 object KeySetup {
     enum class Phase { IDLE, RUNNING, CHECKING, DONE, NEED_PASTE, FAILED }
 
-    data class State(val phase: Phase, val message: String? = null)
+    /** [preview] is the key found, as it may be shown: its two ends ([KeyShapes.masked]). */
+    data class State(val phase: Phase, val message: String? = null, val preview: String? = null)
 
     private val _state = MutableStateFlow(State(Phase.IDLE))
     val state: StateFlow<State> = _state.asStateFlow()
+
+    private val _asked = MutableStateFlow(false)
+
+    /** Someone tapped "Get my free key" somewhere in the app: the sheet that explains and starts it is open. */
+    val asked: StateFlow<Boolean> = _asked.asStateFlow()
+
+    /** The first run shows the whole set-up on its own page, so the sheet over the app stays away. */
+    val inline = MutableStateFlow(false)
+
+    /** Opens the set-up sheet. */
+    fun ask() {
+        _asked.value = true
+    }
 
     /** The run ended: the next time the app has focus it reads the clipboard. */
     @Volatile
     var awaitingClipboard: Boolean = false
         private set
 
-    /** Asked for while control (the accessibility service) was off: starts as soon as it is on. */
-    @Volatile
-    var pendingStart: Boolean = false
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** The provider the person had before the run, put back if no key came of it. */
     private class Before(val mode: AuthMode, val compatible: Pair<String, String>)
-
-    /** Google's API keys: "AIza" and 35 more. */
-    private val GEMINI_KEY = Regex("""AIza[0-9A-Za-z_\-]{35}""")
 
     /** How long the run may take before the app stops waiting on it (sign-in by hand included). */
     private const val RUN_LIMIT_MS = 15 * 60_000L
@@ -60,8 +71,8 @@ object KeySetup {
         1. Open https://aistudio.google.com/apikey in Chrome.
         2. If Google asks me to sign in, pick an account or create one, hand that part to me and wait. Never type a password or a code yourself.
         3. If AI Studio asks me to accept its terms or shows a welcome screen, ask me before agreeing.
-        4. Create a new API key. If it asks for a project, use the default one or create one.
-        5. As soon as the new key is on screen, stop. Don't read the key, don't copy it and don't type it anywhere. Hand it to me with exactly: "Tap Copy next to your new key, then tap Done."
+        4. If a key is already listed (a new account gets one by itself), use that one: open it so its Copy button shows. If there is none, tap Create API key; if it asks for a project, use the default one or create one.
+        5. As soon as a key and its Copy button are on screen, stop. Don't read the key, don't copy it and don't type it anywhere. Hand it to me with exactly: "Tap Copy next to your key, then tap Done."
         6. After I tap Done, finish with a short "Got it."
         """.trimIndent(),
         """
@@ -69,8 +80,8 @@ object KeySetup {
         1. Chrome에서 https://aistudio.google.com/apikey 를 열어.
         2. Google이 로그인, 계정 선택이나 계정 만들기를 요청하면 그 부분은 나에게 넘기고 기다려. 비밀번호나 코드는 절대 직접 입력하지 마.
         3. AI Studio가 약관 동의나 환영 화면을 보여 주면 동의하기 전에 나에게 물어봐.
-        4. 새 API 키를 만들어. 프로젝트를 물으면 기본 프로젝트를 쓰거나 새로 만들어.
-        5. 새 키가 화면에 보이면 바로 멈춰. 키를 읽거나 복사하거나 어디에도 입력하지 마. 정확히 이렇게 나에게 넘겨: "새 키 옆의 복사를 누른 다음 완료를 누르세요."
+        4. 이미 키가 있으면(새 계정에는 자동으로 하나 생겨) 그 키를 열어서 복사 버튼이 보이게 해. 없으면 API 키 만들기를 눌러. 프로젝트를 물으면 기본 프로젝트를 쓰거나 새로 만들어.
+        5. 키와 복사 버튼이 화면에 보이면 바로 멈춰. 키를 읽거나 복사하거나 어디에도 입력하지 마. 정확히 이렇게 나에게 넘겨: "키 옆의 복사를 누른 다음 완료를 누르세요."
         6. 내가 완료를 누르면 짧게 "받았어요."라고 하고 끝내.
         """.trimIndent(),
     )
@@ -79,16 +90,12 @@ object KeySetup {
     fun busy(): Boolean = _state.value.phase == Phase.RUNNING || _state.value.phase == Phase.CHECKING
 
     /**
-     * Starts the run. Returns null when it started, or what to tell the person. Control must be on (the caller asks
-     * for it first, with Play's disclosure, and sets [pendingStart]).
+     * Starts the run. Returns null when it started, or what to tell the person. Control must be on (the caller goes
+     * through ControlGate, which asks for it with Play's disclosure).
      */
     suspend fun start(context: Context, settings: SettingsStore): String? {
         if (busy()) return null
-        pendingStart = false
-        if (!PhoneUseAccessibilityService.connected.value) {
-            pendingStart = true
-            return tr("Turn on control first, then I'll start.", "먼저 제어를 켜 주세요. 그러면 바로 시작할게요.")
-        }
+        if (!PhoneUseAccessibilityService.connected.value) return tr("Turn on control first, then I'll start.", "먼저 제어를 켜 주세요. 그러면 바로 시작할게요.")
         if (AppGraph.runner.running.value) return tr("Wait for the current task to finish.", "지금 작업이 끝난 뒤에 해 주세요.")
         val before = Before(settings.authMode.first(), settings.compatibleCredentials())
         // Our AI runs the setup: the token comes from the server the first time, then the provider points at it.
@@ -102,9 +109,15 @@ object KeySetup {
             _state.value = State(Phase.IDLE)
             return tr("Couldn't start. Try again in a moment.", "시작하지 못했어요. 잠시 뒤 다시 해 주세요.")
         }
+        _asked.value = false
         val app = context.applicationContext
         scope.launch { follow(app, settings, before) }
         return null
+    }
+
+    /** Stops a set-up that is running; what was copied by then is still taken. */
+    fun stop() {
+        if (_state.value.phase == Phase.RUNNING) AppGraph.runner.stop()
     }
 
     /** Waits for the run to end, then brings the app back to take the key from the clipboard. */
@@ -114,71 +127,127 @@ object KeySetup {
         } finally {
             HostedPlan.setupRun = false
         }
+        finished = AppGraph.runner.lastRun.value?.outcome == RunOutcome.FINISHED
         awaitingClipboard = true
         // The person decides from here: a key on the clipboard is taken once the app has focus. Until then the
         // provider stays on our AI only if they had nothing else.
         if (before.mode != AuthMode.COMPATIBLE || before.compatible.first != HostedPlan.OPENAI_BASE) pendingRestore = before
-        val open = Intent(app, com.phoneuse.ui.MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        _state.value = State(Phase.CHECKING)
+        // Still in front (the run ended before it left the app): no focus change will come, so the key is read now.
+        if (MainActivity.focused) {
+            takeFromClipboard(app, settings)
+            return
+        }
         try {
             // The bound accessibility service lets the app come to the front from the background.
-            (PhoneUseAccessibilityService.instance ?: app).startActivity(open)
+            MainActivity.front(PhoneUseAccessibilityService.instance ?: app)
         } catch (e: Exception) {
             Log.w(TAG, "couldn't bring the app back: ${e.javaClass.simpleName}")
         }
-        _state.value = State(Phase.CHECKING)
     }
+
+    /** Whether the last set-up run got to its end; when it didn't, a missing key is no fault of the person's. */
+    @Volatile
+    private var finished = true
 
     @Volatile
     private var pendingRestore: Before? = null
 
     /**
-     * Called when the app gets focus after the run (or the person taps "Paste from clipboard"): reads the copied key,
-     * checks it with Google, saves it and switches to it, then clears the clipboard.
+     * Called when the app gets focus after the run (or the person taps Paste): reads the copied key, checks it with
+     * Google, saves it and switches to it, then clears the clipboard. Read here and now (Android lets only the focused
+     * app read it); the check goes on by itself, also when the screen that asked is gone.
      */
-    suspend fun takeFromClipboard(context: Context, settings: SettingsStore = AppGraph.settings) {
+    fun takeFromClipboard(context: Context, settings: SettingsStore = AppGraph.settings) {
         awaitingClipboard = false
         _state.value = State(Phase.CHECKING)
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = runCatching { clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }
             .getOrNull().orEmpty()
-        val key = GEMINI_KEY.find(text)?.value
-        if (key == null) {
-            _state.value = State(
-                Phase.NEED_PASTE,
-                tr(
-                    "I couldn't find your key on the clipboard. In AI Studio, tap Copy next to your key, then come back and tap Paste.",
-                    "클립보드에서 키를 찾지 못했어요. AI Studio에서 키 옆의 복사를 누른 뒤 돌아와서 붙여넣기를 눌러 주세요.",
-                ),
-            )
-            return
+        scope.launch {
+            // The key no longer sits where any app can paste it.
+            if (save(text, settings) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching { clipboard?.clearPrimaryClip() }
         }
-        val works = runCatching { ModelProviders.listModels(AuthMode.GEMINI, key, AppGraph.http).isNotEmpty() }
-        // Google answered and said no (empty list, or a 4xx): not a working key. A network failure is not a no.
-        val refused = works.getOrNull() == false || (works.exceptionOrNull() as? com.phoneuse.model.ModelException)?.status?.let { it in 400..499 } == true
-        if (refused) {
+    }
+
+    /** A key the person typed or pasted into the box themselves: checked and saved the same way. */
+    fun takeTyped(text: String, settings: SettingsStore = AppGraph.settings) {
+        awaitingClipboard = false
+        _state.value = State(Phase.CHECKING)
+        scope.launch { save(text, settings) }
+    }
+
+    /** Checks the key in [text] with Google and saves it. False when there is none, or Google refused it. */
+    private suspend fun save(text: String, settings: SettingsStore): Boolean {
+        val key = KeyShapes.geminiKey(text)
+        if (key == null) {
+            _state.value = if (finished) {
+                State(
+                    Phase.NEED_PASTE,
+                    tr(
+                        "I couldn't find a copied key. In AI Studio, tap Copy next to your key, then come back here.",
+                        "복사된 키를 찾지 못했어요. AI Studio에서 키 옆의 복사를 누른 뒤 여기로 돌아와 주세요.",
+                    ),
+                )
+            } else {
+                State(
+                    Phase.FAILED,
+                    tr(
+                        "I couldn't get all the way there. Open AI Studio, tap Copy next to your key and come back: I'll do the rest.",
+                        "끝까지 가지 못했어요. AI Studio를 열어 키 옆의 복사를 누르고 돌아오면 나머지는 제가 할게요.",
+                    ),
+                )
+            }
+            finished = true
+            return false
+        }
+        val preview = KeyShapes.masked(key)
+        _state.value = State(Phase.CHECKING, preview = preview)
+        var answer = tryKey(key)
+        // Google can take a few seconds to switch a brand-new key on, and refuses it until then.
+        for (wait in NEW_KEY_WAITS_MS) {
+            if (answer != Answer.REFUSED) break
+            delay(wait)
+            answer = tryKey(key)
+        }
+        if (answer == Answer.REFUSED) {
             _state.value = State(
                 Phase.NEED_PASTE,
-                tr("Google didn't accept that key. Copy it again in AI Studio, then tap Paste.", "Google이 그 키를 받지 않았어요. AI Studio에서 다시 복사한 뒤 붙여넣기를 눌러 주세요."),
+                tr("Google didn't accept that key. Copy it again in AI Studio, then come back here.", "Google이 그 키를 받지 않았어요. AI Studio에서 다시 복사한 뒤 여기로 돌아와 주세요."),
             )
-            return
+            return false
         }
         // Offline (the check failed to run) still saves a key that has Google's shape; a wrong one says so on first use.
         settings.setProviderKey(AuthMode.GEMINI, key)
         settings.setAuthMode(AuthMode.GEMINI)
         pendingRestore = null
-        // The key no longer sits where any app can paste it.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching { clipboard?.clearPrimaryClip() }
-        _state.value = State(Phase.DONE, tr("Your free Gemini key is saved and working.", "무료 Gemini 키를 저장했고 잘 작동해요."))
+        _state.value = State(Phase.DONE, tr("Your key is saved and working.", "키를 저장했고 잘 작동해요."), preview)
+        return true
     }
+
+    private enum class Answer { WORKS, REFUSED, UNKNOWN }
+
+    /** Lists the models with [key]: Google's own word on whether it works. */
+    private suspend fun tryKey(key: String): Answer = try {
+        if (ModelProviders.listModels(AuthMode.GEMINI, key, AppGraph.http).isNotEmpty()) Answer.WORKS else Answer.REFUSED
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // A 4xx is a no, except "too many requests"; a network failure is no answer at all.
+        val status = (e as? ModelException)?.status
+        if (status != null && status in 400..499 && status != 429) Answer.REFUSED else Answer.UNKNOWN
+    }
+
+    private val NEW_KEY_WAITS_MS = listOf(2_000L, 4_000L, 8_000L)
 
     /** The person went to copy the key by hand: it is read when the app has focus again. */
     fun readOnReturn() {
         awaitingClipboard = true
     }
 
-    /** The person gave up on the key (closed the dialog without one): their old provider comes back. */
+    /** The sheet was closed: after a key was saved, or without one, and then the person's old provider comes back. */
     suspend fun dismiss(settings: SettingsStore = AppGraph.settings) {
+        _asked.value = false
         awaitingClipboard = false
         pendingRestore?.let { restore(settings, it) }
         pendingRestore = null

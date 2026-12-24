@@ -108,6 +108,11 @@ object AppGraph {
             .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(180, TimeUnit.SECONDS)
             .build()
+        // The usage bar's last numbers, so it shows at once; the server's count is read when the screen opens.
+        scope.launch {
+            com.phoneuse.usage.DailyQuota.load(app)
+            HostedPlan.token(app)
+        }
         val sqliteChats = SqliteChatRepository(app)
         chats = sqliteChats
         // Attachment images no message refers to (lost drafts, failed starts) are removed once a day old.

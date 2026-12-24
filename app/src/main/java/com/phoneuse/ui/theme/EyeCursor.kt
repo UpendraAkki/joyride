@@ -5,34 +5,33 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import com.phoneuse.overlay.TYPE_MS_PER_CHAR
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -44,7 +43,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
 import kotlin.random.Random
 
 /**
@@ -105,40 +107,64 @@ private fun pose(mood: EyeMood): Pose = when (mood) {
     EyeMood.SAD -> Pose(0.78f, 0.95f, 0f, Offset(-0.2f, 0.8f), -4f, 0f)
 }
 
+/** The face changes softly, with a touch of bounce. */
+private val FACE = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow)
+
+/** Breaths after it appears or its mood changes. Then it holds still between blinks: a still picture costs no battery. */
+private const val BREATHS = 4
+
 /**
  * DoThis bot's cursor with eyes. [mood] picks the expression; [look] (a direction, about -1..1 on each axis) adds where
  * it is looking, such as where it is about to glide; [press] (0..1) squashes it for a tap; [glow] lights a soft halo for
- * dark screens. Every change is eased; it blinks on its own.
+ * dark screens. Every change is eased; it blinks on its own. What moves is read while drawing only, and the body with
+ * its soft shadow is one picture per size, so a frame costs little even over someone else's app.
  */
 @Composable
 fun EyeCursor(
     mood: EyeMood,
     modifier: Modifier = Modifier,
     look: Offset = Offset.Zero,
-    press: Float = 0f,
+    press: () -> Float = { 0f },
     glow: Boolean = false,
     label: String? = null,
 ) {
     val target = pose(mood)
-    val soft = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow)
-    val open by animateFloatAsState(target.open, soft, label = "open")
-    val scale by animateFloatAsState(target.scale, soft, label = "scale")
-    val happy by animateFloatAsState(target.happy, tween(260, easing = FastOutSlowInEasing), label = "happy")
-    val tilt by animateFloatAsState(target.tilt, soft, label = "tilt")
-    val bigRight by animateFloatAsState(target.bigRight, soft, label = "big")
-    val gaze by animateOffsetAsState(
+    val open = animateFloatAsState(target.open, FACE, label = "open")
+    val scale = animateFloatAsState(target.scale, FACE, label = "scale")
+    val happy = animateFloatAsState(target.happy, tween(260, easing = FastOutSlowInEasing), label = "happy")
+    val tilt = animateFloatAsState(target.tilt, FACE, label = "tilt")
+    val bigRight = animateFloatAsState(target.bigRight, FACE, label = "big")
+    val gaze = animateOffsetAsState(
         target.gaze + Offset(look.x.coerceIn(-1f, 1f) * 0.9f, look.y.coerceIn(-1f, 1f) * 0.9f),
         spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
         label = "gaze",
     )
-    val loop = rememberInfiniteTransition(label = "life")
-    val breathMs = if (mood == EyeMood.SLEEPY) 3600 else 2400
-    val breath by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(breathMs, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breath")
+    val breath = remember { Animatable(0f) }
+    LaunchedEffect(mood) {
+        if (motionOff()) return@LaunchedEffect
+        val slow = tween<Float>(if (mood == EyeMood.SLEEPY) 3600 else 2400, easing = FastOutSlowInEasing)
+        repeat(BREATHS) {
+            breath.animateTo(1f, slow)
+            breath.animateTo(0f, slow)
+        }
+    }
     // Thinking eyes wander a little, never still.
-    val drift by loop.animateFloat(-1f, 1f, infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "drift")
+    val drift = remember { Animatable(0f) }
+    val thinking = mood == EyeMood.THINK
+    LaunchedEffect(thinking) {
+        if (thinking && !motionOff()) {
+            while (true) {
+                drift.animateTo(1f, tween(1700, easing = FastOutSlowInEasing))
+                drift.animateTo(-1f, tween(1700, easing = FastOutSlowInEasing))
+            }
+        } else {
+            drift.animateTo(0f, tween(300))
+        }
+    }
     val lid = remember { Animatable(1f) }
     LaunchedEffect(mood) {
-        if (mood == EyeMood.HAPPY) return@LaunchedEffect
+        lid.snapTo(1f)
+        if (mood == EyeMood.HAPPY || motionOff()) return@LaunchedEffect
         while (true) {
             delay(if (mood == EyeMood.SLEEPY) Random.nextLong(1400, 2600) else Random.nextLong(2200, 5200))
             val times = if (Random.nextFloat() < 0.18f) 2 else 1
@@ -149,79 +175,88 @@ fun EyeCursor(
             }
         }
     }
-    val body = remember { PathParser().parsePathString(BODY_PATH).toPath() }
     val semantics = if (label != null) Modifier.semantics { contentDescription = label } else Modifier
-    Canvas(modifier.then(semantics)) {
-        val u = size.minDimension / BOX
-        val squash = press.coerceIn(0f, 1f)
-        val wander = if (mood == EyeMood.THINK) Offset(drift * 0.35f, 0f) else Offset.Zero
-        translate((size.width - BOX * u) / 2, (size.height - BOX * u) / 2) {
-            if (glow) {
-                drawCircle(
-                    Brush.radialGradient(listOf(Color(0x66B9A6FF), Color(0x00B9A6FF)), Offset(12f + PAD, 12f + PAD) * u, 14f * u),
-                    radius = 14f * u, center = Offset(12f + PAD, 12f + PAD) * u,
-                )
-            }
-            // Breathing and a tap press both pivot on the tip, so the point never moves.
+    Spacer(
+        modifier.then(semantics).drawWithCache {
+            val u = size.minDimension / BOX
+            val middle = Offset(12f + PAD, 12f + PAD) * u
             val tip = Offset(2.6f + PAD, 2.6f + PAD) * u
-            val breathe = 1f + 0.025f * breath
-            scale(breathe * (1f - 0.08f * squash), breathe * (1f - 0.12f * squash), tip) {
-                rotate(tilt, Offset(12f + PAD, 12f + PAD) * u) {
-                    translate(PAD * u, PAD * u) {
-                        drawBody(body, u)
-                        drawEyes(u, open * lid.value * (1f - 0.35f * squash), scale, happy, gaze + wander, bigRight)
+            val body = if (u > 0f) bodyPicture(u) else null
+            val halo = if (glow && u > 0f) Brush.radialGradient(listOf(Color(0x66B9A6FF), Color(0x00B9A6FF)), middle, 14f * u) else null
+            onDrawBehind {
+                if (body == null) return@onDrawBehind
+                val squash = press().coerceIn(0f, 1f)
+                translate((size.width - BOX * u) / 2, (size.height - BOX * u) / 2) {
+                    if (halo != null) drawCircle(halo, radius = 14f * u, center = middle)
+                    // Breathing and a tap press both pivot on the tip, so the point never moves.
+                    val breathe = 1f + 0.025f * breath.value
+                    scale(breathe * (1f - 0.08f * squash), breathe * (1f - 0.12f * squash), tip) {
+                        rotate(tilt.value, middle) {
+                            drawImage(body)
+                            translate(PAD * u, PAD * u) {
+                                val at = gaze.value + Offset(drift.value * 0.35f, 0f)
+                                val lids = open.value * lid.value * (1f - 0.35f * squash)
+                                drawEye(LEFT_EYE, u, lids, scale.value, happy.value, at)
+                                drawEye(RIGHT_EYE, u, lids, scale.value * (1f + bigRight.value), happy.value, at)
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
+        },
+    )
 }
 
-private fun DrawScope.drawBody(body: Path, u: Float) {
-    scale(u, u, Offset.Zero) {
-        // A drop shadow and a dark outline under the pearl body, then a highlight. The pearl reads on dark screens; the
-        // outline and shadow keep it apart from white ones, as a pointer's dark edge does.
-        drawIntoCanvas { canvas ->
-            val paint = Paint().apply {
-                color = EyeInk
-                asFrameworkPaint().setShadowLayer(2.2f, 0f, 1.1f, Color(0x701B1840).toArgb())
+private val BODY by lazy { PathParser().parsePathString(BODY_PATH).toPath() }
+
+/**
+ * The pearl body in its box, [u] pixels to a unit: a drop shadow and a dark outline under it, then a highlight. The
+ * pearl reads on dark screens; the outline and shadow keep it apart from white ones, as a pointer's dark edge does.
+ */
+private fun bodyPicture(u: Float): ImageBitmap {
+    val side = ceil(BOX * u).toInt().coerceAtLeast(1)
+    val picture = ImageBitmap(side, side)
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(picture), Size(side.toFloat(), side.toFloat())) {
+        translate(PAD * u, PAD * u) {
+            scale(u, u, Offset.Zero) {
+                drawIntoCanvas { canvas ->
+                    val paint = Paint().apply {
+                        color = EyeInk
+                        asFrameworkPaint().setShadowLayer(2.2f, 0f, 1.1f, Color(0x701B1840).toArgb())
+                    }
+                    canvas.drawPath(BODY, paint)
+                }
+                drawPath(BODY, EyeInk.copy(alpha = 0.78f), style = Stroke(width = 1.5f, join = StrokeJoin.Round))
+                drawPath(BODY, Brush.radialGradient(listOf(Pearl0, Pearl1, Pearl2), Offset(6.7f, 6f), 18.2f))
+                drawOval(
+                    Brush.radialGradient(listOf(Color(0xCCFFFFFF), Color(0x00FFFFFF)), Offset(5.6f, 4.2f), 3.2f),
+                    topLeft = Offset(2.6f, 2.2f), size = Size(6f, 4f),
+                )
             }
-            canvas.drawPath(body, paint)
         }
-        drawPath(body, EyeInk.copy(alpha = 0.78f), style = Stroke(width = 1.5f, join = StrokeJoin.Round))
-        drawPath(
-            body,
-            Brush.radialGradient(listOf(Pearl0, Pearl1, Pearl2), Offset(6.7f, 6f), 18.2f),
-        )
-        drawOval(
-            Brush.radialGradient(listOf(Color(0xCCFFFFFF), Color(0x00FFFFFF)), Offset(5.6f, 4.2f), 3.2f),
-            topLeft = Offset(2.6f, 2.2f), size = Size(6f, 4f),
-        )
     }
+    return picture
 }
 
-private fun DrawScope.drawEyes(u: Float, open: Float, scale: Float, happy: Float, gaze: Offset, bigRight: Float) {
-    for ((i, c) in listOf(LEFT_EYE, RIGHT_EYE).withIndex()) {
-        val s = scale * (if (i == 1) 1f + bigRight else 1f)
-        val center = (c + gaze * 0.9f) * u
-        val rx = EYE_RX * s * u
-        if (happy < 0.98f) {
-            val ry = (EYE_RY * s * open.coerceIn(0.04f, 1.3f)).coerceAtLeast(0.12f) * u * (1f - happy)
-            drawOval(EyeInk, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2, ry * 2), alpha = 1f - happy * 0.6f)
-            if (open > 0.45f && happy < 0.5f) {
-                // A tiny catchlight makes the eyes look wet and alive.
-                drawCircle(Color.White.copy(alpha = 0.9f), radius = 0.32f * s * u, center = center + Offset(-0.38f * s * u, -0.62f * s * u * open.coerceAtMost(1f)))
-            }
+private fun DrawScope.drawEye(place: Offset, u: Float, open: Float, scale: Float, happy: Float, gaze: Offset) {
+    val center = (place + gaze * 0.9f) * u
+    val rx = EYE_RX * scale * u
+    if (happy < 0.98f) {
+        val ry = (EYE_RY * scale * open.coerceIn(0.04f, 1.3f)).coerceAtLeast(0.12f) * u * (1f - happy)
+        drawOval(EyeInk, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2, ry * 2), alpha = 1f - happy * 0.6f)
+        if (open > 0.45f && happy < 0.5f) {
+            // A tiny catchlight makes the eyes look wet and alive.
+            drawCircle(Color.White.copy(alpha = 0.9f), radius = 0.32f * scale * u, center = center + Offset(-0.38f, -0.62f * open.coerceAtMost(1f)) * (scale * u))
         }
-        if (happy > 0.02f) {
-            // Happy: an upturned arc, like a smile with the eyes.
-            val w = rx * 1.15f
-            val arc = Path().apply {
-                moveTo(center.x - w, center.y + 0.5f * u)
-                quadraticTo(center.x, center.y - 1.7f * u * happy, center.x + w, center.y + 0.5f * u)
-            }
-            drawPath(arc, EyeInk.copy(alpha = happy), style = Stroke(width = 0.75f * u, cap = StrokeCap.Round))
+    }
+    if (happy > 0.02f) {
+        // Happy: an upturned arc, like a smile with the eyes.
+        val w = rx * 1.15f
+        val arc = Path().apply {
+            moveTo(center.x - w, center.y + 0.5f * u)
+            quadraticTo(center.x, center.y - 1.7f * u * happy, center.x + w, center.y + 0.5f * u)
         }
+        drawPath(arc, EyeInk.copy(alpha = happy.coerceIn(0f, 1f)), style = Stroke(width = 0.75f * u, cap = StrokeCap.Round))
     }
 }
 

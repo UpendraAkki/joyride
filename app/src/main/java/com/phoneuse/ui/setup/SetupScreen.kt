@@ -1,295 +1,532 @@
 package com.phoneuse.ui.setup
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phoneuse.app.AgentRunner
+import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
+import com.phoneuse.app.HostedPlan
+import com.phoneuse.app.KeySetup
+import com.phoneuse.app.RunOutcome
 import com.phoneuse.app.SettingsStore
+import com.phoneuse.app.Source
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.ui.MainActivity
+import com.phoneuse.ui.chat.ChatCardView
+import com.phoneuse.ui.chat.DEMOS
+import com.phoneuse.ui.chat.LiveDockAtRest
+import com.phoneuse.ui.chat.MarkdownText
+import com.phoneuse.ui.chat.QuickAction
+import com.phoneuse.ui.chat.TASK_COLORS
+import com.phoneuse.ui.chat.TaskCard
+import com.phoneuse.ui.theme.BigButton
+import com.phoneuse.ui.theme.ButtonKind
+import com.phoneuse.ui.theme.Confetti
+import com.phoneuse.ui.theme.DisplayStyle
+import com.phoneuse.ui.theme.EyeCursor
+import com.phoneuse.ui.theme.EyeMood
+import com.phoneuse.ui.theme.IconBtn
+import com.phoneuse.ui.theme.Motion
+import com.phoneuse.ui.theme.PuButton
+import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.TextLink
+import com.phoneuse.ui.theme.enter
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.usage.UsageBar
+import com.phoneuse.ui.usage.rememberUsageMeter
+import com.phoneuse.usage.UsageWords
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-private const val FREE_KEY_URL = "https://aistudio.google.com/apikey"
+/** The first run, one thing at a time: what it is, what it needs, that it works, how to keep going, where to start. */
+private enum class SetupStep { HELLO, CONTROL, TASK, KEY, DONE }
 
-/** Opens Android's Accessibility settings, where the user turns this app's control on. */
-fun openAccessibilitySettings(context: Context) {
-    try {
-        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
-        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+/** The steps drawn as pieces at the top. The first and last page are a hello and a goodbye, not work. */
+private val COUNTED = listOf(SetupStep.CONTROL, SetupStep.TASK, SetupStep.KEY)
+
+/** How long "control is on" is shown before the next page. */
+private const val CONTROL_SHOWN_MS = 1_100L
+
+/** A task that ends in another app (directions, say) is looked at for a moment, then the first run comes back. */
+private const val LOOK_FIRST_MS = 4_000L
+
+/**
+ * What a new person sees first: [SetupStep.HELLO] shows what the bot does, CONTROL switches it on, TASK does one real
+ * thing on this phone with nothing to sign up for, KEY gets the person's own free key so it can go on, and DONE hands
+ * over the one button to remember. The page is kept, so a trip to Android's settings or a restart comes back to it.
+ *
+ * [onDone] shows the home, [onTalk] the home already listening, [onOtherAi] the settings for other AIs.
+ */
+@Composable
+fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit, onOtherAi: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var step by rememberSaveable { mutableStateOf<SetupStep?>(null) }
+    LaunchedEffect(Unit) {
+        if (step != null) return@LaunchedEffect
+        val name = settings.setupStep.first()
+        step = SetupStep.entries.firstOrNull { it.name == name } ?: SetupStep.HELLO
+    }
+    val connected by PhoneUseAccessibilityService.connected.collectAsState()
+    val busy by AppGraph.runner.running.collectAsState()
+    fun go(to: SetupStep) {
+        step = to
+        scope.launch { settings.setSetupStep(to.name) }
+    }
+    val back = when (step) {
+        SetupStep.CONTROL -> SetupStep.HELLO
+        SetupStep.TASK -> if (connected) SetupStep.HELLO else SetupStep.CONTROL
+        SetupStep.KEY -> SetupStep.TASK
+        else -> null
+    }
+    // While it works the bot may press Back itself: that must not turn these pages.
+    BackHandler(enabled = busy || back != null) { if (!busy) back?.let(::go) }
+
+    Box(Modifier.fillMaxSize().background(pu.bg).systemBarsPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+        val at = step ?: return@Box
+        Column(Modifier.widthIn(max = 520.dp).fillMaxSize()) {
+            Pieces(at, onBack = if (busy || back == null) null else ({ go(back) }))
+            AnimatedContent(
+                at,
+                Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val way = if (targetState > initialState) 1 else -1
+                    val glide = Motion.page(IntOffset.VisibilityThreshold)
+                    (fadeIn(Motion.fade()) + slideInHorizontally(glide) { way * it / 5 }) togetherWith
+                        (fadeOut(Motion.fadeOut()) + slideOutHorizontally(glide) { -way * it / 8 })
+                },
+                label = "setup",
+            ) { shown ->
+                when (shown) {
+                    SetupStep.HELLO -> HelloPage { go(if (connected) SetupStep.TASK else SetupStep.CONTROL) }
+                    SetupStep.CONTROL -> ControlPage(connected, onNext = { go(SetupStep.TASK) }, onLater = onDone)
+                    SetupStep.TASK -> TaskPage(settings) { go(SetupStep.KEY) }
+                    SetupStep.KEY -> KeyPage(settings, onNext = { go(SetupStep.DONE) }, onOtherAi = onOtherAi)
+                    SetupStep.DONE -> DonePage(onTalk, onDone)
+                }
+            }
+        }
+    }
+}
+
+/** How far along: three pieces that fill, and the way back. */
+@Composable
+private fun Pieces(at: SetupStep, onBack: (() -> Unit)?) {
+    val c = pu
+    val i = COUNTED.indexOf(at)
+    val full = animateFloatAsState(if (i >= 0) i + 1f else if (at == SetupStep.HELLO) 0f else COUNTED.size.toFloat(), Motion.Soft, label = "pieces")
+    val seen = animateFloatAsState(if (i >= 0) 1f else 0f, Motion.fade(), label = "piecesSeen")
+    Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp)) {
+            if (i >= 0 && onBack != null) IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack, tint = c.textSub)
+        }
+        Spacer(
+            Modifier.weight(1f).height(5.dp).padding(horizontal = 40.dp).drawBehind {
+                val gap = 7.dp.toPx()
+                val w = (size.width - gap * (COUNTED.size - 1)) / COUNTED.size
+                val round = CornerRadius(size.height / 2)
+                for (n in COUNTED.indices) {
+                    val x = n * (w + gap)
+                    drawRoundRect(c.line, Offset(x, 0f), Size(w, size.height), round, alpha = seen.value)
+                    val part = (full.value - n).coerceIn(0f, 1f)
+                    if (part > 0.01f) drawRoundRect(c.accent, Offset(x, 0f), Size((w * part).coerceAtLeast(size.height), size.height), round, alpha = seen.value)
+                }
+            },
+        )
+        Spacer(Modifier.width(44.dp))
     }
 }
 
 /**
- * The first screen a new user sees: two steps and a Start button. Step 1 connects an AI (a free Gemini key by
- * default); step 2 turns on control. Each step shows a tick once done, so coming back from the browser or from
- * Settings shows progress. [onDone] is called on Start or Skip; [onOtherAi] when the user wants another provider.
+ * A page: its content in the middle, scrolling where it doesn't fit (small phones, large text), and what to tap always
+ * at the bottom, under the thumb. [content] is told how much height there is.
  */
 @Composable
-fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onOtherAi: () -> Unit) {
-    val c = pu
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val savedKey by remember(settings) { settings.providerKey(AuthMode.GEMINI) }.collectAsState(initial = "")
-    val controlOn by PhoneUseAccessibilityService.connected.collectAsState()
-    var draft by remember { mutableStateOf("") }
-    // The free trial on our AI counts as connected: no key needed for the first tasks.
-    var hosted by remember { mutableStateOf(com.phoneuse.app.HostedPlan.token(context) != null) }
-    var starting by remember { mutableStateOf(false) }
-    val hasKey = savedKey.isNotBlank() || hosted
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(c.bg)
-            .systemBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(tr("Let's get you set up", "설정을 시작할게요"), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = c.text)
-        Text(
-            tr("Two quick steps, then just say what you want done on your phone.", "두 단계만 마치면 휴대폰에서 할 일을 말로 시킬 수 있어요."),
-            fontSize = 15.sp, color = c.textSub,
-        )
-        Spacer(Modifier.height(4.dp))
-
-        StepCard(number = 1, done = hasKey, title = tr("Connect your AI (free)", "AI 연결하기 (무료)")) {
-            if (hosted && savedKey.isBlank()) {
-                Text(tr("You're on our AI: ${com.phoneuse.app.HostedPlan.TRIAL_TASKS} tasks free, no key needed.", "우리 AI로 연결됐어요: 작업 ${com.phoneuse.app.HostedPlan.TRIAL_TASKS}개 무료, 키 필요 없어요."), fontSize = 14.sp, color = c.text2)
-            } else if (hasKey) {
-                Text(tr("Gemini is connected.", "Gemini가 연결되었어요."), fontSize = 14.sp, color = c.text2)
-            } else {
-                Box(Modifier.fillMaxWidth()) {
-                    PrimaryButton(if (starting) tr("Connecting…", "연결 중…") else tr("Try ${com.phoneuse.app.HostedPlan.TRIAL_TASKS} tasks free, no key", "작업 ${com.phoneuse.app.HostedPlan.TRIAL_TASKS}개 무료 체험, 키 없이"), enabled = !starting, wide = true) {
-                        starting = true
-                        scope.launch {
-                            val problem = com.phoneuse.app.HostedPlan.startTrial(context, settings)
-                            starting = false
-                            if (problem == null) hosted = true else android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-                Text(tr("Or use your own free Gemini key:", "또는 내 무료 Gemini 키 사용:"), fontSize = 13.sp, color = c.textSub)
-                Text(
-                    tr(
-                        "Tasks on your own key are free, always. I can get the key from Google for you; you only sign in and tap Copy.",
-                        "내 키로 하는 작업은 언제나 무료예요. Google에서 키를 대신 받아 드릴게요. 로그인하고 복사만 누르면 돼요.",
-                    ),
-                    fontSize = 14.sp, color = c.text2,
-                )
-                KeySetupButton(settings)
-                Text(
-                    tr("Or get it yourself and paste it here", "또는 직접 받아서 여기에 붙여 넣기"),
-                    fontSize = 13.sp, color = c.accentText,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FREE_KEY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }.padding(vertical = 4.dp),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, c.inputBorder, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                    ) {
-                        if (draft.isEmpty()) Text("AIza…", fontSize = 15.sp, color = c.textSub)
-                        BasicTextField(
-                            value = draft,
-                            onValueChange = { draft = it.trim() },
-                            singleLine = true,
-                            textStyle = TextStyle(color = c.text, fontSize = 15.sp),
-                            cursorBrush = SolidColor(c.text),
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    PrimaryButton(tr("Save", "저장"), enabled = draft.length >= 20) {
-                        val key = draft
-                        scope.launch {
-                            settings.setProviderKey(AuthMode.GEMINI, key)
-                            settings.setAuthMode(AuthMode.GEMINI)
-                            draft = ""
-                        }
-                    }
-                }
-                Text(
-                    tr("Use ChatGPT, Claude or another AI instead", "ChatGPT, Claude 또는 다른 AI 사용하기"),
-                    fontSize = 14.sp, color = c.accentText, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onOtherAi).padding(vertical = 6.dp),
-                )
-            }
+private fun Page(buttons: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.(room: Dp) -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val room = maxHeight
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = room).padding(horizontal = 22.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { content(room) }
         }
-
-        StepCard(number = 2, done = controlOn, title = tr("Turn on control", "제어 켜기")) {
-            if (controlOn) {
-                Text(tr("Control is on. The AI can tap, type and scroll for you.", "제어가 켜졌어요. AI가 대신 탭하고 입력하고 스크롤할 수 있어요."), fontSize = 14.sp, color = c.text2)
-            } else {
-                Text(
-                    tr(
-                        "This lets the AI tap, type and scroll for you. In the next screen: Downloaded apps → this app → turn it on → Allow.",
-                        "AI가 대신 탭하고 입력하고 스크롤할 수 있게 해요. 다음 화면에서: 설치된 앱 → 이 앱 → 켜기 → 허용.",
-                    ),
-                    fontSize = 14.sp, color = c.text2,
-                )
-                // Google Play's prominent disclosure: what is read, why, where it goes, and a clear yes before settings open.
-                var disclose by remember { mutableStateOf(false) }
-                SoftButton(tr("Open Accessibility settings", "접근성 설정 열기")) { disclose = true }
-                if (disclose) AccessibilityDisclosure(onAgree = { disclose = false; openAccessibilitySettings(context) }, onDecline = { disclose = false })
-            }
-        }
-
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.fillMaxWidth()) {
-            PrimaryButton(tr("Start", "시작"), enabled = hasKey && controlOn, wide = true, onClick = onDone)
-        }
-        Text(
-            tr("Skip for now", "나중에 하기"),
-            fontSize = 14.sp, color = c.textSub,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(role = Role.Button, onClick = onDone)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+        Column(
+            Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = buttons,
         )
     }
 }
 
 @Composable
-private fun StepCard(number: Int, done: Boolean, title: String, body: @Composable () -> Unit) {
-    val c = pu
-    val shape = RoundedCornerShape(20.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(c.surface)
-            .border(1.dp, if (done) c.accentBorder else c.line, shape)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(28.dp).clip(CircleShape).background(if (done) c.accent else c.lineSoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(if (done) "✓" else number.toString(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (done) c.onPrimary else c.text)
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-        }
-        body()
-    }
-}
-
-@Composable
-private fun PrimaryButton(label: String, enabled: Boolean, wide: Boolean = false, onClick: () -> Unit) {
-    val c = pu
-    Box(
-        (if (wide) Modifier.fillMaxWidth() else Modifier)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (enabled) c.primary else c.lineSoft)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) c.onPrimary else c.textSub)
-    }
-}
-
-@Composable
-private fun SoftButton(label: String, onClick: () -> Unit) {
-    val c = pu
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(c.accentSoft)
-            .border(1.dp, c.accentBorder, RoundedCornerShape(14.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.accentText)
-    }
-}
-
-/** The prominent disclosure Google Play asks for before an app's Accessibility service is turned on. */
-@Composable
-fun AccessibilityDisclosure(onAgree: () -> Unit, onDecline: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDecline,
-        title = { Text(tr("How DoThis bot uses Accessibility", "DoThis bot의 접근성 사용 방법")) },
-        text = {
-            Text(
-                tr(
-                    "To do the tasks you ask for, DoThis bot uses the Accessibility service to:\n\n" +
-                        "• read what is on your screen (text, buttons, and a screenshot when needed)\n" +
-                        "• tap, type, scroll and open apps for you\n\n" +
-                        "It only does this while a task you started, or a routine you set up, is running. " +
-                        "What it reads is sent to the AI you chose (ours or your own key) to decide each step. " +
-                        "It is never sold or used for ads. Payments, sending, deleting and security steps always wait for your tap.\n\n" +
-                        "You can turn it off any time in Settings › Accessibility.",
-                    "요청하신 일을 하기 위해 DoThis bot은 접근성 서비스로:\n\n" +
-                        "• 화면 내용(글자, 버튼, 필요할 때 스크린샷)을 읽고\n" +
-                        "• 대신 탭하고 입력하고 스크롤하고 앱을 열어요\n\n" +
-                        "직접 시작한 작업이나 설정한 루틴이 실행 중일 때만 그래요. 읽은 내용은 각 단계를 정하기 위해 선택한 AI(우리 AI 또는 내 키)로 보내요. " +
-                        "판매하거나 광고에 쓰지 않아요. 결제, 전송, 삭제, 보안 단계는 항상 직접 눌러야 진행돼요.\n\n" +
-                        "설정 › 접근성에서 언제든 끌 수 있어요.",
-                    ),
-                fontSize = 14.sp,
-            )
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onAgree) { Text(tr("Agree and continue", "동의하고 계속")) } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDecline) { Text(tr("No thanks", "괜찮아요")) } },
+private fun Title(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text, modifier.semantics { heading() },
+        style = DisplayStyle, fontSize = 31.sp, lineHeight = 37.sp, color = pu.text, textAlign = TextAlign.Center,
     )
+}
+
+@Composable
+private fun HelloPage(onNext: () -> Unit) {
+    Page(
+        buttons = { BigButton(tr("Let's go", "시작하기"), onNext, Modifier.enter(4)) },
+    ) { room ->
+        HelloDemo(Modifier.enter(0, rise = 30.dp).fillMaxWidth().height((room - 170.dp).coerceIn(230.dp, 356.dp)))
+        Spacer(Modifier.height(22.dp))
+        Title(tr("Just say it.\nI'll do it on your phone.", "말만 하세요.\n폰에서 대신 해 드려요."), Modifier.enter(1))
+        Sub(
+            tr("I tap, type and scroll through your apps, so your hands don't have to.", "앱을 누르고 입력하고 넘기는 일을 손 대신 해 드려요."),
+            Modifier.enter(2),
+        )
+    }
+}
+
+@Composable
+private fun ControlPage(connected: Boolean, onNext: () -> Unit, onLater: () -> Unit) {
+    val next by rememberUpdatedState(onNext)
+    LaunchedEffect(connected) {
+        if (!connected) return@LaunchedEffect
+        delay(CONTROL_SHOWN_MS)
+        next()
+    }
+    Middle { ControlSteps(connected, Modifier.enter(0), onLater = onLater) }
+}
+
+/** A page whose steps bring their own buttons: centred while it fits, scrolling when it doesn't. */
+@Composable
+private fun Middle(content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 22.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
+}
+
+private enum class TaskView { PICK, WORK, GOOD, BAD }
+
+/** Our AI for the first tasks, unless the person already has their own. Returns what went wrong, for the person. */
+private suspend fun prepareAi(context: Context, settings: SettingsStore): String? {
+    val mode = settings.authMode.first()
+    val own = mode != AuthMode.COMPATIBLE && settings.providerKey(mode).first().isNotBlank()
+    return if (own) null else HostedPlan.startTrial(context, settings)
+}
+
+/** One real task on this phone, picked with a tap: seeing it work is what makes someone want it. */
+@Composable
+private fun TaskPage(settings: SettingsStore, onNext: () -> Unit) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val runner = AppGraph.runner
+    val running by runner.running.collectAsState()
+    val result by runner.lastRun.collectAsState()
+    // A task was started from this page, and what it was called.
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    var preparing by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+
+    fun start(qa: QuickAction) {
+        if (preparing || running) return
+        problem = null
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        ControlGate.whenOn {
+            picked = qa.label
+            preparing = true
+            scope.launch {
+                val wrong = prepareAi(context, settings)
+                if (wrong != null || !runner.send(null, qa.prompt, Source.APP)) {
+                    problem = wrong ?: tr("Couldn't start. Try again in a moment.", "시작하지 못했어요. 잠시 뒤 다시 해 주세요.")
+                    picked = null
+                }
+                preparing = false
+            }
+        }
+    }
+    // The task may end in another app and stay there: after a look at it, the first run goes on.
+    LaunchedEffect(picked) {
+        if (picked == null) return@LaunchedEffect
+        runner.running.first { it }
+        runner.running.first { !it }
+        delay(LOOK_FIRST_MS)
+        if (!AppGraph.uiVisible.value && !runner.running.value) runCatching { MainActivity.front(PhoneUseAccessibilityService.instance ?: context.applicationContext) }
+    }
+
+    // Kept while its page leaves the screen, when a new task has already cleared it.
+    val kept = remember { arrayOfNulls<AgentRunner.RunResult>(1) }
+    result?.let { kept[0] = it }
+    val ended = result
+    val view = when {
+        picked == null || preparing -> TaskView.PICK
+        running -> TaskView.WORK
+        ended == null || ended.outcome == RunOutcome.CANCELLED -> TaskView.PICK
+        ended.outcome == RunOutcome.FINISHED -> TaskView.GOOD
+        else -> TaskView.BAD
+    }
+    AnimatedContent(
+        view,
+        Modifier.fillMaxSize(),
+        transitionSpec = {
+            val glide = Motion.page(IntOffset.VisibilityThreshold)
+            (fadeIn(Motion.fade()) + slideInVertically(glide) { it / 14 }) togetherWith fadeOut(Motion.fadeOut()) using SizeTransform(clip = false)
+        },
+        label = "firstTask",
+    ) { shown ->
+        when (shown) {
+            TaskView.PICK -> PickPage(if (preparing) picked else null, problem, ::start, onNext)
+            TaskView.WORK -> WorkPage(picked.orEmpty())
+            TaskView.GOOD -> GoodPage(kept[0]?.answer, kept[0]?.seconds ?: 0, onNext) { picked = null }
+            TaskView.BAD -> BadPage(kept[0]?.answer, onNext) { picked = null }
+        }
+    }
+}
+
+@Composable
+private fun PickPage(preparing: String?, problem: String?, onPick: (QuickAction) -> Unit, onSkip: () -> Unit) {
+    val c = pu
+    Page(buttons = { TextLink(tr("Skip this", "건너뛰기"), onSkip) }) {
+        EyeCursor(EyeMood.IDLE, Modifier.enter(0, rise = 28.dp).size(84.dp), glow = c.dark)
+        Spacer(Modifier.height(10.dp))
+        Title(tr("Pick one.\nWatch me do it.", "하나 골라 보세요.\n제가 해 볼게요."), Modifier.enter(1))
+        Sub(tr("On your phone, for real, and free.", "지금 이 폰에서 진짜로, 무료로요."), Modifier.enter(2))
+        Spacer(Modifier.height(22.dp))
+        problem?.let {
+            Text(
+                it, Modifier.padding(bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                fontSize = 14.5.sp, lineHeight = 20.sp, color = c.danger, textAlign = TextAlign.Center,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            DEMOS.forEachIndexed { i, qa ->
+                TaskCard(qa, TASK_COLORS[i % TASK_COLORS.size], Modifier.enter(i + 3), busy = preparing == qa.label) { onPick(qa) }
+            }
+        }
+    }
+}
+
+/** Seen for a moment before the bot opens another app, and again by someone who comes back to look. */
+@Composable
+private fun WorkPage(task: String) {
+    val c = pu
+    val runner = AppGraph.runner
+    val steps by runner.liveSteps.collectAsState()
+    val card by runner.chatGate.card.collectAsState()
+    Page(
+        buttons = {
+            PuButton(tr("Stop", "중단"), { runner.stop() }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, height = 54.dp, radius = 27.dp, fontSize = 16)
+        },
+    ) {
+        EyeCursor(if (card != null) EyeMood.ASK else EyeMood.THINK, Modifier.size(110.dp), glow = c.dark)
+        Spacer(Modifier.height(16.dp))
+        Title(if (card != null) tr("One question", "하나만 물어볼게요") else tr("On it", "하고 있어요"))
+        Sub(task)
+        Spacer(Modifier.height(18.dp))
+        val question = card
+        if (question != null) {
+            ChatCardView(question, onAnswer = { id, text -> runner.chatGate.answer(id, text) })
+        } else {
+            // What it is doing right now: each step rolls up into the next.
+            AnimatedContent(
+                steps.lastOrNull()?.text ?: tr("Getting started…", "시작하는 중…"),
+                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                transitionSpec = {
+                    val glide = Motion.page(IntOffset.VisibilityThreshold)
+                    (fadeIn(Motion.fade()) + slideInVertically(glide) { it / 2 }) togetherWith
+                        (fadeOut(Motion.fadeOut()) + slideOutVertically(glide) { -it / 2 }) using SizeTransform(clip = false)
+                },
+                contentAlignment = Alignment.Center,
+                label = "firstStep",
+            ) { line ->
+                Text(
+                    line, Modifier.fillMaxWidth(), fontSize = 15.5.sp, lineHeight = 22.sp, color = c.accentText,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** It worked: say so out loud, show what came of it, and what that used. */
+@Composable
+private fun GoodPage(answer: String?, seconds: Int, onNext: () -> Unit, onAgain: () -> Unit) {
+    val c = pu
+    Box(Modifier.fillMaxSize()) {
+        Page(
+            buttons = {
+                BigButton(tr("Next", "다음"), onNext, Modifier.enter(5))
+                TextLink(tr("Try another one", "다른 것도 해 보기"), onAgain, Modifier.padding(top = 2.dp))
+            },
+        ) {
+            EyeCursor(EyeMood.HAPPY, Modifier.enter(0, rise = 34.dp).size(104.dp), glow = c.dark)
+            Spacer(Modifier.height(12.dp))
+            Title(
+                if (seconds in 1..600) tr("Done in ${lasted(seconds)}", "${lasted(seconds)} 만에 끝!") else tr("Done!", "끝났어요!"),
+                Modifier.enter(1),
+            )
+            Sub(tr("And you only tapped once.", "한 번만 눌렀을 뿐이에요."), Modifier.enter(2))
+            if (!answer.isNullOrBlank()) {
+                val shape = RoundedCornerShape(24.dp)
+                Box(
+                    Modifier.enter(3).padding(top = 20.dp).fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(18.dp),
+                ) { MarkdownText(answer) }
+            }
+            FreeTasks(Modifier.enter(4).padding(top = 20.dp))
+        }
+        Confetti(Modifier.fillMaxSize())
+    }
+}
+
+/** "1 of 3 free tasks used", with its bar filling as the count comes in. */
+@Composable
+private fun FreeTasks(modifier: Modifier = Modifier) {
+    val meter = rememberUsageMeter()
+    AnimatedVisibility(meter?.fraction != null, modifier, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fadeOut())) {
+        val m = meter ?: return@AnimatedVisibility
+        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Text(UsageWords.title(m), fontSize = 14.sp, lineHeight = 19.sp, color = pu.textSub)
+            UsageBar(m, Modifier.padding(top = 8.dp).fillMaxWidth())
+        }
+    }
+}
+
+/** How long it took, as a person would say it. */
+private fun lasted(seconds: Int): String = if (seconds < 90) {
+    tr("$seconds seconds", "${seconds}초")
+} else {
+    ((seconds + 30) / 60).let { tr("$it minutes", "${it}분") }
+}
+
+@Composable
+private fun BadPage(answer: String?, onNext: () -> Unit, onAgain: () -> Unit) {
+    val c = pu
+    val out = rememberUsageMeter()?.out == true
+    Page(
+        buttons = {
+            if (out) {
+                BigButton(tr("Next", "다음"), onNext)
+            } else {
+                BigButton(tr("Try another one", "다른 것 해 보기"), onAgain)
+                TextLink(tr("Go on without it", "그냥 계속하기"), onNext, Modifier.padding(top = 2.dp))
+            }
+        },
+    ) {
+        EyeCursor(EyeMood.SAD, Modifier.enter(0, rise = 28.dp).size(96.dp), glow = c.dark)
+        Spacer(Modifier.height(12.dp))
+        Title(tr("That one beat me", "이번엔 못 해냈어요"), Modifier.enter(1))
+        Sub(tr("It happens with some screens. Another one usually works.", "가끔 어려운 화면이 있어요. 다른 건 대개 잘 돼요."), Modifier.enter(2))
+        if (!answer.isNullOrBlank()) {
+            Text(
+                answer, Modifier.enter(3).padding(top = 18.dp), fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub,
+                textAlign = TextAlign.Center, maxLines = 8, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeyPage(settings: SettingsStore, onNext: () -> Unit, onOtherAi: () -> Unit) {
+    // Shown here, so the sheet over the app stays away.
+    DisposableEffect(Unit) {
+        KeySetup.inline.value = true
+        onDispose { KeySetup.inline.value = false }
+    }
+    Middle { KeySteps(settings, onSaved = onNext, Modifier.enter(0), onLater = onNext, onOtherAi = onOtherAi) }
+}
+
+/** The end: the one button to remember, looking and sitting as it does on the home, and ready to be tapped. */
+@Composable
+private fun DonePage(onTalk: () -> Unit, onLook: () -> Unit) {
+    val c = pu
+    val haptics = LocalHapticFeedback.current
+    Box(Modifier.fillMaxSize()) {
+        Page(
+            buttons = {
+                LiveDockAtRest(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onTalk()
+                    },
+                    Modifier.enter(4, rise = 30.dp),
+                )
+                TextLink(tr("Look around first", "먼저 둘러보기"), onLook, Modifier.padding(top = 8.dp))
+            },
+        ) {
+            EyeCursor(EyeMood.HAPPY, Modifier.enter(0, rise = 34.dp).size(120.dp), glow = c.dark)
+            Spacer(Modifier.height(18.dp))
+            Title(tr("You're all set", "준비 끝!"), Modifier.enter(1))
+            Sub(tr("From now on, just tap the blue button and tell me what you need.", "이제 파란 버튼을 누르고 필요한 걸 말해 주세요."), Modifier.enter(2))
+        }
+        Confetti(Modifier.fillMaxSize())
+    }
 }

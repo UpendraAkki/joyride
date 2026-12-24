@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import android.widget.Toast
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.ChatCard
 import com.phoneuse.app.ReadAloud
 import com.phoneuse.app.said
 import com.phoneuse.assist.AssistSender
@@ -28,10 +29,14 @@ import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.voice.VoiceError
 import com.phoneuse.voice.VoicePhase
 import com.phoneuse.voice.VoiceRecognizer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -74,6 +79,31 @@ object LiveVoice {
     private val _notice = MutableStateFlow("")
     val notice: StateFlow<String> = _notice.asStateFlow()
 
+    /** Something was said and is waiting for the pause to end: [startNow] sends it at once. */
+    private val _pending = MutableStateFlow(false)
+    val pending: StateFlow<Boolean> = _pending.asStateFlow()
+
+    /** The microphone is closed because the phone itself is playing sound. */
+    private val _paused = MutableStateFlow(false)
+    val paused: StateFlow<Boolean> = _paused.asStateFlow()
+
+    /**
+     * The chat on the app's own screen, while it shows what Live hears (LiveDock): what is said there goes into that
+     * chat like typed text, and the answer comes back to it. False when it could not take the words. The pill over
+     * other apps stays away meanwhile.
+     */
+    @Volatile
+    var chat: ((String) -> Boolean)? = null
+
+    /** [chat], while the app is in front. */
+    private fun shownChat(): ((String) -> Boolean)? = chat?.takeIf { AppGraph.uiVisible.value }
+
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The words the recognizer should expect ([expectedWords]); null until they were read once. */
+    @Volatile
+    private var words: List<String>? = null
+
     private var recognizer: VoiceRecognizer? = null
     private var quietUntil = 0L
     private var noticeUntil = 0L
@@ -95,6 +125,16 @@ object LiveVoice {
     private var stoppedUntil = 0L
     private var pillText = ""
 
+    /**
+     * Reads the app names Live should expect. It opens every installed app's label, so it runs in the background, and
+     * early (when the Live button first shows): turning Live on then never waits for it.
+     */
+    fun prepare(context: Context) {
+        if (words != null) return
+        val app = context.applicationContext
+        background.launch { words = expectedWords(app) }
+    }
+
     fun toggle(context: Context) {
         if (_on.value) turnOff() else turnOn(context)
     }
@@ -112,10 +152,26 @@ object LiveVoice {
             }
             return@onMain
         }
-        recognizer = VoiceRecognizer(service, onText = ::onText, onPartial = {}, onInterrupted = {}, onAudioActivity = {}).also {
-            it.biasing = expectedWords(service)
-        }
+        // Lit at once; the microphone opens as soon as the expected words are known, which is usually right now.
         _on.value = true
+        val known = words
+        val app = service.applicationContext
+        background.launch {
+            // Read again each time: an app installed since then has a name too.
+            val fresh = expectedWords(app)
+            words = fresh
+            if (known == null) main.post { listen(fresh) }
+        }
+        if (known != null) listen(known)
+    }
+
+    /** Opens the microphone; nothing when Live was turned off meanwhile. */
+    private fun listen(expected: List<String>) {
+        if (!_on.value || recognizer != null) return
+        val service = PhoneUseAccessibilityService.instance ?: return turnOff()
+        recognizer = VoiceRecognizer(service, onText = ::onText, onPartial = {}, onInterrupted = {}, onAudioActivity = {}).also {
+            it.biasing = expected
+        }
         main.post(tick)
     }
 
@@ -130,6 +186,8 @@ object LiveVoice {
         _level.value = 0f
         _listening.value = false
         _notice.value = ""
+        _pending.value = false
+        _paused.value = false
         hidePill()
     }
 
@@ -175,6 +233,7 @@ object LiveVoice {
         val now2 = r.state.value
         _level.value = if (now2.listening) now2.level else 0f
         _listening.value = now2.listening && !sound
+        _paused.value = sound
         if (_notice.value.isNotEmpty() && now >= noticeUntil) _notice.value = ""
         val speaking = now2.partial.isNotBlank()
         // They are talking again: a notice ("go ahead…", "stopped…") gives way to their words.
@@ -188,9 +247,11 @@ object LiveVoice {
         if (utterance.done(now, speaking)) dispatch(service, utterance.take())
         val saying = listOf(utterance.text, now2.partial).filter { it.isNotBlank() }.joinToString(" ")
         _heard.value = saying
+        _pending.value = !utterance.isEmpty
         showPill(
             service,
-            visible = !AppGraph.runner.running.value,
+            // One place at a time: the control bar during a task, the app's own Live button while it is in front.
+            visible = !AppGraph.runner.running.value && shownChat() == null,
             ask = !utterance.isEmpty,
             text = when {
                 _notice.value.isNotEmpty() && !speaking -> _notice.value
@@ -250,9 +311,19 @@ object LiveVoice {
      * just stopped by voice (which keeps what it did), or a new one.
      */
     private fun dispatch(service: PhoneUseAccessibilityService, text: String) {
-        if (!LiveRouter.clear(text, null)) return
+        if (text.isBlank()) return
         val runner = AppGraph.runner
+        // An open question can be answered with one word ("Blue").
+        val asked = runner.chatGate.card.value is ChatCard.Ask || service.overlay?.state?.value?.card is DockCard.Ask
+        if (!asked && !LiveRouter.clear(text, null)) {
+            // One stray word is never a task, but silence would look broken to someone who meant it.
+            note(tr("Say a little more, like “open YouTube”", "조금 더 말해 주세요. 예: “유튜브 열어 줘”"))
+            return
+        }
+        val shown = shownChat()
         if (runner.running.value) {
+            // The chat on screen knows whether this answers its question or steers its run.
+            if (shown?.invoke(text) == true) return
             val overlay = service.overlay
             when (val card = overlay?.state?.value?.card) {
                 is DockCard.Confirm -> note(tr("Tap Allow or Deny", "허용 또는 거부를 눌러 주세요"))
@@ -261,16 +332,23 @@ object LiveVoice {
             }
             return
         }
-        val chat = stoppedChat?.takeIf { SystemClock.uptimeMillis() < stoppedUntil }
+        if (shown != null) {
+            stoppedChat = null
+            if (!shown(text)) note(AssistSender.BUSY)
+            return
+        }
+        val stopped = stoppedChat?.takeIf { SystemClock.uptimeMillis() < stoppedUntil }
         stoppedChat = null
-        val result = AssistSession.sender.submit(text, chat) {}
+        val result = AssistSession.sender.submit(text, stopped) {}
         if (result is SubmitResult.Blocked) note(result.reason)
     }
 
-    /** Start on the pill: send what was said without waiting for the pause to end. */
-    private fun startPending() {
-        val service = PhoneUseAccessibilityService.instance ?: return
-        if (!utterance.isEmpty) dispatch(service, utterance.take())
+    /** Start: sends what was said without waiting for the pause to end. */
+    fun startNow(): Unit = onMain {
+        val service = PhoneUseAccessibilityService.instance ?: return@onMain
+        if (utterance.isEmpty) return@onMain
+        _pending.value = false
+        dispatch(service, utterance.take())
     }
 
     private fun languageTag(): String = AppGraph.voiceLanguage.value?.tag ?: Locale.getDefault().toLanguageTag()
@@ -333,7 +411,7 @@ object LiveVoice {
             }
             contentDescription = tr("Start this task", "이 작업 시작")
             visibility = if (ask) android.view.View.VISIBLE else android.view.View.GONE
-            setOnClickListener { startPending() }
+            setOnClickListener { startNow() }
         }
         val row = android.widget.LinearLayout(service).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL

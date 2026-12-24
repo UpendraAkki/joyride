@@ -1,0 +1,408 @@
+package com.phoneuse.ui.chat
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.phoneuse.i18n.tr
+import com.phoneuse.live.LiveVoice
+import com.phoneuse.ui.setup.ControlGate
+import com.phoneuse.ui.theme.ActionBrush
+import com.phoneuse.ui.theme.ActionInk
+import com.phoneuse.ui.theme.Motion
+import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.squeeze
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** What the dock's words are about; the words glide only when this changes, never for each word heard. */
+private enum class DockLine { IDLE, OPENING, LISTENING, PAUSED, HEARD, NOTICE }
+
+/** The end of a long sentence, from a word's start: what was just said matters more than how it began. */
+internal fun liveTail(text: String, max: Int = 84): String {
+    if (text.length <= max) return text
+    val cut = text.takeLast(max)
+    return "…" + cut.substringAfter(' ', cut)
+}
+
+/**
+ * The home's one big button: tap it and talk. The pill grows into a card while it listens: the microphone turns into
+ * bars that follow the voice, the words appear as they are heard, and Start sends them without waiting for a pause.
+ * What is said goes to [onSay] (this chat); without control on, the tap leads through turning it on first.
+ */
+@Composable
+fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val on by LiveVoice.on.collectAsState()
+    val listening by LiveVoice.listening.collectAsState()
+    val paused by LiveVoice.paused.collectAsState()
+    val heard by LiveVoice.heard.collectAsState()
+    val notice by LiveVoice.notice.collectAsState()
+    val pending by LiveVoice.pending.collectAsState()
+    val say by rememberUpdatedState(onSay)
+    DisposableEffect(Unit) {
+        val take: (String) -> Boolean = { say(it) }
+        LiveVoice.chat = take
+        // A new dock may already have taken over (the chat moved to another layout).
+        onDispose { if (LiveVoice.chat === take) LiveVoice.chat = null }
+    }
+    LaunchedEffect(Unit) { LiveVoice.prepare(context) }
+
+    val line = when {
+        !on -> DockLine.IDLE
+        notice.isNotBlank() -> DockLine.NOTICE
+        heard.isNotBlank() -> DockLine.HEARD
+        paused -> DockLine.PAUSED
+        listening -> DockLine.LISTENING
+        else -> DockLine.OPENING
+    }
+    val words = lasting(heard)
+    val note = lasting(notice)
+    val touch = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(DOCK_HEIGHT / 2)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .squeeze(touch, 0.98f)
+            .shadow(10.dp, shape, ambientColor = ActionInk, spotColor = ActionInk)
+            .clip(shape)
+            .background(ActionBrush)
+            .then(
+                // The whole pill is the button; once it listens, only End, Start and the bars are.
+                if (on) Modifier else Modifier.clickable(touch, LocalIndication.current, role = Role.Button) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    ControlGate.whenOn { LiveVoice.turnOn(context) }
+                },
+            ),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = DOCK_HEIGHT).padding(start = 12.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LiveOrb(on, listening, onEnd = { LiveVoice.turnOff() })
+            Spacer(Modifier.width(14.dp))
+            AnimatedContent(
+                targetState = line,
+                // Not a live region: a screen reader saying these lines would be heard by the microphone as a task.
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    val glide = Motion.page(IntOffset.VisibilityThreshold)
+                    ((fadeIn(Motion.fade()) + slideInVertically(glide) { it / 3 }) togetherWith
+                        (fadeOut(Motion.fadeOut()) + slideOutVertically(glide) { -it / 3 }))
+                        .using(SizeTransform(clip = false) { _, _ -> Motion.card(IntSize.VisibilityThreshold) })
+                },
+                contentAlignment = Alignment.CenterStart,
+                label = "liveWords",
+            ) { shown ->
+                when (shown) {
+                    DockLine.IDLE -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
+                    DockLine.OPENING -> DockWords(tr("One moment…", "잠깐만요…"), tr("Opening the microphone", "마이크를 켜는 중"))
+                    DockLine.LISTENING -> DockWords(tr("I'm listening", "듣고 있어요"), tr("Say what you want done", "할 일을 말해 주세요"))
+                    DockLine.PAUSED -> DockWords(tr("Paused", "잠시 멈춤"), tr("Your phone is playing sound", "폰에서 소리가 나고 있어요"))
+                    DockLine.HEARD -> DockWords(liveTail(words), null)
+                    DockLine.NOTICE -> DockWords(note, null)
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = on,
+            enter = expandVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
+            exit = shrinkVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeOut(Motion.fadeOut()),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                // Start slides in beside End once there is something to send.
+                val start by animateFloatAsState(if (pending) 1f else 0f, Motion.Card, label = "startNow")
+                DockButton(tr("End", "종료"), Color(0x33FFFFFF), Color.White, Modifier.weight(1f)) { LiveVoice.turnOff() }
+                if (start > 0.02f) {
+                    Spacer(Modifier.width(8.dp * start.coerceAtMost(1f)))
+                    DockButton(
+                        tr("Start now", "바로 시작"), Color.White, ActionInk,
+                        Modifier.weight(1.4f * start).graphicsLayer { alpha = start.coerceIn(0f, 1f) },
+                    ) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        LiveVoice.startNow()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val DOCK_HEIGHT = 76.dp
+private val ORB = 52.dp
+
+/** The dock at rest, for the last page of the first run: it looks and sits as it will on the home, and works. */
+@Composable
+fun LiveDockAtRest(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val touch = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(DOCK_HEIGHT / 2)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .squeeze(touch, 0.98f)
+            .shadow(10.dp, shape, ambientColor = ActionInk, spotColor = ActionInk)
+            .clip(shape)
+            .background(ActionBrush)
+            .clickable(touch, LocalIndication.current, role = Role.Button, onClick = onClick)
+            .heightIn(min = DOCK_HEIGHT)
+            .padding(start = 12.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LiveOrb(on = false, listening = false, onEnd = {})
+        Spacer(Modifier.width(14.dp))
+        DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
+    }
+}
+
+@Composable
+private fun DockWords(title: String, sub: String?) {
+    Column {
+        Text(
+            title,
+            fontSize = 18.sp,
+            lineHeight = 23.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            maxLines = if (sub == null) 3 else 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (sub != null) Text(sub, fontSize = 14.sp, lineHeight = 19.sp, color = Color(0xE6FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun DockButton(text: String, fill: Color, ink: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    val touch = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .squeeze(touch)
+            .height(48.dp)
+            .clip(shape)
+            .background(fill)
+            .clickable(touch, LocalIndication.current, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1, softWrap = false)
+    }
+}
+
+/**
+ * The white circle: a microphone that turns into bars. While idle a ring leaves it a few times and then rests, to say
+ * where to tap; while listening the rings follow the voice. Rings and bars change only in the draw phase.
+ */
+@Composable
+private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit) {
+    val level = rememberVoiceLevel(on)
+    val live = animateFloatAsState(if (on) 1f else 0f, Motion.Card, label = "micToBars")
+    val hint = remember { Animatable(0f) }
+    LaunchedEffect(on) {
+        hint.snapTo(0f)
+        if (on) return@LaunchedEffect
+        delay(HINT_AFTER_MS)
+        repeat(HINT_TIMES) {
+            hint.animateTo(1f, tween(HINT_MS, easing = Motion.EaseOut))
+            hint.snapTo(0f)
+            delay(HINT_GAP_MS)
+        }
+    }
+    Box(
+        Modifier
+            .size(ORB)
+            .drawBehind {
+                val r = size.minDimension / 2
+                val h = hint.value
+                if (h > 0f) drawCircle(Color.White.copy(alpha = 0.30f * (1f - h)), r + 20.dp.toPx() * h)
+                val v = live.value.coerceIn(0f, 1f)
+                if (v > 0f) {
+                    val l = level.value
+                    drawCircle(Color.White.copy(alpha = 0.12f * v), r + v * (9.dp.toPx() + 22.dp.toPx() * l))
+                    drawCircle(Color.White.copy(alpha = 0.20f * v), r + v * (4.dp.toPx() + 11.dp.toPx() * l))
+                }
+            }
+            .clip(CircleShape)
+            .background(Color.White)
+            .then(
+                if (on) {
+                    Modifier
+                        .clickable(role = Role.Button, onClick = onEnd)
+                        .semantics { contentDescription = tr("Turn off live voice", "라이브 음성 끄기") }
+                } else Modifier,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            PuIcons.Mic, null, tint = ActionInk,
+            modifier = Modifier.size(26.dp).graphicsLayer {
+                val v = live.value
+                alpha = (1f - v).coerceIn(0f, 1f)
+                val s = 1f - 0.4f * v
+                scaleX = s
+                scaleY = s
+            },
+        )
+        val bars by remember { derivedStateOf { live.value > 0.01f } }
+        if (bars) VoiceBars(level, listening, ActionInk, Modifier.fillMaxSize().graphicsLayer { alpha = live.value.coerceIn(0f, 1f) })
+    }
+}
+
+/** How loud the voice is, eased between the readings that come eight times a second. */
+@Composable
+internal fun rememberVoiceLevel(on: Boolean): Animatable<Float, AnimationVector1D> {
+    val level = remember { Animatable(0f) }
+    LaunchedEffect(on) {
+        if (on) LiveVoice.level.collectLatest { level.animateTo(it, LEVEL_SPRING) } else level.animateTo(0f, LEVEL_SPRING)
+    }
+    return level
+}
+
+private val LEVEL_SPRING = spring<Float>(dampingRatio = 0.8f, stiffness = 420f)
+
+/** Five bars that rise with [level] and ripple softly while [listening], all in the draw phase. */
+@Composable
+internal fun VoiceBars(level: Animatable<Float, AnimationVector1D>, listening: Boolean, color: Color, modifier: Modifier = Modifier, bar: Dp = 4.dp, gap: Dp = 3.5.dp) {
+    val phase: State<Float> = if (listening) {
+        rememberInfiniteTransition(label = "ripple").animateFloat(
+            0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "phase",
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
+    val quiet = animateFloatAsState(if (listening) 1f else 0.45f, Motion.Soft, label = "quiet")
+    Canvas(modifier) {
+        val w = bar.toPx()
+        val step = w + gap.toPx()
+        val left = (size.width - (step * BAR_SHAPE.size - gap.toPx())) / 2
+        for (i in BAR_SHAPE.indices) {
+            val ripple = 0.5f + 0.5f * sin(phase.value + i * 1.1f)
+            val share = (0.16f + 0.10f * ripple + 0.62f * level.value * BAR_SHAPE[i]).coerceAtMost(0.62f)
+            val h = (size.height * share).coerceAtLeast(w)
+            drawRoundRect(
+                color.copy(alpha = color.alpha * quiet.value),
+                topLeft = Offset(left + i * step, (size.height - h) / 2),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(w / 2),
+            )
+        }
+    }
+}
+
+private val BAR_SHAPE = floatArrayOf(0.55f, 0.95f, 1.25f, 0.95f, 0.55f)
+
+/** [value], or while it is blank the last one that wasn't: words stay readable while they fade out. */
+@Composable
+private fun lasting(value: String): String {
+    val kept = remember { arrayOf("") }
+    if (value.isNotBlank()) kept[0] = value
+    return kept[0]
+}
+
+private const val HINT_AFTER_MS = 700L
+private const val HINT_MS = 1500
+private const val HINT_GAP_MS = 500L
+private const val HINT_TIMES = 4
+
+/**
+ * Live as a round button, for the composer inside a conversation: it sits where Send is while there is nothing to
+ * send, and lights up while the phone listens.
+ */
+@Composable
+fun LiveButton(modifier: Modifier = Modifier, size: Dp = 44.dp) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val on by LiveVoice.on.collectAsState()
+    val listening by LiveVoice.listening.collectAsState()
+    val touch = remember { MutableInteractionSource() }
+    val label = if (on) tr("Turn off live voice", "라이브 음성 끄기") else tr("Talk to DoThis bot", "DoThis bot에게 말하기")
+    Box(
+        modifier
+            .squeeze(touch, 0.92f)
+            .size(size)
+            .clip(CircleShape)
+            .background(ActionBrush)
+            .clickable(touch, LocalIndication.current, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (on) LiveVoice.turnOff() else ControlGate.whenOn { LiveVoice.turnOn(context) }
+            }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on) {
+            VoiceBars(rememberVoiceLevel(true), listening, Color.White, Modifier.fillMaxSize(), bar = 3.dp, gap = 2.5.dp)
+        } else {
+            Icon(PuIcons.Wave, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+    }
+}

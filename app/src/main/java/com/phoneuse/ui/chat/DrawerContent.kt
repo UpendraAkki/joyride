@@ -2,10 +2,12 @@ package com.phoneuse.ui.chat
 
 import com.phoneuse.i18n.tr
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -50,11 +53,15 @@ import com.phoneuse.chat.Conversation
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.theme.squeeze
 import java.time.ZoneId
 
+/** One of the drawer's tiles: something the bot can do besides the chat. [count] shows how many are on. */
+class DrawerTool(val label: String, val icon: ImageVector, val count: Int = 0, val onClick: () -> Unit)
+
 /**
- * The Drawer board: app name + 새 대화, conversations grouped by day, settings with the sign-in line.
- * Long-press a conversation to delete it.
+ * The drawer: app name + 새 대화, the tools (what is not needed for a first task lives here, off the home),
+ * conversations grouped by day, settings with the sign-in line. Long-press a conversation to delete it.
  */
 @Composable
 fun DrawerContent(
@@ -66,9 +73,7 @@ fun DrawerContent(
     onDelete: (Long) -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    /** The board's "루틴 n" tool button; [routinesOn] is how many are switched on. */
-    onRoutines: (() -> Unit)? = null,
-    routinesOn: Int = 0,
+    tools: List<DrawerTool> = emptyList(),
 ) {
     val c = pu
     var confirmDelete by remember { mutableStateOf<Conversation?>(null) }
@@ -99,22 +104,16 @@ fun DrawerContent(
             }
         }
 
-        if (onRoutines != null) {
-            val tool = RoundedCornerShape(14.dp)
-            Row(
-                Modifier
-                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(tool)
-                    .background(c.sunken)
-                    .border(1.dp, c.line, tool)
-                    .clickable(role = Role.Button, onClick = onRoutines)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (tools.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(tr("Routines", "루틴"), Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                Text("$routinesOn", fontSize = 13.sp, color = c.textSub, style = com.phoneuse.ui.theme.MonoStyle)
+                for (pair in tools.chunked(2)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (tool in pair) ToolTile(tool, Modifier.weight(1f))
+                    }
+                }
             }
         }
 
@@ -182,6 +181,30 @@ fun DrawerContent(
             },
             onDismiss = { confirmDelete = null },
         )
+    }
+}
+
+@Composable
+private fun ToolTile(tool: DrawerTool, modifier: Modifier = Modifier) {
+    val c = pu
+    val shape = RoundedCornerShape(18.dp)
+    val touch = remember { MutableInteractionSource() }
+    Column(
+        modifier
+            .squeeze(touch)
+            .height(84.dp)
+            .clip(shape)
+            .background(c.sunken)
+            .clickable(touch, LocalIndication.current, role = Role.Button, onClick = tool.onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(tool.icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.weight(1f))
+            if (tool.count > 0) Text("${tool.count}", style = MonoStyle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
+        }
+        Text(tool.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

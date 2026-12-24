@@ -56,9 +56,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -113,12 +114,13 @@ internal fun messageRows(messages: List<ChatMessage>, live: Boolean): List<Messa
 fun MessageList(
     messages: List<ChatMessage>,
     live: Boolean,
-    streaming: String,
-    liveSteps: List<StepLog>,
+    /** What changes while an answer is written comes as functions: only the live row reads them, so only it is drawn again. */
+    streaming: () -> String,
+    liveSteps: () -> List<StepLog>,
     state: LazyListState,
     modifier: Modifier = Modifier,
     onCardPrompt: (String) -> Unit = {},
-    liveWebSearch: ReplyExtras = ReplyExtras.NONE,
+    liveWebSearch: () -> ReplyExtras = { ReplyExtras.NONE },
     /** Ids of the memories that still exist (null until known); a "기억했어요" line whose memory is gone shows as undone. */
     memoryIds: Set<Long>? = null,
     onForgetMemory: (Long) -> Unit = {},
@@ -146,7 +148,7 @@ fun MessageList(
                 UserMessage(m)
             } else {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val steps = m?.steps ?: liveSteps
+                    val steps = m?.steps ?: liveSteps()
                     // The runner may clear its live rows before the database publishes the saved reply.
                     val panelState = rememberSaveableStateHolder()
                     if (steps.isNotEmpty()) panelState.SaveableStateProvider("steps") { StepsPanel(steps, live = m == null, diagnosticControls) }
@@ -529,11 +531,13 @@ private fun StepLine(step: StepLog, number: Int, diagnostics: Boolean) {
 
 /** Streamed content below the live step panel. */
 @Composable
-private fun LiveAnswer(streaming: String, webSearch: ReplyExtras) {
+private fun LiveAnswer(streaming: () -> String, liveWebSearch: () -> ReplyExtras) {
     // Queries and cited pages open from the saved reply; until then the count shows that a search ran.
+    val webSearch = liveWebSearch()
     val search = remember(webSearch) { searchSummary(webSearch) }
     if (search.count > 0) SearchLine(search)
-    if (streaming.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(streaming), Modifier.fillMaxWidth(), color = pu.text2)
+    val text = streaming()
+    if (text.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(text), Modifier.fillMaxWidth(), color = pu.text2)
     ThinkingDots()
 }
 
@@ -541,11 +545,13 @@ private fun LiveAnswer(streaming: String, webSearch: ReplyExtras) {
 @Composable
 fun AgentDot(color: Color = pu.agentDot) {
     val t = rememberInfiniteTransition(label = "agentDot")
-    val halo by t.animateFloat(0.10f, 0.28f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "halo")
-    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(16.dp).clip(CircleShape).background(color.copy(alpha = halo)))
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-    }
+    val halo = t.animateFloat(0.10f, 0.28f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "halo")
+    Box(
+        Modifier.size(16.dp).drawBehind {
+            drawCircle(color.copy(alpha = halo.value))
+            drawCircle(color, radius = 4.dp.toPx())
+        },
+    )
 }
 
 @Composable
@@ -555,13 +561,13 @@ fun ThinkingDots(label: String = tr("Thinking", "생각 중")) {
         Text(label, fontSize = 13.5.sp, color = pu.textSub)
         Spacer(Modifier.width(6.dp))
         repeat(3) { i ->
-            val a by t.animateFloat(
+            val a = t.animateFloat(
                 initialValue = 0.2f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse, StartOffset(i * 160)),
                 label = "dot$i",
             )
-            Box(Modifier.padding(horizontal = 2.dp).size(5.dp).alpha(a).clip(CircleShape).background(pu.textSub))
+            Box(Modifier.padding(horizontal = 2.dp).size(5.dp).graphicsLayer { alpha = a.value }.clip(CircleShape).background(pu.textSub))
         }
     }
 }

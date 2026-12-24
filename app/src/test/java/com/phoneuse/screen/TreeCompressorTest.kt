@@ -40,7 +40,8 @@ class TreeCompressorTest {
     }
 
     @Test fun anApiKeyOnScreenIsHiddenFromTheModel() {
-        val key = "AIza" + "SyD3x4mPl3K3yF0rT3st1ngOnly01234567"
+        // The format Google AI Studio has given out since May 2026.
+        val key = "AQ." + "Ab8RN6-x4mPl3K3y_F0rT3st1ngOnly0123456789abcdefg"
         val shown = node(text = "Your API key $key", b = Bounds(0, 400, 1080, 460))
         val copy = node(text = "Copy", b = Bounds(900, 470, 1060, 520), clickable = true)
         val c = TreeCompressor.compress(snap(shown, copy))

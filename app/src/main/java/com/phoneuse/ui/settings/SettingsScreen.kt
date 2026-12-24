@@ -89,6 +89,7 @@ import com.phoneuse.ui.chat.EFFORT_OPTIONS
 import com.phoneuse.ui.chat.FAST_MODE_LABEL
 import com.phoneuse.ui.chat.REASONING_EFFORT_LABEL
 import com.phoneuse.ui.chat.modelDisplayName
+import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -735,7 +736,9 @@ private fun AccountCard(
         // Off the main thread: reading them decrypts with the Keystore.
         value = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { planStore.registrations() } }.getOrDefault(value)
     }
-    LaunchedEffect(account.mode) {
+    // Read again when the bot has just saved a key it fetched.
+    val fetched by com.phoneuse.app.KeySetup.state.collectAsState()
+    LaunchedEffect(account.mode, fetched.phase == com.phoneuse.app.KeySetup.Phase.DONE) {
         keyText = settings.providerKey(account.mode).first()
         keySaved = false
     }
@@ -914,7 +917,7 @@ private fun AccountCard(
                         tr("You're on our AI. Tasks on your own free Gemini key are free, always.", "지금은 우리 AI를 쓰고 있어요. 내 무료 Gemini 키로 하는 작업은 언제나 무료예요."),
                         fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub,
                     )
-                    com.phoneuse.ui.setup.KeySetupButton(settings)
+                    com.phoneuse.ui.setup.KeySetupButton()
                 }
                 CompatibleServerFields(settings, account, scope, onAccountChanged)
             }
@@ -959,7 +962,7 @@ private fun AccountCard(
                     }, height = 44.dp, radius = 12.dp, fontSize = 14)
                 }
                 // No Gemini key yet: the bot can fetch one (the person signs in and taps Copy).
-                if (account.mode == AuthMode.GEMINI && keyText.isBlank()) com.phoneuse.ui.setup.KeySetupButton(settings)
+                if (account.mode == AuthMode.GEMINI && keyText.isBlank()) com.phoneuse.ui.setup.KeySetupButton()
             }
         }
         // Board Settings: the way to the Usage screen.
@@ -1180,20 +1183,13 @@ private fun PermissionsPage(permissions: List<PermissionStatus>, onBack: () -> U
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {
-            // Accessibility opens only after Google Play's prominent disclosure.
-            var disclose by remember { mutableStateOf(false) }
+            // Accessibility opens only after Google Play's prominent disclosure (ControlSheet).
             Group {
                 permissions.forEachIndexed { i, p ->
                     PermissionRow(p, first = i == 0) {
-                        if (p.key == PermissionKey.ACCESSIBILITY && !p.granted) disclose = true else Permissions.open(context, p.key)
+                        if (p.key == PermissionKey.ACCESSIBILITY && !p.granted) ControlGate.whenOn { } else Permissions.open(context, p.key)
                     }
                 }
-            }
-            if (disclose) {
-                com.phoneuse.ui.setup.AccessibilityDisclosure(
-                    onAgree = { disclose = false; Permissions.open(context, PermissionKey.ACCESSIBILITY) },
-                    onDecline = { disclose = false },
-                )
             }
         }
     }

@@ -30,6 +30,7 @@ import com.phoneuse.cards.CardSpec
 import com.phoneuse.cards.ResultsCard
 import com.phoneuse.cards.SourceLink
 import com.phoneuse.chat.ReplyExtras
+import com.phoneuse.usage.DailyQuota
 import com.phoneuse.usage.RequestKind
 import com.phoneuse.usage.UsageStore
 import java.util.concurrent.atomic.AtomicInteger
@@ -179,6 +180,16 @@ class AgentRunner(
     /** The message of the current run, or of the last run once it ended (the home-screen task widget's title). */
     val currentTask: StateFlow<String> = _currentTask.asStateFlow()
 
+    /** How a run ended, for the screens that wait on one (the first run, the key set-up). */
+    class RunResult(val task: String, val outcome: RunOutcome, val answer: String?, val steps: Int, val seconds: Int)
+
+    private val _lastRun = MutableStateFlow<RunResult?>(null)
+
+    /** The last run's result, as soon as its reply is stored; null while a run is going. */
+    val lastRun: StateFlow<RunResult?> = _lastRun.asStateFlow()
+
+    @Volatile private var runStartedAt = 0L
+
     /** Settings "방해하지 않는 시간", kept current; result notifications inside it arrive silently. */
     @Volatile private var quietHours = QuietHours()
 
@@ -294,6 +305,8 @@ class AgentRunner(
             finishing = false
             runSource = source
             _currentTask.value = text.trim()
+            _lastRun.value = null
+            runStartedAt = SystemClock.elapsedRealtime()
             val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) })
             overlay = o
             session = o
@@ -813,6 +826,10 @@ class AgentRunner(
                 Log.e(TAG, "saving the reply failed", x)
             }
         }
+        _lastRun.value = RunResult(
+            _currentTask.value, if (e.cancelled) RunOutcome.CANCELLED else e.outcome, answer, e.runSteps.size,
+            ((SystemClock.elapsedRealtime() - runStartedAt) / 1000).toInt(),
+        )
         // Also when no reply was stored (or storing it failed): the next run must start tainted.
         if (id != null && e.thirdPartySeen) {
             try {
@@ -842,6 +859,7 @@ class AgentRunner(
             }
             guarded("usage log") { usage.record(kind, count = calls) }
         }
+        scope.launch { followUsage(e.failureCode, answered = calls > 0 && e.outcome == RunOutcome.FINISHED) }
         // Time the person didn't spend doing it by hand: the paywall leads with it.
         if (e.outcome == RunOutcome.FINISHED && e.deviceUsed && !e.cancelled) {
             guarded("time saved") { TimeSaved.add(context, e.runSteps.size) }
@@ -913,6 +931,20 @@ class AgentRunner(
         } else if (summary != null && !returned && !uiVisible.value && !(e.cancelled && !e.serviceLost)) {
             // Not after the user's own Stop: they know, and a "Stopped" notification is noise.
             notifyResult(id, e.runTitle, summary, usageLimit)
+        }
+    }
+
+    /**
+     * The usage bar follows every run: our server's count is read again, and on the person's own Gemini key it is kept
+     * when Google says the day's free amount is used up ([failureCode]), until a run is [answered] again.
+     */
+    private suspend fun followUsage(failureCode: String?, answered: Boolean) {
+        guarded("usage bar") {
+            when (settings.authMode.first()) {
+                AuthMode.COMPATIBLE -> if (HostedPlan.isHosted(settings.compatibleBaseUrl.first())) HostedPlan.refreshUsage(context)
+                AuthMode.GEMINI -> if (failureCode == ModelException.QUOTA) DailyQuota.usedUp(context) else if (answered) DailyQuota.available(context)
+                else -> Unit
+            }
         }
     }
 

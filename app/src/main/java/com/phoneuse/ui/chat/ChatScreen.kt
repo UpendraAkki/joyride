@@ -3,8 +3,13 @@ package com.phoneuse.ui.chat
 import com.phoneuse.i18n.tr
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -12,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -29,7 +36,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,12 +54,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyListState
@@ -71,11 +77,15 @@ import com.phoneuse.today.TodayLoader
 import com.phoneuse.today.TodayLayout
 import com.phoneuse.today.TodaySummary
 import com.phoneuse.today.TodayTile
+import com.phoneuse.live.LiveVoice
 import com.phoneuse.ui.home.runNudgeAction
-import com.phoneuse.ui.theme.FastTag
+import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.theme.IconBtn
+import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.enter
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.usage.UsagePill
 import com.phoneuse.ui.fold.FoldLayoutPolicy
 
 /** Where the chat pane sits in the fold layouts (FoldLayoutPolicy). */
@@ -90,10 +100,11 @@ enum class ChatPaneLayout {
 }
 
 /**
- * The chat screen: top bar (☰, model chip, 새 대화), the home screen or the conversation,
- * a question card when the agent asks, and the composer. Lays itself out above the keyboard.
+ * The chat screen: a quiet top bar, the home screen or the conversation, a question card when the agent asks, the big
+ * Live button (on the home, and wherever Live is on), and the composer. Lays itself out above the keyboard.
  * The composer draft ([input]) is owned by the caller so it survives moving between layouts (fold/unfold).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(
     vm: ChatViewModel,
@@ -104,11 +115,9 @@ fun ChatScreen(
     onChangeTodayLayout: (TodayLayout, (TodayLayout) -> TodayLayout) -> Unit,
     current: Long?,
     attach: AttachActions,
-    model: String,
-    fast: Boolean,
     showMenuButton: Boolean,
     onMenu: () -> Unit,
-    onModelChip: () -> Unit,
+    onOpenUsage: () -> Unit,
     input: TextFieldValue,
     onInput: (TextFieldValue) -> Unit,
     onAppendSpeech: (String) -> Unit,
@@ -121,6 +130,9 @@ fun ChatScreen(
     layout: ChatPaneLayout = ChatPaneLayout.NORMAL,
     /** Board Digest, from the home notification tile. */
     onOpenDigest: () -> Unit = {},
+    /** The drawer's "Today widgets": the home opens its widget picker, then calls [onWidgetPickerOpened]. */
+    openWidgetPicker: Boolean = false,
+    onWidgetPickerOpened: () -> Unit = {},
     /** Scroll position and attach sheet; held by the caller so they survive flex mode, where no chat is drawn. */
     paneState: ChatPaneState = remember { ChatPaneState() },
 ) {
@@ -131,9 +143,10 @@ fun ChatScreen(
     val running by vm.running.collectAsState()
     val runningHere by vm.runningHere.collectAsState()
     val active by vm.activeConversation.collectAsState()
-    val streaming by vm.streamingText.collectAsState()
-    val liveSteps by vm.liveSteps.collectAsState()
-    val liveWebSearch by vm.liveWebSearch.collectAsState()
+    // Read only by the live row (MessageList): this screen is not composed again for every streamed word.
+    val streaming = vm.streamingText.collectAsState()
+    val liveSteps = vm.liveSteps.collectAsState()
+    val liveWebSearch = vm.liveWebSearch.collectAsState()
     // Only the card of the run shown here; another chat's question shows as the banner below.
     val card by vm.cardHere.collectAsState()
     val anyCard by vm.card.collectAsState()
@@ -190,7 +203,13 @@ fun ChatScreen(
         if (progress) {
             ProgressHeader(onStop = { vm.stop() })
         } else {
-            TopBar(model, fast, showMenuButton, onMenu, onModelChip, onNewChat = onNewChat)
+            TopBar(
+                title = if (home) null else remember(conversations, current) { conversations.firstOrNull { it.id == current }?.title.orEmpty() },
+                showMenuButton = showMenuButton,
+                onMenu = onMenu,
+                onNewChat = onNewChat,
+                onOpenUsage = onOpenUsage,
+            )
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -220,12 +239,14 @@ fun ChatScreen(
                         onLayoutChange = onChangeTodayLayout,
                         editing = editingToday,
                         onEditingChange = { editingToday = it },
-                        latest = conversations.firstOrNull(),
-                        onQuickAction = { qa ->
-                            onInput(TextFieldValue(qa.prompt, TextRange(qa.prompt.length)))
-                            focusRequest++
+                        // One tap starts it; without control on, turning it on comes first and the task follows by itself.
+                        onRun = { qa ->
+                            ControlGate.whenOn {
+                                if (!vm.startTyped(qa.prompt)) {
+                                    Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         },
-                        onContinue = { vm.select(it) },
                         modifier = if (fullEditor) Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier.fillMaxSize(),
                         tiles = tiles,
                         tileActions = TodayTileActions(
@@ -244,13 +265,15 @@ fun ChatScreen(
                         nudgeLog = nudgeLog,
                         onNudgeAction = { sent, action -> runNudgeAction(context, sent.dedupeKey, action) { vm.startCardPrompt(it) } },
                         onNudgeClose = { proactive.ignored(it.dedupeKey) },
+                        openPicker = openWidgetPicker,
+                        onPickerOpened = onWidgetPickerOpened,
                     )
                 }
             } else {
                 MessageList(
                     if (progress) FoldLayoutPolicy.latestExchange(messages) else messages,
-                    live, streaming, liveSteps, listState, Modifier.fillMaxSize(),
-                    liveWebSearch = liveWebSearch,
+                    live, { streaming.value }, { liveSteps.value }, listState, Modifier.fillMaxSize(),
+                    liveWebSearch = { liveWebSearch.value },
                     memoryIds = memoryIds,
                     onForgetMemory = onForgetMemory,
                     memoryTexts = memoryTexts,
@@ -266,6 +289,11 @@ fun ChatScreen(
         }
 
         if (fullEditor) return@Column
+        val liveOn by LiveVoice.on.collectAsState()
+        val typing = WindowInsets.isImeVisible
+        // The home's one big button. In a conversation it comes up only while Live listens, so an open microphone
+        // always shows and always has its End button in reach.
+        val dock = !progress && (liveOn || (home && !typing && input.text.isBlank() && !attachOpen && pending.isEmpty() && card == null))
         Column(
             Modifier
                 .fillMaxWidth()
@@ -303,6 +331,14 @@ fun ChatScreen(
             ) {
                 AttachSheet(attach)
             }
+            AnimatedVisibility(
+                visible = dock,
+                // Not clipped: the button's glow reaches past its edges.
+                enter = expandVertically(Motion.card(IntSize.VisibilityThreshold), clip = false) + fadeIn(Motion.fade()) + scaleIn(Motion.Card, 0.92f),
+                exit = shrinkVertically(Motion.card(IntSize.VisibilityThreshold), clip = false) + fadeOut(Motion.fadeOut()) + scaleOut(Motion.Card, 0.92f),
+            ) {
+                LiveDock(onSay = { vm.send(it) }, Modifier.enter(0, rise = 26.dp))
+            }
             Composer(
                 conversationId = current,
                 value = input,
@@ -314,11 +350,12 @@ fun ChatScreen(
                     progress && runningHere -> tr("Instruct differently", "다르게 지시")
                     runningHere -> tr("You can instruct while I work", "작업 중에도 지시할 수 있어요")
                     attachOpen || pending.isNotEmpty() -> tr("Ask with the photo", "사진과 함께 물어보기")
-                    home -> tr("Ask me anything", "무엇이든 말해 주세요")
+                    home -> tr("Or type it here", "또는 여기에 입력하세요")
                     else -> tr("Message or task", "메시지 또는 할 일")
                 },
                 // Stop and steering belong to the run shown here; another conversation's run has the banner.
                 running = runningHere,
+                home = home,
                 showMic = card !is ChatCard.Confirm,
                 onSend = { submit() },
                 onStop = { vm.stop() },
@@ -336,46 +373,27 @@ fun ChatScreen(
     }
 }
 
+/** The home ([title] null) shows the menu and what is left to use; a conversation its title and a new chat. */
 @Composable
-private fun TopBar(
-    model: String,
-    fast: Boolean,
-    showMenuButton: Boolean,
-    onMenu: () -> Unit,
-    onModelChip: () -> Unit,
-    onNewChat: () -> Unit,
-) {
+private fun TopBar(title: String?, showMenuButton: Boolean, onMenu: () -> Unit, onNewChat: () -> Unit, onOpenUsage: () -> Unit) {
     val c = pu
     Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
+        Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = if (title == null) 12.dp else 6.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showMenuButton) IconBtn(PuIcons.Menu, tr("Conversations", "대화 목록"), onMenu) else Spacer(Modifier.width(44.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Row(
-                Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
-                    .clickable(role = Role.Button, onClick = onModelChip)
-                    .semantics { contentDescription = tr("Model: ${modelDisplayName(model)}${if (fast) ", fast mode" else ""}. Change", "모델: ${modelDisplayName(model)}${if (fast) ", 빠른 모드" else ""}. 바꾸기") }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    modelChipName(model),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (fast) FastTag()
-                Icon(PuIcons.ChevronDown, null, tint = c.textSub, modifier = Modifier.size(14.dp))
-            }
+        if (showMenuButton) IconBtn(PuIcons.Menu, tr("Menu and chats", "메뉴와 대화 목록"), onMenu) else Spacer(Modifier.width(44.dp))
+        if (title == null) {
+            Spacer(Modifier.weight(1f))
+            UsagePill(onOpenUsage)
+        } else {
+            Text(
+                title.ifBlank { tr("New chat", "새 대화") },
+                Modifier.weight(1f).padding(horizontal = 8.dp),
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            IconBtn(PuIcons.Plus, tr("New chat", "새 대화"), onNewChat)
         }
-        IconBtn(PuIcons.Plus, tr("New chat", "새 대화"), onNewChat)
     }
 }
 

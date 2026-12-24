@@ -5,7 +5,7 @@ import com.phoneuse.app.ChatUserGate
 import com.phoneuse.risk.RiskCategory
 
 /** The app screens a notification can open besides a conversation (MainActivity maps them onto its own). */
-enum class AppScreen { HOME, DIGEST, ROUTINES }
+enum class AppScreen { HOME, DIGEST, ROUTINES, SETTINGS }
 
 /** Where tapping a notification goes. Every notification has one: nothing taps into nowhere. */
 sealed interface Tap {

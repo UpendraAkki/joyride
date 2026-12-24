@@ -43,6 +43,11 @@ object PuIcons {
     val Alert by lazy { stroke("alert", 2.2f, "M12 7v6M12 17h.01") }
     val Mic by lazy { stroke("mic", 2f, rect(9f, 3f, 6f, 11f, 3f), "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21") }
     val Send by lazy { stroke("send", 2.4f, "M12 19V5M5.5 11.5 12 5l6.5 6.5") }
+
+    /** Live: a voice as five bars. */
+    val Wave by lazy { stroke("wave", 2.3f, "M4 10v4M8 6.5v11M12 3.5v17M16 6.5v11M20 10v4") }
+    /** Start: on the home's tasks, which begin with one tap. */
+    val Play by lazy { stroke("play", 2.4f, "M8.5 5.8v12.4l9.8-6.2z") }
     val Step by lazy { stroke("step", 2f, "M5 12h14M13 6l6 6-6 6") }
     val Search by lazy { stroke("search", 2f, circle(11f, 11f, 6f), "m20 20-4-4") }
     val Pin by lazy {

@@ -20,6 +20,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -58,13 +67,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.KeySetup
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.today.TodayLayout
 import com.phoneuse.app.ThemeMode
+import com.phoneuse.live.LiveVoice
 import com.phoneuse.ui.chat.ChatPaneLayout
 import com.phoneuse.ui.chat.ChatPaneState
 import com.phoneuse.ui.cards.CardStateStore
@@ -78,7 +90,9 @@ import com.phoneuse.ui.chat.ConversationDrafts
 import com.phoneuse.ui.chat.appendSpeech
 import com.phoneuse.ui.chat.rememberAttachActions
 import com.phoneuse.ui.chat.rememberConversationDraft
+import com.phoneuse.ui.chat.rememberPointStart
 import com.phoneuse.ui.chat.DrawerContent
+import com.phoneuse.ui.chat.DrawerTool
 import com.phoneuse.ui.chat.ModelChoices
 import com.phoneuse.ui.chat.ModelSheet
 import com.phoneuse.ui.chat.asChatRunner
@@ -107,20 +121,40 @@ import com.phoneuse.ui.routines.RoutinesScreen
 import com.phoneuse.proactive.ProactiveSystem
 import com.phoneuse.ui.home.runNudgeAction
 import com.phoneuse.ui.settings.NudgeSettingsScreen
+import com.phoneuse.ui.setup.ControlGate
+import com.phoneuse.ui.setup.ControlSheet
+import com.phoneuse.ui.setup.KeySheet
+import com.phoneuse.ui.setup.SetupScreen
+import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PhoneUseTheme
+import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.widget.WidgetLinks
 import com.phoneuse.widget.WidgetPrompt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, DIGEST, ROUTINES, NUDGES, STORAGE }
+/** The app's screens. [depth] is how far from the chat a screen is: going deeper slides one way, coming back the other. */
+private enum class Screen(val depth: Int) {
+    CHAT(0), SETTINGS(1), USAGE(2), MEMORY(2), CONNECTORS(2), DIGEST(2), ROUTINES(1), NUDGES(2), STORAGE(2)
+}
+
+/** One screen gliding in for another: a short slide with a fade, both screens moving the same way. */
+private fun AnimatedContentTransitionScope<Screen>.screenChange(): ContentTransform {
+    val way = if (targetState.depth >= initialState.depth) 1 else -1
+    val glide = Motion.page(IntOffset.VisibilityThreshold)
+    return (fadeIn(Motion.fade()) + slideInHorizontally(glide) { way * it / 7 }) togetherWith
+        (fadeOut(Motion.fadeOut()) + slideOutHorizontally(glide) { -way * it / 14 })
+}
+
+/** How long a first answer is looked at before the phone asks about notifications. */
+private const val ASK_AFTER_MS = 1_500L
 
 /** Width from which the conversation list stays on screen (unfolded Fold, tablets). */
 private val WIDE = FoldLayoutPolicy.WIDE_DP.dp
@@ -182,20 +216,34 @@ class MainActivity : ComponentActivity() {
             PhoneUseTheme(dark, fontSize.scale) {
                 // Card state by card, above every layout: a card keeps its selection when it moves between
                 // the chat, the unfolded result pane and flex mode.
-                // A new install starts in the two-step setup; null while the setting is still being read.
+                // A new install starts in the guided first run; null while the setting is still being read.
                 val setupScope = rememberCoroutineScope()
                 val setupDone by remember { AppGraph.settings.setupDone.map<Boolean, Boolean?> { it } }.collectAsState(initial = null)
                 when (setupDone) {
                     null -> Unit
-                    false -> com.phoneuse.ui.setup.SetupScreen(
-                        AppGraph.settings,
-                        onDone = { setupScope.launch { AppGraph.settings.setSetupDone() } },
-                        onOtherAi = { setupScope.launch { AppGraph.settings.setSetupDone() } },
-                    )
+                    false -> {
+                        fun finish(then: AppScreen? = null) {
+                            // The first task's own chat was asked to open when it ended; the home comes first.
+                            openRequest = null
+                            screenRequest = then
+                            setupScope.launch { AppGraph.settings.setSetupDone() }
+                        }
+                        SetupScreen(
+                            AppGraph.settings,
+                            onDone = { finish() },
+                            onTalk = {
+                                finish()
+                                LiveVoice.turnOn(this)
+                            },
+                            onOtherAi = { finish(AppScreen.SETTINGS) },
+                        )
+                    }
                     else -> AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
                 }
-                // "Get it for me": checking the copied key, saved, or "copy it and tap Paste", over any screen.
-                com.phoneuse.ui.setup.KeySetupStatus()
+                // "Get my free key", over any screen: what will happen, then the key arriving.
+                KeySheet()
+                // Turning control on, when something that was tapped needs it.
+                ControlSheet()
             }
         }
     }
@@ -228,10 +276,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        focused = hasFocus
         // Back from fetching a key: Android lets only the focused app read the clipboard, so it is read now.
-        if (hasFocus && com.phoneuse.app.KeySetup.awaitingClipboard) {
-            lifecycleScope.launch { com.phoneuse.app.KeySetup.takeFromClipboard(this@MainActivity) }
-        }
+        if (hasFocus && KeySetup.awaitingClipboard) KeySetup.takeFromClipboard(this)
     }
 
     // MainActivity is exported (the launcher); extras count only with our own signature (LaunchToken).
@@ -259,6 +306,11 @@ class MainActivity : ComponentActivity() {
         private const val EXTRA_REVEAL = "com.phoneuse.extra.REVEAL"
         private const val EXTRA_SCREEN = "com.phoneuse.extra.SCREEN"
 
+        /** Whether the app's window has focus: only then may it read the clipboard. */
+        @Volatile
+        var focused: Boolean = false
+            private set
+
         /** elapsedRealtime of the last onResume; the return-to-chat fallback checks it. */
         @Volatile
         var lastResumedAt: Long = 0L
@@ -270,6 +322,15 @@ class MainActivity : ComponentActivity() {
          */
         fun open(context: Context, conversationId: Long) {
             context.startActivity(openIntent(context, conversationId))
+        }
+
+        /** Brings the app back to the front as it was left (after a trip to Android's settings, or the key set-up). */
+        fun front(context: Context) {
+            context.startActivity(
+                Intent(context, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                ),
+            )
         }
 
         /**
@@ -396,6 +457,12 @@ private fun AppRoot(
     var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
     // Where the memory screen was opened from (the chat's memory chips or settings); back returns there.
     var memoryFrom by rememberSaveable { mutableStateOf(Screen.SETTINGS) }
+    // Where usage was opened from (settings or the home's pill); back returns there.
+    var usageFrom by rememberSaveable { mutableStateOf(Screen.SETTINGS) }
+    fun openUsage(from: Screen) {
+        usageFrom = from
+        screen = Screen.USAGE
+    }
     // Where the digest was opened from (settings or the home tile); back returns there.
     var digestFrom by rememberSaveable { mutableStateOf(Screen.SETTINGS) }
     fun openDigest(from: Screen) {
@@ -427,6 +494,7 @@ private fun AppRoot(
             }
             AppScreen.DIGEST -> openDigest(Screen.CHAT)
             AppScreen.ROUTINES -> screen = Screen.ROUTINES
+            AppScreen.SETTINGS -> screen = Screen.SETTINGS
         }
     }
     // A nudge notification: its body shows the home screen (where its card is), a button does what the card's would.
@@ -538,12 +606,17 @@ private fun AppRoot(
         if (!vm.sendCardPrompt(text)) Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
     }
 
+    // Asked once, when the first task from here has ended and its answer is on screen: "tell me when it's done" means
+    // something then, and nothing stands in the way before.
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !settings.notificationsAsked.first()) {
-            settings.markNotificationsAsked()
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || settings.notificationsAsked.first()) return@LaunchedEffect
+        AppGraph.runner.running.first { it }
+        AppGraph.runner.running.first { !it }
+        AppGraph.uiVisible.first { it }
+        delay(ASK_AFTER_MS)
+        settings.markNotificationsAsked()
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     // Notification analysis is on by default; the first time notification access is on, say what it sends.
@@ -571,7 +644,7 @@ private fun AppRoot(
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     BackHandler(enabled = screen == Screen.SETTINGS) { screen = Screen.CHAT }
-    BackHandler(enabled = screen == Screen.USAGE) { screen = Screen.SETTINGS }
+    BackHandler(enabled = screen == Screen.USAGE) { screen = usageFrom }
     BackHandler(enabled = screen == Screen.MEMORY) { screen = memoryFrom }
     BackHandler(enabled = screen == Screen.CONNECTORS) { screen = Screen.SETTINGS }
     BackHandler(enabled = screen == Screen.DIGEST) { screen = digestFrom }
@@ -618,15 +691,14 @@ private fun AppRoot(
                 onOwnKey = {
                     com.phoneuse.app.HostedPlan.paywall.value = false
                     // Plus and Own it run on the person's own key: a saved one is switched to at once; without one,
-                    // Settings opens on the key field, where "Get my free key for me" fetches it.
+                    // the bot offers to fetch it.
                     scope.launch {
                         val hasKey = settings.providerKey(com.phoneuse.app.AuthMode.GEMINI).first().isNotBlank()
                         settings.setAuthMode(com.phoneuse.app.AuthMode.GEMINI)
                         if (hasKey) {
-                            Toast.makeText(context, tr("Plus is on. Tasks run on your Gemini key", "플러스가 켜졌어요. 내 Gemini 키로 실행해요"), Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, tr("Tasks now run on your own Gemini key", "이제 내 Gemini 키로 실행해요"), Toast.LENGTH_LONG).show()
                         } else {
-                            screen = Screen.SETTINGS
-                            Toast.makeText(context, tr("Plus is on. Tap \"Get my free key for me\" and I'll fetch your free key", "플러스가 켜졌어요. \"무료 키를 대신 받아 줘\"를 누르면 무료 키를 받아 올게요"), Toast.LENGTH_LONG).show()
+                            KeySetup.ask()
                         }
                     }
                 },
@@ -689,6 +761,9 @@ private fun AppRoot(
         homeSession++
         vm.newChat()
     }
+    // The drawer's "Today widgets": the home opens its picker once it is on screen.
+    var widgetPicker by remember { mutableStateOf(false) }
+    val startPointing = rememberPointStart()
     val chatPane = remember(vm, attach) {
         movableContentOf { showMenu: Boolean, modifier: Modifier, layout: ChatPaneLayout, composer: Pair<Long?, ConversationDraft> ->
             val (owner, ownerDraft) = composer
@@ -709,11 +784,9 @@ private fun AppRoot(
                 },
                 current = owner,
                 attach = attach,
-                model = model,
-                fast = fast && authMode?.let { ModelProviders.supportsFast(it) } == true,
                 showMenuButton = showMenu,
                 onMenu = { scope.launch { drawerState.open() } },
-                onModelChip = { sheetOpen = true },
+                onOpenUsage = { openUsage(Screen.CHAT) },
                 input = ownerDraft.value,
                 onInput = { ownerDraft.value = it },
                 onAppendSpeech = { ownerDraft.value = ownerDraft.value.appendSpeech(it) },
@@ -743,6 +816,8 @@ private fun AppRoot(
                 layout = layout,
                 paneState = chatPaneState,
                 onOpenDigest = { openDigest(Screen.CHAT) },
+                openWidgetPicker = widgetPicker,
+                onWidgetPickerOpened = { widgetPicker = false },
             )
         }
     }
@@ -791,11 +866,25 @@ private fun AppRoot(
                 scope.launch { drawerState.close() }
             },
             modifier = modifier,
-            onRoutines = {
-                screen = Screen.ROUTINES
-                scope.launch { drawerState.close() }
-            },
-            routinesOn = routineList.count { it.enabled },
+            tools = listOf(
+                DrawerTool(tr("Routines", "루틴"), PuIcons.Calendar, routineList.count { it.enabled }) {
+                    screen = Screen.ROUTINES
+                    scope.launch { drawerState.close() }
+                },
+                DrawerTool(tr("Show me a task", "작업 보여 주기"), PuIcons.Copy) {
+                    scope.launch { drawerState.close() }
+                    ControlGate.whenOn { com.phoneuse.service.RecordingOverlay.start(context) }
+                },
+                DrawerTool(tr("Point and ask", "가리켜서 묻기"), PuIcons.Question) {
+                    scope.launch { drawerState.close() }
+                    startPointing()
+                },
+                DrawerTool(tr("Today widgets", "오늘 위젯"), PuIcons.Lines) {
+                    scope.launch { drawerState.close() }
+                    newChat()
+                    widgetPicker = true
+                },
+            ),
         )
 
         @Composable
@@ -812,7 +901,7 @@ private fun AppRoot(
             memory = MemorySettings(memoryOn, autoRemember, memories?.size ?: 0, personalization),
             onAccountChanged = { accountVersion++ },
             onOpenModelSheet = { sheetOpen = true },
-            onOpenUsage = { screen = Screen.USAGE },
+            onOpenUsage = { openUsage(Screen.SETTINGS) },
             onOpenMemory = { openMemory(Screen.SETTINGS) },
             onDeleteAll = {
                 // The chat leaves the deleted conversation and any run stops; FullWipe deletes everything else
@@ -832,7 +921,7 @@ private fun AppRoot(
             countExpired = { days -> AppGraph.expiredConversations(days) },
         )
 
-        when (screen) {
+        AnimatedContent(screen, Modifier.fillMaxSize(), transitionSpec = { screenChange() }, label = "screen") { shown -> when (shown) {
             Screen.ROUTINES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 RoutinesScreen(
                     onBack = { screen = Screen.CHAT },
@@ -909,7 +998,7 @@ private fun AppRoot(
                 UsageScreen(
                     settings = settings,
                     usage = AppGraph.usage,
-                    onBack = { screen = Screen.SETTINGS },
+                    onBack = { screen = usageFrom },
                     modifier = Modifier.widthIn(max = 640.dp),
                 )
             }
@@ -985,7 +1074,7 @@ private fun AppRoot(
                     }
                 }
             }
-        }
+        } }
     }
 
     if (sheetOpen) {

@@ -5,6 +5,8 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.MotionDurationScale
+import kotlinx.coroutines.currentCoroutineContext
 
 /**
  * The app's motion, after iOS: springs that settle quickly with almost no wobble, and short eased fades. Use these
@@ -43,3 +45,6 @@ object Motion {
     val Page: SpringSpec<Float> = page()
     val Soft: SpringSpec<Float> = soft()
 }
+
+/** Whether the person turned animations off in Android's settings. Anything that plays by itself then stays still. */
+suspend fun motionOff(): Boolean = currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f
