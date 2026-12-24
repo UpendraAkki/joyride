@@ -1,5 +1,25 @@
 // DoThis bot API on Cloudflare Workers. Routes are listed in README.md (API contract).
 // Never log request or response bodies: they carry the user's screen contents.
+import {
+  MONEY_BACK,
+  ShopError,
+  WEB_GRACE_MS,
+  checkoutPayment,
+  idsOf,
+  isWeb,
+  lookUp,
+  messageIds,
+  openCheckout,
+  portalUrl,
+  signedByShop,
+  stopRenewing,
+  webCode,
+  webShop,
+  webToken,
+  type WebIds,
+  type WebPurchase,
+  type WebShop,
+} from "./dodo";
 import { int, list, type Env } from "./env";
 import {
   DAY_MINUTES,
@@ -19,33 +39,41 @@ import {
   salesOpen,
   secondsUntil,
   setupRefusal,
+  shopOf,
   taskKind,
   taskLimit,
   usageView,
   validTaskId,
+  webPrices,
   windowEnd,
   type Limits,
   type Plan,
+  type Shop,
 } from "./plans";
 import { BadRequest, DEFAULT_MAX_OUTPUT_TOKENS, MAX_BODY_BYTES, forward, prepare, type Forwarded, type Route } from "./proxy";
+import { paidPage } from "./page";
 import { PlayError, verifyProduct, verifySubscription, type SubscriptionStatus } from "./play";
 import * as store from "./store";
 import { hmacHex, sha256Hex, signToken, verifyToken } from "./token";
 
 const REGISTER_PER_MINUTE_PER_IP = 10;
-/** Play unreachable, or a renewal it has not settled yet: a paid plan holds this long past the expiry Play last reported. */
-const PLAY_GRACE_MS = 3 * 86_400_000;
-/** An expired paid plan is checked with Play again at most this often. */
-const PLAY_RECHECK_MS = 15 * 60_000;
+/** The app's routes for plans bought on the web, and how often an install may call each in an hour. */
+const WEB_ROUTES: Record<string, number> = { "/v1/checkout": 20, "/v1/checkout/check": 200, "/v1/restore": 10, "/v1/manage": 20 };
+/** The shop unreachable, or a renewal it has not settled yet: a paid plan holds this long past the expiry last reported. */
+const GRACE_MS = 3 * 86_400_000;
+/** An expired paid plan is checked with its shop again at most this often. */
+const RECHECK_MS = 15 * 60_000;
+const UNKNOWN_TO_SHOP = "UNKNOWN_TO_PLAY";
 /** Subscription states after which the plan is over (a refund or revocation ends as EXPIRED). */
-const PLAY_ENDED = new Set([
+const ENDED = new Set([
   "SUBSCRIPTION_STATE_EXPIRED",
   "SUBSCRIPTION_STATE_CANCELED",
   "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED",
-  "UNKNOWN_TO_PLAY",
+  UNKNOWN_TO_SHOP,
+  MONEY_BACK,
 ]);
-/** States in which Play is still renewing: an expiry that just passed is not the end yet. */
-const PLAY_RENEWING = new Set(["SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"]);
+/** States in which the shop is still renewing: an expiry that just passed is not the end yet. */
+const RENEWING = new Set(["SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"]);
 
 function err(status: number, error: string, extra: Record<string, unknown> = {}, headers?: HeadersInit): Response {
   return Response.json({ error, ...extra }, { status, headers });
@@ -90,6 +118,8 @@ async function rateLimited(env: Env, key: string, limit: number, minutes: number
 
 interface Caller {
   installId: string;
+  /** Where this copy of the app sells. */
+  shop: Shop;
   plan: Plan;
   install: store.InstallRow;
   /** Whose usage row counts: the install on the trial, the subscription on a paid plan (it may move installs). */
@@ -102,26 +132,41 @@ async function subscriptionOwner(purchaseToken: string): Promise<string> {
   return `sub:${await sha256Hex(purchaseToken)}`;
 }
 
+/** Whether plans are on sale for copies of the app that sell in `shop`. */
+function onSale(env: Env, shop: Shop): boolean {
+  return salesOpen(env.SALES, shop) && (shop === "play" || webShop(env) != null);
+}
+
+/** A request's JSON object, or null when it isn't one. */
+async function jsonBody(req: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body = await req.json();
+    return body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * A paid plan past its stored expiry is checked with Play again: a renewal extends it, a lapse, refund or
- * revocation ends it. If Play cannot answer (or has not settled a renewal yet), the plan holds for up to
- * PLAY_GRACE_MS past the expiry Play last reported, and Play is asked again every PLAY_RECHECK_MS meanwhile.
+ * A paid plan past its stored expiry is checked with its shop (Play, or the web shop) again: a renewal extends it, a
+ * lapse, refund or revocation ends it. If the shop cannot answer (or has not settled a renewal yet), the plan holds
+ * for up to GRACE_MS past the expiry last reported, and the shop is asked again every RECHECK_MS meanwhile.
  */
 async function recheckPlan(env: Env, install: store.InstallRow, now: number): Promise<store.InstallRow> {
   const { plan, purchase_token: token, product_id: productId, plan_expires_at: expires } = install;
   if (!paidPlan(plan) || !token || !productId) return install;
   if (expires != null && expires > now) return install;
   const purchase = await store.getPurchase(env.DB, token);
-  if (purchase && now - purchase.updated_at < PLAY_RECHECK_MS) return install;
+  if (purchase && now - purchase.updated_at < RECHECK_MS) return install;
 
   let status: SubscriptionStatus | null;
   try {
-    status = await playStatus(env, productId, token, now);
+    status = await shopStatus(env, productId, token, now);
   } catch (e) {
-    if (e instanceof PlayError && e.status === 402) {
-      status = { active: false, expiresAt: 0, state: "UNKNOWN_TO_PLAY", needsAck: false };
+    if ((e instanceof PlayError && e.status === 402) || (e instanceof ShopError && e.status === 404)) {
+      status = { active: false, expiresAt: 0, state: UNKNOWN_TO_SHOP, needsAck: false };
     } else {
-      console.error("play recheck", e instanceof Error ? e.message : String(e));
+      console.error("recheck", e instanceof Error ? e.message : String(e));
       status = null;
     }
   }
@@ -129,24 +174,32 @@ async function recheckPlan(env: Env, install: store.InstallRow, now: number): Pr
     await store.renewPlan(env.DB, install.id, token, status.expiresAt, status.state, now);
     return { ...install, plan_expires_at: status.expiresAt };
   }
-  if (status && PLAY_ENDED.has(status.state)) {
+  if (status && ENDED.has(status.state)) {
     await store.endPlan(env.DB, install.id, token, status.state, now);
-    return { ...install, plan: "trial", plan_expires_at: null, product_id: null, purchase_token: null };
+    // What else it has bought goes on.
+    return (await store.getInstall(env.DB, install.id)) ?? install;
   }
   // Unreachable or still renewing: grace. Anything else (on hold, paused): no plan now, asked again later.
   const paidUntil = purchase?.expires_at ?? expires ?? 0;
-  const until = status == null || PLAY_RENEWING.has(status.state) ? Math.min(paidUntil + PLAY_GRACE_MS, now + PLAY_RECHECK_MS) : 0;
+  const until = status == null || RENEWING.has(status.state) ? Math.min(paidUntil + GRACE_MS, now + RECHECK_MS) : 0;
   const holds = until > now;
   await store.holdPlan(env.DB, install.id, token, holds ? until : null, status?.state ?? null, now);
   return holds ? { ...install, plan_expires_at: until } : install;
 }
 
 /**
- * What Play says about a purchase, in the subscription shape. A one-time product (Own it) that is still bought
- * runs ONE_TIME_RECHECK_MS from now (then it is checked again, so a refund ends it); a refunded or cancelled one is
- * EXPIRED, and one still pending is not active yet.
+ * What the shop says about a purchase, in the subscription shape. In Play a one-time product (Own it) that is still
+ * bought runs ONE_TIME_RECHECK_MS from now (then it is checked again, so a refund ends it); a refunded or cancelled
+ * one is EXPIRED, and one still pending is not active yet. The web shop tells us about refunds by itself.
  */
-async function playStatus(env: Env, productId: string, purchaseToken: string, now: number): Promise<SubscriptionStatus> {
+async function shopStatus(env: Env, productId: string, purchaseToken: string, now: number): Promise<SubscriptionStatus> {
+  if (isWeb(purchaseToken)) {
+    const shop = webShop(env);
+    const ids = idsOf(webCode(purchaseToken));
+    if (!shop || !ids) throw new ShopError("the web shop is not set up");
+    const bought = await lookUp(shop, ids, now);
+    return bought?.status ?? { active: false, expiresAt: 0, state: UNKNOWN_TO_SHOP, needsAck: false };
+  }
   if (productKind(productId) === "inapp") {
     const p = await verifyProduct(env.PLAY_SERVICE_ACCOUNT, env.PLAY_PACKAGE_NAME, productId, purchaseToken);
     if (p.active) return { active: true, expiresAt: now + ONE_TIME_RECHECK_MS, state: "SUBSCRIPTION_STATE_ACTIVE", needsAck: false };
@@ -164,10 +217,13 @@ async function caller(req: Request, env: Env, now: number): Promise<Caller | Res
   if (limited) return limited;
   const found = await store.getInstall(env.DB, installId);
   if (!found) return err(401, "unauthorized", { message: "Unknown install. Call POST /v1/register." });
-  const install = await recheckPlan(env, found, now);
+  return callerOf(await recheckPlan(env, found, now), shopOf(req.headers.get("x-shop")), now);
+}
+
+async function callerOf(install: store.InstallRow, shop: Shop, now: number): Promise<Caller> {
   const plan = effectivePlan(install.plan, install.plan_expires_at, now);
-  const owner = plan !== "trial" && install.purchase_token ? await subscriptionOwner(install.purchase_token) : installId;
-  return { installId, install, plan, owner, period: period(plan, now) };
+  const owner = plan !== "trial" && install.purchase_token ? await subscriptionOwner(install.purchase_token) : install.id;
+  return { installId: install.id, shop, install, plan, owner, period: period(plan, now) };
 }
 
 /**
@@ -189,37 +245,134 @@ async function register(req: Request, env: Env, now: number): Promise<Response> 
   const installId = crypto.randomUUID();
   await store.createInstall(env.DB, installId, now, used);
   const token = await signToken({ iid: installId, iat: Math.floor(now / 1000) }, env.TOKEN_SECRET);
-  return Response.json({ token, install_id: installId, ...usageView("trial", used, limits, now), sales: salesOpen(env.SALES) });
+  const sales = onSale(env, shopOf(req.headers.get("x-shop")));
+  return Response.json({ token, install_id: installId, ...usageView("trial", used, limits, now), sales });
 }
 
 async function usage(c: Caller, env: Env, now: number): Promise<Response> {
   const used = await store.tasksUsed(env.DB, c.owner, c.period);
-  const body: Record<string, unknown> = { ...usageView(c.plan, used, limitsOf(env), now), sales: salesOpen(env.SALES) };
+  const body: Record<string, unknown> = { ...usageView(c.plan, used, limitsOf(env), now), sales: onSale(env, c.shop) };
   if (c.plan !== "trial" && c.install.plan_expires_at) body.expires_at = new Date(c.install.plan_expires_at).toISOString();
+  const bought = c.install.purchase_token ? await store.getPurchase(env.DB, c.install.purchase_token) : null;
+  if (bought) body.bought = boughtView(bought, c.plan !== "trial");
   return Response.json(body);
 }
 
+/**
+ * What the app says about a plan someone has: what it is, where it was bought, and how it goes on.
+ * renews (`at`), ends (`at`), for_good, or unpaid: a renewal didn't go through, and the buyer has to look at it.
+ */
+function boughtView(p: store.PurchaseRow, on: boolean): Record<string, unknown> {
+  const web = isWeb(p.purchase_token);
+  const view = { product: p.product_id, shop: web ? "web" : "play", ...(web ? { code: webCode(p.purchase_token) } : {}) };
+  const at = (time: number) => new Date(time).toISOString();
+  if (!on || p.state === "SUBSCRIPTION_STATE_IN_GRACE_PERIOD") return { ...view, goes_on: "unpaid" };
+  if (productKind(p.product_id) === "inapp") return { ...view, goes_on: "for_good" };
+  if (p.state === "SUBSCRIPTION_STATE_CANCELED") return { ...view, goes_on: "ends", at: at(p.expires_at) };
+  return { ...view, goes_on: "renews", at: at(p.expires_at - (web ? WEB_GRACE_MS : 0)) };
+}
+
+/** The usage of an install whose purchases have just changed. */
+async function usageNow(c: Caller, env: Env, now: number): Promise<Response> {
+  const install = (await store.getInstall(env.DB, c.installId)) ?? c.install;
+  return usage(await callerOf(install, c.shop, now), env, now);
+}
+
 async function purchase(req: Request, c: Caller, env: Env, now: number): Promise<Response> {
-  let body: { purchaseToken?: unknown; productId?: unknown };
+  const body = await jsonBody(req);
+  if (!body) return err(400, "bad_json");
+  const { purchaseToken: token, productId } = body;
+  // What is bought on the web is never taken from the app's word.
+  if (typeof token !== "string" || !token || token.length > 4096 || isWeb(token)) return err(400, "bad_purchase_token");
+  if (typeof productId !== "string" || !productPlan(productId)) return err(400, "unknown_product");
   try {
-    body = await req.json();
-  } catch {
-    return err(400, "bad_json");
-  }
-  const { purchaseToken, productId } = body;
-  if (typeof purchaseToken !== "string" || !purchaseToken || purchaseToken.length > 4096) return err(400, "bad_purchase_token");
-  const plan = typeof productId === "string" ? productPlan(productId) : null;
-  if (!plan || typeof productId !== "string") return err(400, "unknown_product");
-  try {
-    const status = await playStatus(env, productId, purchaseToken, now);
-    if (!status.active) return err(402, "purchase_inactive", { state: status.state });
-    await store.applyPurchase(env.DB, c.installId, purchaseToken, productId, plan, status.expiresAt, status.state, now);
-    const used = await store.tasksUsed(env.DB, await subscriptionOwner(purchaseToken), period(plan, now));
-    return Response.json({ ...usageView(plan, used, limitsOf(env), now), expires_at: new Date(status.expiresAt).toISOString() });
+    const { active, expiresAt, state } = await shopStatus(env, productId, token, now);
+    if (!active) return err(402, "purchase_inactive", { state });
+    await store.applyPurchase(env.DB, c.installId, { token, productId, expiresAt, state }, now);
+    return usageNow(c, env, now);
   } catch (e) {
     if (e instanceof PlayError) return err(e.status, e.status === 402 ? "purchase_invalid" : "play_unavailable", { message: e.message });
     throw e;
   }
+}
+
+/** Notes a web purchase, and lets the subscriptions it takes the place of end with the period that is paid. */
+async function noteWeb(env: Env, shop: WebShop, p: WebPurchase, now: number): Promise<void> {
+  // One that was never paid is nothing to keep.
+  if (!p.status.active && !(await store.getPurchase(env.DB, p.token))) return;
+  await store.notePurchase(env.DB, p.installId, { ...p, ...p.status }, p.paid, now);
+  if (!p.paid) return;
+  for (const subscriptionId of p.replaces) {
+    const old = await store.getPurchase(env.DB, webToken(subscriptionId));
+    if (!old || !RENEWING.has(old.state)) continue;
+    await stopRenewing(shop, subscriptionId).catch(notFound);
+    const ending = await lookUp(shop, { subscriptionId }, now);
+    if (ending) await noteWeb(env, shop, ending, now);
+  }
+}
+
+/** The web shop's message about a purchase. Anything but a 2xx makes it come again later. */
+async function webMessage(req: Request, env: Env, now: number): Promise<Response> {
+  const shop = webShop(env);
+  if (!shop) return err(404, "not_found");
+  const raw = await req.text();
+  if (!(await signedByShop(raw, req.headers, shop.secret, now))) return err(401, "bad_signature");
+  let ids: WebIds | null;
+  try {
+    ids = messageIds(JSON.parse(raw));
+  } catch {
+    return err(400, "bad_json");
+  }
+  const bought = ids ? await lookUp(shop, ids, now) : null;
+  if (bought) await noteWeb(env, shop, bought, now);
+  return Response.json({ ok: true });
+}
+
+/** The routes of the app for plans bought on the web. */
+async function webRoute(path: string, req: Request, c: Caller, env: Env, now: number): Promise<Response> {
+  const shop = webShop(env);
+  if (!shop) return err(503, "shop_unavailable");
+  const body = await jsonBody(req);
+  if (!body) return err(400, "bad_json");
+  const limited = await rateLimited(env, `${path}:${c.installId}`, WEB_ROUTES[path], HOUR_MINUTES, now);
+  if (limited) return limited;
+
+  if (path === "/v1/checkout") {
+    const { productId } = body;
+    if (!onSale(env, "web")) return err(403, "not_on_sale");
+    if (typeof productId !== "string" || !shop.products.has(productId)) return err(400, "unknown_product");
+    const running = await store.runningPurchases(env.DB, c.installId, now);
+    const renewing = running.filter((p) => isWeb(p.purchase_token) && productKind(p.product_id) === "subs" && RENEWING.has(p.state));
+    if (renewing.some((p) => p.product_id === productId)) return err(409, "already_bought");
+    const replaces = renewing.map((p) => webCode(p.purchase_token));
+    return Response.json(await openCheckout(shop, productId, c.installId, replaces, new URL("/paid", req.url).href));
+  }
+  if (path === "/v1/checkout/check") {
+    if (typeof body.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.id)) return err(400, "bad_checkout");
+    const paymentId = await checkoutPayment(shop, body.id);
+    const bought = paymentId ? await lookUp(shop, { paymentId }, now) : null;
+    if (bought?.installId === c.installId) await noteWeb(env, shop, bought, now);
+    return usageNow(c, env, now);
+  }
+  if (path === "/v1/restore") {
+    const ids = idsOf(typeof body.code === "string" ? body.code.trim() : "");
+    const bought = ids ? await lookUp(shop, ids, now).catch(notFound) : null;
+    if (!bought) return err(404, "unknown_code");
+    const known = await store.getPurchase(env.DB, bought.token);
+    if (!bought.status.active || (known?.state === MONEY_BACK && !bought.paid)) return err(402, "purchase_inactive", { state: bought.status.state });
+    await store.applyPurchase(env.DB, c.installId, { ...bought, ...bought.status }, now);
+    return usageNow(c, env, now);
+  }
+  // /v1/manage
+  const token = c.install.purchase_token;
+  if (!token || !isWeb(token)) return err(404, "nothing_bought");
+  return Response.json({ url: await portalUrl(shop, token) });
+}
+
+/** That there is no such thing (any more) is an answer, not a failure of the shop. */
+function notFound(e: unknown): null {
+  if (e instanceof ShopError && e.status >= 400 && e.status < 500) return null;
+  throw e;
 }
 
 async function proxy(req: Request, route: Route, c: Caller, env: Env, ctx: ExecutionContext, now: number): Promise<Response> {
@@ -287,11 +440,22 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
   if (path === "/v1/register" && method === "POST") return register(req, env, now);
   // No token: an install on its own key never registers, and still needs to know whether plans are on sale.
   if (path === "/v1/config" && method === "GET") {
-    return Response.json({ sales: salesOpen(env.SALES) }, { headers: { "cache-control": "public, max-age=300" } });
+    const shop = shopOf(req.headers.get("x-shop"));
+    const body: Record<string, unknown> = { sales: onSale(env, shop) };
+    if (shop === "web" && body.sales) {
+      body.prices = webPrices(env.WEB_PRICES, req.headers.get("cf-ipcountry"));
+      body.portal = env.DODO_PORTAL || null;
+    }
+    return Response.json(body, { headers: { "cache-control": "private, max-age=300", vary: "X-Shop" } });
   }
+  if (path === "/v1/webhooks/dodo" && method === "POST") return webMessage(req, env, now);
+  // Where a checkout ends in the browser.
+  if (path === "/paid" && method === "GET") return paidPage(url.searchParams.get("status"));
 
   // Everything below needs a token.
+  const web = method === "POST" && path in WEB_ROUTES;
   const known =
+    web ||
     (path === "/v1/usage" && method === "GET") ||
     (path === "/v1/purchase" && method === "POST") ||
     (path === "/v1/link/google" && method === "POST") ||
@@ -303,6 +467,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
   const c = await caller(req, env, now);
   if (c instanceof Response) return c;
 
+  if (web) return webRoute(path, req, c, env, now);
   if (path === "/v1/usage") return usage(c, env, now);
   if (path === "/v1/purchase") return purchase(req, c, env, now);
   if (path === "/v1/link/google") {
@@ -326,7 +491,7 @@ export default {
     } catch (e) {
       // Message only, never the request.
       console.error("unhandled", e instanceof Error ? e.message : String(e));
-      return err(500, "internal");
+      return e instanceof ShopError ? err(503, "shop_unavailable") : err(500, "internal");
     }
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {

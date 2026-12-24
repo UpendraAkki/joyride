@@ -65,12 +65,36 @@ export function paidPlan(stored: string): boolean {
 /** X-Task-Kind: "setup" marks the bot's own setup run (fetching a free Gemini key); anything else is a normal task. */
 export type TaskKind = "task" | "setup";
 
+/** Where a copy of the app sells: through Google Play, or on the web when it came from anywhere else. */
+export type Shop = "play" | "web";
+
+/** `X-Shop: web`. Versions that don't send it only know Google Play. */
+export function shopOf(header: string | null): Shop {
+  return header?.trim().toLowerCase() === "web" ? "web" : "play";
+}
+
 /**
- * Whether plans are on sale (wrangler.toml SALES = "open"). Until then (early access: no Play payments profile, so
- * no products) the app shows no plans and no limits: everything on the person's own key is free.
+ * Whether plans are on sale in a shop (wrangler.toml SALES: "web", "play", both, or "open" for both). Until then
+ * (early access) the app shows no plans and no limits: everything on the person's own key is free.
  */
-export function salesOpen(value: string | undefined): boolean {
-  return (value ?? "").trim().toLowerCase() === "open";
+export function salesOpen(value: string | undefined, shop: Shop): boolean {
+  const open = (value ?? "").toLowerCase().split(",").map((s) => s.trim());
+  return open.includes("open") || open.includes(shop);
+}
+
+/**
+ * Prices of the web shop that differ from the usual ones, for one country: {"IN":{"currency":"INR","dothis_own_it":4999}}.
+ * Null for the usual prices, also when the setting can't be read: a wrong price is worse than the standard one.
+ */
+export function webPrices(value: string | undefined, country: string | null): Record<string, string | number> | null {
+  if (!value || !country) return null;
+  try {
+    const prices = JSON.parse(value)[country];
+    const fits = typeof prices?.currency === "string" && Object.entries(prices).every(([id, p]) => id === "currency" || (productPlan(id) && Number(p) > 0));
+    return fits ? prices : null;
+  } catch {
+    return null;
+  }
 }
 
 export function taskKind(header: string | null): TaskKind {

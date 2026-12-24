@@ -1,7 +1,7 @@
 // D1 access. Every query is parameterised; no request bodies are ever written here.
 // D1 runs each statement, and each batch, atomically, so the meter below reserves with conditional statements
 // (reading a count and writing it back later would let parallel calls all see the same count).
-import type { Plan, Reserved } from "./plans";
+import { PRODUCTS, type Reserved } from "./plans";
 
 export interface InstallRow {
   id: string;
@@ -160,31 +160,44 @@ export async function pruneRate(db: D1Database, beforeMinute: number): Promise<v
   await db.prepare("DELETE FROM rate WHERE minute < ?").bind(beforeMinute).run();
 }
 
+const PRO_PRODUCTS = Object.keys(PRODUCTS).filter((id) => PRODUCTS[id].plan === "pro").map((id) => `'${id}'`).join(", ");
+/** A subscription that waits for its buyer: off, but it may go on, so it is asked about again. */
+const ON_HOLD = "'SUBSCRIPTION_STATE_ON_HOLD'";
+
 /**
- * Gives an install a paid plan from a verified purchase. The purchase token moves to this install;
- * any other install that held it drops back to trial (one subscription, one active device).
- * Paid usage is counted per subscription (not per install), so moving it keeps the month's count.
+ * Gives the installs that match `where` the best plan among their purchases: Pro before Plus, then the one that runs
+ * longest; without any, the trial. So Plus bought for good comes back when Pro ends.
  */
-export async function applyPurchase(
-  db: D1Database,
-  installId: string,
-  purchaseToken: string,
-  productId: string,
-  plan: Plan,
-  expiresAt: number,
-  state: string,
-  now: number,
-): Promise<void> {
+function bestPlan(db: D1Database, now: number, where: string, ...binds: string[]): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE installs SET (plan, plan_expires_at, product_id, purchase_token) = (
+         SELECT plan, expires_at, product_id, purchase_token FROM (
+           SELECT CASE WHEN product_id IN (${PRO_PRODUCTS}) THEN 'pro' ELSE 'plus' END AS plan, expires_at, product_id, purchase_token,
+             expires_at > ? AS runs
+           FROM purchases WHERE install_id = installs.id AND (expires_at > ? OR state = ${ON_HOLD})
+           UNION ALL SELECT 'trial', NULL, NULL, NULL, -1)
+         ORDER BY runs DESC, plan = 'pro' DESC, expires_at DESC LIMIT 1)
+       WHERE ${where}`,
+    )
+    .bind(now, now, ...binds);
+}
+
+/** A purchase as the shop that sold it describes it now. */
+export interface Purchase {
+  token: string;
+  productId: string;
+  expiresAt: number;
+  state: string;
+}
+
+/**
+ * Gives an install a verified purchase. The purchase moves to this install; one that held it before keeps what else
+ * it has (one subscription, one active device). Paid usage is counted per subscription (not per install), so moving it
+ * keeps the month's count.
+ */
+export async function applyPurchase(db: D1Database, installId: string, p: Purchase, now: number): Promise<void> {
   await db.batch([
-    db
-      .prepare(
-        `UPDATE installs SET plan = 'trial', plan_expires_at = NULL, product_id = NULL, purchase_token = NULL
-         WHERE purchase_token = ? AND id != ?`,
-      )
-      .bind(purchaseToken, installId),
-    db
-      .prepare("UPDATE installs SET plan = ?, plan_expires_at = ?, product_id = ?, purchase_token = ? WHERE id = ?")
-      .bind(plan, expiresAt, productId, purchaseToken, installId),
     db
       .prepare(
         `INSERT INTO purchases (purchase_token, install_id, product_id, expires_at, state, updated_at)
@@ -192,20 +205,50 @@ export async function applyPurchase(
          ON CONFLICT (purchase_token) DO UPDATE SET install_id = excluded.install_id, product_id = excluded.product_id,
            expires_at = excluded.expires_at, state = excluded.state, updated_at = excluded.updated_at`,
       )
-      .bind(purchaseToken, installId, productId, expiresAt, state, now),
+      .bind(p.token, installId, p.productId, p.expiresAt, p.state, now),
+    bestPlan(db, now, "id = ? OR purchase_token = ?", installId, p.token),
+  ]);
+}
+
+/**
+ * Notes what the web shop says about a purchase, asked at `askedAt`. It stays with the install that has it now (its
+ * buyer may have moved it); a new one goes to `installId`. Money that went back stays so until a payment that holds
+ * (`paid`) comes in, and an answer older than the one noted changes nothing.
+ */
+export async function notePurchase(db: D1Database, installId: string, p: Purchase, paid: boolean, askedAt: number): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO purchases (purchase_token, install_id, product_id, expires_at, state, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (purchase_token) DO UPDATE SET product_id = excluded.product_id, expires_at = excluded.expires_at,
+           state = excluded.state, updated_at = excluded.updated_at
+         WHERE excluded.updated_at >= purchases.updated_at AND (purchases.state != 'MONEY_BACK' OR ?)`,
+      )
+      .bind(p.token, installId, p.productId, p.expiresAt, p.state, askedAt, paid ? 1 : 0),
+    bestPlan(db, askedAt, "id = (SELECT install_id FROM purchases WHERE purchase_token = ?)", p.token),
   ]);
 }
 
 export interface PurchaseRow {
-  expires_at: number; // the expiry Play last reported
-  updated_at: number; // when Play was last asked about it
+  purchase_token: string;
+  product_id: string;
+  state: string;
+  expires_at: number; // the expiry the shop last reported
+  updated_at: number; // when the shop was last asked about it
 }
 
 export async function getPurchase(db: D1Database, purchaseToken: string): Promise<PurchaseRow | null> {
-  return db.prepare("SELECT expires_at, updated_at FROM purchases WHERE purchase_token = ?").bind(purchaseToken).first<PurchaseRow>();
+  return db.prepare("SELECT * FROM purchases WHERE purchase_token = ?").bind(purchaseToken).first<PurchaseRow>();
 }
 
-/** Play confirmed a renewal: the plan runs to the new expiry. */
+/** The purchases of an install that run now. */
+export async function runningPurchases(db: D1Database, installId: string, now: number): Promise<PurchaseRow[]> {
+  const found = await db.prepare("SELECT * FROM purchases WHERE install_id = ? AND expires_at > ?").bind(installId, now).all<PurchaseRow>();
+  return found.results;
+}
+
+/** The shop confirmed a renewal: the plan runs to the new expiry. */
 export async function renewPlan(db: D1Database, installId: string, purchaseToken: string, expiresAt: number, state: string, now: number) {
   await db.batch([
     db.prepare("UPDATE installs SET plan_expires_at = ? WHERE id = ? AND purchase_token = ?").bind(expiresAt, installId, purchaseToken),
@@ -215,22 +258,19 @@ export async function renewPlan(db: D1Database, installId: string, purchaseToken
   ]);
 }
 
-/** Play says the subscription is over (lapsed, refunded, revoked): the install drops to trial. */
+/** The shop says the subscription is over (lapsed, refunded, revoked): the install goes on with what else it has. */
 export async function endPlan(db: D1Database, installId: string, purchaseToken: string, state: string, now: number) {
   await db.batch([
     db
-      .prepare(
-        `UPDATE installs SET plan = 'trial', plan_expires_at = NULL, product_id = NULL, purchase_token = NULL
-         WHERE id = ? AND purchase_token = ?`,
-      )
-      .bind(installId, purchaseToken),
-    db.prepare("UPDATE purchases SET state = ?, updated_at = ? WHERE purchase_token = ?").bind(state, now, purchaseToken),
+      .prepare("UPDATE purchases SET state = ?, expires_at = MIN(expires_at, ?), updated_at = ? WHERE purchase_token = ?")
+      .bind(state, now, now, purchaseToken),
+    bestPlan(db, now, "id = ? AND purchase_token = ?", installId, purchaseToken),
   ]);
 }
 
 /**
- * Play could not settle the subscription now (unreachable, renewal still pending, on hold): the plan runs until
- * `planExpiresAt` (null keeps it as is) and the time Play was asked is noted, so it is not asked on every call.
+ * The shop could not settle the subscription now (unreachable, renewal still pending, on hold): the plan runs until
+ * `planExpiresAt` (null keeps it as is) and the time it was asked is noted, so it is not asked on every call.
  */
 export async function holdPlan(
   db: D1Database,

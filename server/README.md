@@ -1,15 +1,15 @@
 # DoThis bot API (Cloudflare Worker)
 
-Holds our Gemini key, counts each install's tasks, checks Google Play subscriptions.
+Holds our Gemini key, counts each install's tasks, checks what people bought in Google Play or in the web shop.
 The app never sees the key. Request bodies (screen contents) are never logged or stored.
 
 ## Plans
 
-| Plan  | Play product                                   | Price                        | Hosted AI                          |
+| Plan  | Product                                        | Price                        | Hosted AI                          |
 |-------|------------------------------------------------|------------------------------|------------------------------------|
 | trial | (none)                                         | free                         | 3 tasks in total (onboarding demo) |
 | plus  | `dothis_plus_monthly`, `dothis_plus_yearly`    | $7.99/mo, $59.99/yr          | none (the app calls Google with the user's key) |
-| plus  | `dothis_own_it` (one-time, rechecked monthly)  | $99 once (founder), then $129 | none |
+| plus  | `dothis_own_it` (one-time)                     | $99 once (founder), then $129 | none |
 | pro   | `dothis_pro_monthly`, `dothis_pro_yearly`      | $19.99/mo, $149.99/yr        | 300 tasks per calendar month (UTC) |
 
 Tasks on the user's own key are free and never touch this server. Plus pays for what a key can't do: unlimited
@@ -21,16 +21,18 @@ A task is counted the first time the server sees its `X-Task-Id`. The task and e
 goes to Google (so parallel calls can never open more tasks than the plan has), and given back if Google does not
 answer it: a failed first call never uses up a task, and failed calls do not count toward the per-task cap.
 A task that has started may finish even if the limit is reached meanwhile (max 400 model calls per paid task,
-150 per trial task). Paid tasks are counted per Play subscription, so moving it to another install keeps the
-month's count. Limits live in `wrangler.toml` `[vars]`.
+150 per trial task). Paid tasks are counted per subscription, so moving it to another install keeps the
+month's count. An install can have several purchases; its plan is the best of them (Pro before Plus, then the one that
+runs longest), so Plus bought for good is back when Pro ends. Limits live in `wrangler.toml` `[vars]`.
 
 Free trials: `POST /v1/register` allows 10 per minute and `REGISTRATIONS_PER_IP_PER_DAY` (10) per UTC day from one IP
 (IPv6 counts per /64). Past `TRIALS_PER_HOUR` (100) new trials in an hour overall, new installs still register (and can
 subscribe) but start with the trial used up.
 
-Renewals: when a paid plan's expiry passes, the server asks Play again on the next request (at most every 15 minutes).
-A renewal extends the plan; an expired, cancelled, refunded or revoked subscription drops the install to trial. While
-Play is unreachable (or has not settled a renewal yet) the plan holds for up to 3 days past the expiry Play last reported.
+Renewals: when a paid plan's expiry passes, the server asks its shop again on the next request (at most every 15
+minutes). A renewal extends the plan; an expired, cancelled, refunded or revoked subscription drops the install to trial.
+While the shop is unreachable (or has not settled a renewal yet) the plan holds for up to 3 days past the expiry it last
+reported. The web shop also tells us about every change by itself (see "Web shop").
 
 One call's cost is capped on `/v1/openai/chat/completions`: `n` and `extra_body` are dropped (one answer), `max_tokens` /
 `max_completion_tokens` are capped at `MAX_OUTPUT_TOKENS` (16384, and set to it when absent), `reasoning_effort` above
@@ -73,6 +75,32 @@ Tests: `npm test`. Type check: `npm run typecheck`. Logs: `npx wrangler tail`.
    `dothis_pro_monthly` ($19.99) and `dothis_pro_yearly` ($149.99). Monetize > In-app products: create
    `dothis_own_it` ($99, one-time, not consumable).
 5. `npx wrangler secret put PLAY_SERVICE_ACCOUNT` and paste the JSON.
+6. `SALES = "play"` (or `"web,play"`) in `wrangler.toml`, then deploy.
+
+### Web shop (for copies of the app that did not come from Google Play)
+
+[Dodo Payments](https://dodopayments.com) is the seller: it takes the payment, pays the tax in each country and sends the
+receipt. The code is `src/dodo.ts`. We keep no email and nothing about how people pay, only the ID of what they bought.
+
+1. Open an account, pass its checks (identity, bank) and ask its support whether an app that works the phone for people
+   may be sold there. Start in test mode.
+2. Products: create the five from the table above with the same prices. Subscriptions repeat monthly or yearly;
+   `dothis_own_it` is a one-time product. For other currencies set local prices there and the same numbers in
+   `WEB_PRICES` here: `{"IN":{"currency":"INR","dothis_plus_yearly":2499,"dothis_own_it":4999}}`. The app shows US
+   dollars for every country that is not listed.
+3. `wrangler.toml`: `DODO_PRODUCTS = "dothis_plus_monthly=pdt_...,dothis_plus_yearly=pdt_...,..."`, `DODO_PORTAL` = the
+   customer portal's login page, `SALES = "web"`. While testing also `DODO_API = "https://test.dodopayments.com"`.
+4. Webhook: address `https://api.thee.bot/v1/webhooks/dodo`, events `payment.succeeded`, `refund.succeeded`, all
+   `subscription.*` and all `dispute.*`.
+5. `npx wrangler secret put DODO_API_KEY` and `npx wrangler secret put DODO_WEBHOOK_SECRET`, then `npm run deploy`.
+6. Buy each product once with a test card, refund one, cancel one, and look at Settings in the app each time.
+
+How it works: the app opens a checkout (`/v1/checkout`) and shows it in a browser tab. The shop's signed message says
+that something happened to a purchase; the server then reads that purchase from the shop's API and notes what is true
+now, so messages that repeat, come late or in the wrong order do no harm. Should a message get lost, the app asks about
+its own checkout (`/v1/checkout/check`), and a renewal is asked for when the plan's date has passed. A new subscription
+lets the ones it takes the place of end with the period that is paid. Money that goes back (refund, dispute) ends the
+plan. A sample message from the shop's dashboard gets a 503, because the payment in it doesn't exist.
 
 ## API contract
 
@@ -81,12 +109,22 @@ Base URL: `https://api.thee.bot`. All bodies are JSON. Errors are always `{"erro
 Auth: send the install token as `Authorization: Bearer <token>`. `x-goog-api-key: <token>` is accepted too
 (the Decisions client's header), so the app only swaps base URL and key.
 
+`X-Shop: web` says that this copy of the app sells on the web; without it (or with `play`) it sells in Google Play.
+`sales` in the answers is about that shop.
+
 | Method | Path | Notes |
 |---|---|---|
 | GET  | `/` | health check |
 | POST | `/v1/register` | no auth. Returns `{token, install_id, plan, used, limit, resets_at}`. Call once per install, keep the token in encrypted storage. 10/min and 10/day per IP (IPv6 per /64); past the hourly trial cap `used` = `limit` (no free tasks). |
-| GET  | `/v1/usage` | `{plan, used, limit, resets_at, expires_at?}`; `resets_at` is ISO time or null |
-| POST | `/v1/purchase` | body `{purchaseToken, productId}` after a Play purchase (renewals are re-checked by the server itself). Returns the usage shape plus `expires_at`. Moves the subscription to this install (with its month's count); the previous install drops to trial. |
+| GET  | `/v1/config` | no auth. `{sales}`; for the web shop also `prices` (`{currency, <product>: number}` where they differ from the US dollar prices, else null) and `portal` (where buyers find their code, or null) |
+| GET  | `/v1/usage` | `{plan, used, limit, resets_at, sales, expires_at?, bought?}`; `resets_at` is ISO time or null. `bought`: `{product, shop, code?, goes_on, at?}`, where `goes_on` is `renews` or `ends` (`at`), `for_good`, or `unpaid` (a renewal didn't go through) |
+| POST | `/v1/purchase` | body `{purchaseToken, productId}` after a Play purchase (renewals are re-checked by the server itself). Returns what `/v1/usage` does. Moves the subscription to this install (with its month's count); the previous install drops to trial. |
+| POST | `/v1/checkout` | body `{productId}`. Opens a web checkout: `{id, url}`. 403 `not_on_sale`, 409 `already_bought` |
+| POST | `/v1/checkout/check` | body `{id}`. Asks the web shop about that checkout and returns what `/v1/usage` does |
+| POST | `/v1/restore` | body `{code}`: the ID of a payment (on the receipt) or subscription. Moves the plan to this install, like `/v1/purchase`. 404 `unknown_code`, 402 `purchase_inactive`; 10 per hour |
+| POST | `/v1/manage` | body `{}`. `{url}`: the web shop's page for this plan, signed in (receipts, card, cancel). 404 `nothing_bought` |
+| POST | `/v1/webhooks/dodo` | the web shop's messages, signed |
+| GET  | `/paid` | where a web checkout ends: a page that leads back to the app |
 | GET  | `/v1/openai/models` | OpenAI-style list of hosted chat models (`data[].id`) |
 | POST | `/v1/openai/chat/completions` | same body as Google's OpenAI-compatible endpoint (stream or not), with the cost caps above. Needs `X-Task-Id`. |
 | POST | `/v1/decisions` | Decisions API body (`model: gemini-decision-2`). Needs `X-Task-Id`. |
@@ -102,17 +140,17 @@ Errors:
 
 | Status | `error` | Meaning / app action |
 |---|---|---|
-| 400 | `task_id_required`, `bad_json`, `bad_purchase_token`, `unknown_product`, `tool_not_allowed` | app bug |
+| 400 | `task_id_required`, `bad_json`, `bad_purchase_token`, `unknown_product`, `bad_checkout`, `tool_not_allowed` | app bug |
 | 401 | `unauthorized` | token missing/invalid or install unknown: call `/v1/register` again |
 | 402 | `limit` | `{plan, used, limit, resets_at}`: out of tasks, show the plans |
 | 402 | `byok` | same fields; this plan uses the user's own key, call Google directly |
-| 402 | `purchase_inactive` (`state`), `purchase_invalid` | Play says not active / unknown token |
+| 402 | `purchase_inactive` (`state`), `purchase_invalid` | the shop says not active / unknown token |
 | 403 | `model_not_allowed` | model not on the list |
 | 413 | `too_large` | body over 8 MB, over 32 images, or over 1M characters of text |
 | 429 | `rate_limited` | `{retry_after}` seconds, also a `Retry-After` header (60 requests/min per install; registrations per IP per minute and per day) |
 | 429 | `task_too_long` | `{max_calls}`: one task made its 400 model calls (150 on the trial) |
 | 502 | `upstream` | our Gemini key failed; not the user's fault |
-| 503 | `play_unavailable` | purchase check not configured or Google unreachable |
+| 503 | `play_unavailable`, `shop_unavailable` | purchase check not configured, or the shop unreachable |
 | 500 | `internal` | |
 
 Other Google errors (for example 429 from Google, 500) pass through unchanged with Google's body.
