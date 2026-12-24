@@ -1509,6 +1509,27 @@ class ToolExecutorTest {
         }
     }
 
+    // The code is the last check that it is really the person: one the bot read in a message is never typed, one the
+    // person gave it is.
+    @Test fun aOneTimeCodeIsTypedOnlyWhenThePersonGaveIt() = runTest {
+        for (hint in listOf("Enter OTP", "인증번호 6자리", "رمز التحقق", "Verification code")) {
+            val f = fieldWith(hint = hint)
+            val (dev, _, ex) = setup(f)
+            ex.userSaid("log me in")
+            val r = ex.execute(call("type_text", """{"index":1,"text":"482913"}"""), screenOf(f))
+            assertTrue("$hint: ${r.output}", r.output.startsWith("ERROR: one-time code field"))
+            assertTrue(dev.calls.none { it.startsWith("setText") })
+            ex.userSaid("the code is 482 913")
+            ex.execute(call("type_text", """{"index":1,"text":"482913"}"""), screenOf(f))
+            assertTrue("$hint: ${dev.calls}", dev.calls.contains("setText(482913)"))
+        }
+        // An airline's booking code is no secret.
+        val booking = fieldWith(hint = "Confirmation code")
+        val (dev, _, ex) = setup(booking)
+        ex.execute(call("type_text", """{"index":1,"text":"X7KQ2P"}"""), screenOf(booking))
+        assertTrue(dev.calls.contains("setText(X7KQ2P)"))
+    }
+
     @Test fun theHelpersUserAuthorizedIsIgnored() = runTest {
         // A line for a list, in the user's own words: the main model may say so, the helper never saw them.
         val list = fieldWith(hint = "항목 추가")

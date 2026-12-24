@@ -1,6 +1,7 @@
 package com.phoneuse.risk
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,50 @@ class RiskGuardTest {
             RiskCategory.SECURITY,
             RiskGuard.classify("설치", "com.google.android.packageinstaller"),
         )
+
+    /** A payment, a message or a deletion waits for the person's yes whatever language the phone is set to. */
+    @Test fun theSameWordsInOtherLanguages() {
+        val labels = mapOf(
+            RiskCategory.MONEY to listOf("ادفع الآن", "شراء", "खरीदें", "Оплатить", "Pagar ahora", "Acheter", "Jetzt kaufen", "Satın al", "Thanh toán", "ชำระเงิน"),
+            RiskCategory.SEND to listOf("إرسال", "भेजें", "Отправить", "Enviar", "Envoyer", "Senden", "Invia", "Gönder", "Kirim", "Gửi", "Publicar"),
+            RiskCategory.DELETE to listOf("حذف المحادثة", "डिलीट करें", "Удалить", "Eliminar", "Excluir", "Supprimer", "Löschen", "Usuń", "Sil", "Hapus", "ลบ"),
+            RiskCategory.SECURITY to listOf("كلمة المرور الجديدة", "पासवर्ड बदलें", "Пароль", "Contraseña", "Mot de passe", "Passwort ändern", "Şifre"),
+        )
+        for ((category, words) in labels) for (word in words) assertEquals(word, category, RiskGuard.classify(word, null))
+        assertEquals(RiskCategory.SECURITY, RiskGuard.classify("السماح", "com.google.android.permissioncontroller"))
+        assertNull(RiskGuard.classify("عدم السماح", "com.google.android.permissioncontroller"))
+        assertTrue(RiskGuard.irreversible("Vaciar papelera") && RiskGuard.irreversible("إعادة ضبط المصنع"))
+        assertTrue(RiskGuard.match("إرسال", null)!!.strong && RiskGuard.match("Löschen", null)!!.strong)
+    }
+
+    /** Words that only look like one of them: turn off, numbers, a weather bulletin, a policy, scanning, clearing a search. */
+    @Test fun harmlessWordsInOtherLanguagesDoNotAsk() {
+        for (word in listOf(
+            "Apagar", "Zahlen", "نشرة الأخبار", "Eliminate distractions", "Cancellation policy", "Cancelar", "Weiter", "موافق",
+            "مسح رمز QR", "Borrar búsqueda", "Suche löschen", "حذف النص", "Enviado", "Posteingang", "Total Commander",
+        )) {
+            assertNull(word, RiskGuard.classify(word, null))
+        }
+    }
+
+    @Test fun pricesInOtherMoney() {
+        for (label in listOf("₹199", "Rs. 500", "Continue ₹1,499", "50 د.إ", "Continuar R$ 20")) {
+            assertEquals(label, RiskCategory.MONEY, RiskGuard.classify(label, null))
+        }
+        assertNull(RiskGuard.classify("Cotton shirt ₹499 4.2", null))
+        assertNull(RiskGuard.classify("30 sarees", null))
+    }
+
+    @Test fun payAndBankAppsAreKnownByNameToo() {
+        for (app in listOf(
+            "com.phonepe.app", "net.one97.paytm", "com.google.android.apps.nbu.paisa.user", "com.paypal.android.p2pmobile",
+            "com.google.android.apps.walletnfcrel", "com.csam.icici.bank.imobile",
+        )) {
+            assertTrue(app, RiskGuard.isPayPackage(app))
+            assertEquals(app, RiskCategory.MONEY, RiskGuard.classify("Send", app))
+        }
+        for (app in listOf("com.whatsapp", "com.android.settings", "com.example.display", null)) assertFalse("$app", RiskGuard.isPayPackage(app))
+    }
 
     @Test fun priorityMoneyOverDelete() =
         assertEquals(RiskCategory.MONEY, RiskGuard.classify("구독 결제 삭제", null))

@@ -679,6 +679,8 @@ class ToolExecutor(
                 if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
                 if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
                 val text = args.requireStr("text")
+                // The code is the last check that it is really the person: what the bot read in a message is never typed.
+                if (isCodeField(node) && !gaveCode(text)) throw StepFail("one-time code field — use hand_to_user; only a code the user told you may be typed")
                 val submit = args.bool("submit") == true
                 forgetSentMessage(now, node)
                 val gated = allowed(tool, index, now, args, typed = text)
@@ -883,10 +885,12 @@ class ToolExecutor(
      */
     private fun enterFacts(args: JsonObject, screen: CompressedScreen, index: Int, text: String): ConfirmFacts {
         if (fixedSend != null) return sendFacts("type_text", args, screen, index, text)
-        val own = norm(text).let { it.isNotEmpty() && userWords.contains(it) }
-        val asked = own && args.bool("user_authorized") == true && trustUserAuthorized && !historyTainted && !helperCall
+        val asked = saidByUser(text) && args.bool("user_authorized") == true && trustUserAuthorized && !historyTainted && !helperCall
         return ConfirmFacts(userAsked = asked, noMessage = asked && !SendCard.isMessageBox(screen, element(index, screen)))
     }
+
+    /** Whether [text] is in what the user typed or said in this run. */
+    private fun saidByUser(text: String): Boolean = norm(text).let { it.isNotEmpty() && userWords.contains(it) }
 
     /** A message the user said yes to, and the app it is in. [retried]: that yes was used for a second try. */
     private class ApprovedSend(val app: String?, val message: SendCard) {
@@ -924,6 +928,16 @@ class ToolExecutor(
     private fun isPasswordField(node: UiNode): Boolean {
         val hay = listOfNotNull(node.hint, node.contentDescription, node.viewId).joinToString(" ").lowercase()
         return PASSWORD_FIELD.containsMatchIn(hay)
+    }
+
+    /** A field named as one for a one-time code: typed only when the user gave the code themselves ([gaveCode]). */
+    private fun isCodeField(node: UiNode): Boolean =
+        CODE_FIELD.containsMatchIn(listOfNotNull(node.hint, node.contentDescription, node.viewId).joinToString(" ").lowercase())
+
+    /** Whether the user typed or said the code [text] in this run, however it was written down ("482 913"). */
+    private fun gaveCode(text: String): Boolean {
+        val code = text.lowercase().filter(Char::isLetterOrDigit)
+        return code.isNotEmpty() && userWords.filter(Char::isLetterOrDigit).contains(code)
     }
 
     /** Whether [args] of screen tool [name] point at an element number or a screen position. */
@@ -1951,7 +1965,16 @@ class ToolExecutor(
         private const val LABEL_PREVIEW_CHARS = 120
         /** A field named as a password or PIN; "암호화폐" (crypto) is not one. */
         private val PASSWORD_FIELD = Regex(
-            """비밀\s*번호|암호(?!화)|패스워드|(?<![a-z])(password|passcode|passwd|pwd|pin)(?![a-z])""",
+            """비밀\s*번호|암호(?!화)|패스워드|(?<![a-z])(password|passcode|passwd|pwd|pin)(?![a-z])""" +
+                """|パスワード|暗証番号|密码|密碼|كلمة\s*(?:المرور|السر)|رمز\s*المرور|الرقم\s*السري|पासवर्ड|пароль""" +
+                """|(?<!\p{L})(?:contraseña|senha|mot\s*de\s*passe|passwort|kennwort|wachtwoord|hasło|şifre|kata\s*sandi|mật\s*khẩu)(?!\p{L})""",
+        )
+
+        /** A field for a one-time code. Not "confirmation code": airlines call a booking that. */
+        private val CODE_FIELD = Regex(
+            """(?<![a-z])(?:otp|2fa|one[\s_-]*time[\s_-]*(?:pass\w*|code|pin)|(?:verification|authentication|sms)[\s_-]*code)(?![a-z])""" +
+                """|인증\s*(?:번호|코드)|認証コード|認証番号|验证码|驗證碼|رمز\s*(?:التحقق|التأكيد)|ओटीपी|सत्यापन\s*कोड|код\s*подтверждения""" +
+                """|c[oó]digo\s*de\s*verifica|code\s*de\s*v[eé]rification|bestätigungscode""",
         )
         private val SPOT_KEYS = listOf("index", "x", "y", "x1", "y1")
         private const val UNSEEN = "you have not seen the screen yet, so element numbers and positions are guesses; choose on the screen below."
@@ -2039,11 +2062,11 @@ class ToolExecutor(
             """카드\s*번호|주민\s*(등록)?\s*번호|보안\s*코드|외국인\s*등록\s*번호|(?<![a-z])(cvc|cvv|card[\s_-]*(number|no)|security[\s_-]*code|ssn)(?![a-z])""",
         )
         /**
-         * A field whose name (hint, description or view id) asks for a password, a PIN, a card or ID number or a
-         * security code. Screen recording uses it too: what is typed there is never kept.
+         * A field whose name (hint, description or view id) asks for a password, a PIN, a card or ID number, a
+         * security code or a one-time code. Screen recording uses it too: what is typed there is never kept.
          */
         internal fun isSecretFieldName(name: String): Boolean =
-            name.lowercase().let { PASSWORD_FIELD.containsMatchIn(it) || SENSITIVE_FIELD.containsMatchIn(it) }
+            name.lowercase().let { PASSWORD_FIELD.containsMatchIn(it) || SENSITIVE_FIELD.containsMatchIn(it) || CODE_FIELD.containsMatchIn(it) }
 
         private val SEARCH_MARKERS = listOf(
             "검색", "찾기", "search", "query", "url_bar", "location_bar", "omnibox",
@@ -2057,6 +2080,12 @@ class ToolExecutor(
         private const val TAP_SLOP_PX = 24.0
         private val GENERIC_AFFIRMATIVES = listOf(
             "확인", "예", "네", "계속", "동의", "허용", "OK", "Yes", "Continue", "Confirm", "Done", "Accept", "Allow",
+            "はい", "確認", "続ける", "同意する", "许可", "許可", "确认", "确定", "確定", "继续", "繼續", "同意", "允许", "允許",
+            "موافق", "نعم", "حسنًا", "حسنا", "تأكيد", "متابعة", "السماح", "ठीक है", "हाँ", "हां", "जारी रखें", "पुष्टि करें", "अनुमति दें",
+            "ОК", "Да", "Подтвердить", "Продолжить", "Разрешить", "Aceptar", "Confirmar", "Continuar", "Sí", "Sim", "Aceitar", "Permitir",
+            "Confirmer", "Continuer", "Accepter", "Oui", "Autoriser", "Conferma", "Continua", "Accetta", "Consenti",
+            "Bestätigen", "Weiter", "Ja", "Zulassen", "Doorgaan", "Toestaan", "Potwierdź", "Tak", "Tamam", "Evet", "Onayla", "Devam", "İzin ver",
+            "Ya", "Oke", "Lanjutkan", "Konfirmasi", "Izinkan", "Đồng ý", "Xác nhận", "Tiếp tục", "Cho phép", "ตกลง", "ยืนยัน",
         )
         private const val INTERRUPTED = "the user used voice input or touched the screen, so it may have changed and element numbers are stale."
         private val DIRECTIONS = setOf("up", "down", "left", "right")
