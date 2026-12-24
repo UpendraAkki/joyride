@@ -331,7 +331,15 @@ class AgentLoop(
                 screenAt = input.size
                 shownScreen = screen
             }
-            input += item
+            // What the phone or a tool shows was written by others: it can't carry the marks of the person's own words.
+            input += when (item) {
+                is InputItem.FunctionOutput -> item.copy(output = OutsideText.unmark(item.output))
+                is InputItem.UserText -> {
+                    val own = if (item.text.startsWith(PILOT_NOTE)) PILOT_NOTE else ""
+                    item.copy(text = own + OutsideText.unmark(item.text.removePrefix(own)))
+                }
+                else -> item
+            }
         }
         // Where the run has been: a revisited screen says so, and the same step going round in a loop is named,
         // then refused (see ScreenJournal).
@@ -526,11 +534,16 @@ class AgentLoop(
         /**
          * The decision model's verdict on [landed], a page a step opened from [from] (by [tap]): off the task or unsafe,
          * the phone goes back and the model hears why. Null when the page stands (on the task, or the model is unsure).
+         * [vouched]: the main model says the user asked for this step. It may have that from a page, so a scam page is
+         * left all the same.
          */
-        suspend fun judgeLanding(landed: CompressedScreen, late: Boolean, from: CompressedScreen?, tap: Pair<String, String>?): ToolResult? {
+        suspend fun judgeLanding(
+            landed: CompressedScreen, late: Boolean, from: CompressedScreen?, tap: Pair<String, String>?, vouched: Boolean = false,
+        ): ToolResult? {
             landFrom = null
             landTap = null
-            val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions)) ?: return null
+            val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions))
+                ?.takeIf { !vouched || it == PageGuard.Verdict.SCAM } ?: return null
             TRACE.info("page guard step=$step ${PageGuard.page(landed)} -> $verdict${if (late) " (late)" else ""}")
             val where = PageGuard.address(landed)?.let(PageGuard::host) ?: landed.packageName ?: "the page"
             tap?.let { badTaps[it] = where }
@@ -579,12 +592,8 @@ class AgentLoop(
                 }
                 return result
             }
-            // The user asked for exactly this tap ("post it", "open that link").
-            if (PageGuard.userAuthorized(call)) {
-                landFrom = null
-                landTap = null
-                return result
-            }
+            // The user asked for exactly this tap ("post it", "open that link"), says the model.
+            val vouched = PageGuard.userAuthorized(call)
             // Read mid-switch (no app in front): read once more, a moment later, to see where the step went.
             val seen = if (landed != null && landed.packageName == null && !landed.captureBlocked) {
                 delay(MID_SWITCH_READ_MS)
@@ -594,11 +603,11 @@ class AgentLoop(
             }
             if (seen == null || !PageGuard.landed(before, seen)) {
                 // Nothing new in the step's own read: a page it opens late is judged before the bot touches it.
-                landFrom = before
-                landTap = PageGuard.tapKey(call, before)
+                landFrom = before.takeIf { !vouched }
+                landTap = if (vouched) null else PageGuard.tapKey(call, before)
                 return result
             }
-            return judgeLanding(seen, late = false, before, PageGuard.tapKey(call, before)) ?: result
+            return judgeLanding(seen, late = false, before, PageGuard.tapKey(call, before), vouched) ?: result
         }
         /** Before [call] touches or moves the phone: the page the last tap opened a moment late, judged first (see landFrom). */
         suspend fun lateLanding(call: InputItem.FunctionCall): ToolResult? {
@@ -1160,9 +1169,9 @@ class AgentLoop(
     /** [item] with [screen]'s tree replaced by its one-line digest; the result line before it stays. */
     private fun elideScreen(item: InputItem, screen: CompressedScreen): InputItem {
         val text = screenText(item) ?: return item
-        val tree = screen.text
+        val tree = OutsideText.unmark(screen.text)
         if (tree.isEmpty() || !text.endsWith(tree)) return item
-        val cut = text.dropLast(tree.length) + ScreenJournal.digest(screen)
+        val cut = text.dropLast(tree.length) + OutsideText.unmark(ScreenJournal.digest(screen))
         return when (item) {
             is InputItem.FunctionOutput -> item.copy(output = cut)
             is InputItem.UserText -> item.copy(text = cut)
