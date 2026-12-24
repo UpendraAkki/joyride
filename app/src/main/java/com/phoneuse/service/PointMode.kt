@@ -241,6 +241,7 @@ object PointMode {
         val service = PhoneUseAccessibilityService.instance ?: return
         if (on.value) return
         on.value = true
+        com.phoneuse.stats.Stats.count(com.phoneuse.stats.Step.POINT_STARTED)
         history.clear()
         sentences.value = emptyList()
         chatId = null

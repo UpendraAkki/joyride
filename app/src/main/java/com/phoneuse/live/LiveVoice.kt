@@ -154,6 +154,7 @@ object LiveVoice {
         }
         // Lit at once; the microphone opens as soon as the expected words are known, which is usually right now.
         _on.value = true
+        com.phoneuse.stats.Stats.count(com.phoneuse.stats.Step.LIVE_STARTED)
         val known = words
         val app = service.applicationContext
         background.launch {

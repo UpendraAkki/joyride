@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.i18n.tr
+import com.phoneuse.stats.Task
 import com.phoneuse.proactive.NudgeAction
 import com.phoneuse.proactive.NudgeLog
 import com.phoneuse.proactive.SentNudge
@@ -74,7 +75,12 @@ data class QuickAction(
     /** Board UnfoldedHome's one-row label. */
     val short: String = label,
     val note: String = "",
+    /** Its name in the counting. */
+    val counted: Task = Task.OWN,
 )
+
+/** Which of our suggestions [prompt] is, for the counting; anything a person asks in their own words is only [Task.OWN]. */
+internal fun suggested(prompt: String): Task = (DEMOS + SUGGESTIONS).firstOrNull { it.prompt == prompt.trim() }?.counted ?: Task.OWN
 
 /** From this width the home takes board UnfoldedHome's layout (the unfolded two-pane chat column). */
 private val WIDE_HOME = 520.dp
@@ -225,6 +231,7 @@ internal val DEMOS get() = listOf(
         ),
         { PuIcons.Bolt },
         note = tr("Checks storage and battery, finds the cause", "저장공간과 배터리를 보고 원인을 찾아요"),
+        counted = Task.SLOW_PHONE,
     ),
     QuickAction(
         tr("Find a café I can walk to", "걸어갈 만한 카페 찾기"),
@@ -234,6 +241,7 @@ internal val DEMOS get() = listOf(
         ),
         { PuIcons.Pin },
         note = tr("Compares a few, then starts directions", "몇 곳을 비교하고 길안내를 시작해요"),
+        counted = Task.CAFE,
     ),
     QuickAction(
         tr("Rain tomorrow? Wake me earlier", "내일 비 오면 더 일찍 깨우기"),
@@ -243,6 +251,7 @@ internal val DEMOS get() = listOf(
         ),
         { PuIcons.Calendar },
         note = tr("Checks the weather, sets the alarm if needed", "날씨를 보고 필요하면 알람을 맞춰요"),
+        counted = Task.RAIN,
     ),
 )
 
@@ -251,16 +260,19 @@ internal val SUGGESTIONS get() = listOf(
         tr("Catch me up", "밀린 알림 정리"),
         tr("Go through my unread notifications and tell me only what matters", "안 읽은 알림을 살펴보고 중요한 것만 알려줘"),
         { PuIcons.Lines }, note = tr("Reads your alerts, tells you what matters", "알림을 읽고 중요한 것만 알려 드려요"),
+        counted = Task.CATCH_UP,
     ),
     QuickAction(
         tr("Plan my weekend", "주말 계획 짜기"),
         tr("Find something fun to do near me this weekend and put the best one in my calendar", "이번 주말 근처에서 할 만한 걸 찾아서 제일 좋은 걸 캘린더에 넣어줘"),
         { PuIcons.Calendar }, note = tr("Finds something nearby, adds it to your calendar", "근처에서 찾아 캘린더에 넣어요"),
+        counted = Task.WEEKEND,
     ),
     QuickAction(
         tr("Find a cheap ride home", "싼 귀갓길 찾기"),
         tr("Compare the cheapest and fastest way to get home from here right now", "지금 여기서 집까지 가장 싸고 빠른 방법을 비교해줘"),
         { PuIcons.Route }, note = tr("Compares price and time from where you are", "지금 위치에서 가격과 시간을 비교해요"),
+        counted = Task.RIDE_HOME,
     ),
 )
 

@@ -235,7 +235,7 @@ In almost any app. It reads the accessibility tree that most apps expose and als
 Not invisibly. Without shell privileges (ADB or root) Android gives an app no hidden second screen to work on, so OpenPhoneUse operates the screen in front of you, with an overlay that shows progress and a stop button. With split-screen, or on an unfolded foldable, you can keep using the other half while it works.
 
 ### Does it send my screen to the cloud?
-Only to the model provider you chose, and only while a task needs the screen: the compressed screen text and a screenshot go with each step. There is no OpenPhoneUse server, no analytics and no account with us.
+Only to the model provider you chose, and only while a task needs the screen: the compressed screen text and a screenshot go with each step. There is no OpenPhoneUse server, no analytics and no account with us. DoThis bot, the app made from this repository, has its own server and counts steps: see [its privacy page](site/privacy.html).
 
 ### What does it cost?
 The app is free and MIT-licensed. Model usage is paid to your provider: signing in with ChatGPT uses your ChatGPT plan's usage, and an API key is billed per token. Fast mode uses OpenAI's priority tier, so it uses your plan faster or can cost more on the API.

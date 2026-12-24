@@ -222,6 +222,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         allowVoiceOnShow = showFlags and (SHOW_SOURCE_APPLICATION or SHOW_SOURCE_ACTIVITY) == 0
+        com.phoneuse.stats.Stats.count(com.phoneuse.stats.Step.ASSISTANT_OPENED)
         owner.resume()
     }
 

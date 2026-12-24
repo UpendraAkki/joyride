@@ -362,7 +362,14 @@ fun RoutineBuilderScreen(
                         com.phoneuse.app.HostedPlan.offer(tr("Routines that work your phone are part of Plus", "폰을 조작하는 루틴은 플러스에 포함돼요"))
                         return@let
                     }
-                    scope.launch { if (system.edit { save(it) }) onSaved() else Toast.makeText(context, tr("Couldn't save", "저장하지 못했어요"), Toast.LENGTH_SHORT).show() }
+                    scope.launch {
+                        if (system.edit { save(it) }) {
+                            if (editingSaved == null) com.phoneuse.stats.Stats.count(com.phoneuse.stats.Step.ROUTINE_SAVED)
+                            onSaved()
+                        } else {
+                            Toast.makeText(context, tr("Couldn't save", "저장하지 못했어요"), Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             }, Modifier.weight(2f), kind = ButtonKind.PRIMARY, height = 50.dp, radius = 14.dp, fontSize = 15)
         }

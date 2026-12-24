@@ -211,7 +211,45 @@ def install():
     sh("settings put global hide_error_dialogs 1")
     sh("settings put secure immersive_mode_confirmations confirmed")
     sh("svc power stayon true")
+    # Steps are counted as a test, and Google's library writes each one in the log.
+    sh(f"setprop debug.firebase.analytics.app {APP}")
+    sh("setprop log.tag.FA VERBOSE")
+    sh("setprop log.tag.FA-SVC VERBOSE")
+    adb("logcat", "-G", "16M")
     adb("logcat", "-c")
+    if PART == "work":
+        sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
+
+
+OWN_FACTS = {"via", "ai", "task", "plan", "why", "hands", "seconds", "steps", "screen_name", "screen_class"}
+
+
+def counted():
+    """What the app has counted so far, from the log of Google's library: (step, {fact: value})."""
+    log = adb("logcat", "-d", "-v", "raw", "-s", "FA:V", "FA-SVC:V", timeout=60)
+    found = []
+    for name, facts in re.findall(r"^Logging event[^\n]*?name=([a-zA-Z_]+)[^\n]*?params=Bundle\[\{(.*?)\}\]", log, re.M):
+        pairs = (p.split("=", 1) for p in facts.split(", ") if "=" in p)
+        found.append((name, {re.sub(r"\(.*\)", "", k): v for k, v in pairs}))
+    return found
+
+
+def counting(*expected):
+    """The steps this part went through were counted, and nothing but our own words and numbers went with them."""
+    time.sleep(3)
+    seen = counted()
+    (OUT / "counted.txt").write_text("\n".join(f"{n} {f}" for n, f in seen), encoding="utf-8")
+    (OUT / "counting.txt").write_text(adb("logcat", "-d", "-v", "time", "-s", "FA:V", "FA-SVC:V", timeout=60), encoding="utf-8")
+    names = {name for name, _ in seen}
+    missing = [e for e in expected if e not in names]
+    if missing:
+        problem("not counted: " + ", ".join(missing))
+    for name, facts in seen:
+        for key, value in facts.items():
+            if key in OWN_FACTS and not re.fullmatch(r"[a-z_]+|\d+", value):
+                problem(f"{name} carries a text: {key}={value}")
+            if key in ("firebase_error", "_err", "error"):
+                problem(f"{name} is not a name Google takes")
 
 
 def quick_start():
@@ -322,6 +360,11 @@ def home():
             sh("input keyevent BACK")
         sh("input keyevent BACK")
         time.sleep(1)
+    counting(
+        "setup_hello", "control_asked", "control_agreed", "control_help", "control_on", "setup_task",
+        "task_started", "task_done", "first_task_done", "setup_key", "key_offered", "key_own", "key_later", "setup_all_set",
+        "setup_left", "screen_view",
+    )
 
 
 def settings_pages():
@@ -476,6 +519,13 @@ def stop():
         shot("stopped-by-hand")
     fetch()
     open_app()
+    # Asked once, when the first task from the home has ended.
+    if find("Allow DoThis bot to send", 8):
+        shot("notifications")
+        tap("Allow")
+        time.sleep(1)
+    else:
+        problem("not asked about notifications after a task")
     if not find("Stopped", 8):
         problem("the chat doesn't say that the task was stopped")
     shot("stopped-chat")
@@ -499,8 +549,11 @@ def small_and_large():
 
 
 def first_run_small():
-    """The first run once more on a small phone with large text, where things stop fitting first."""
+    """The first run once more on a small phone with large text, where things stop fitting first, and in Germany, where
+    nothing may be counted before a yes."""
     sh(f"pm clear {APP}")
+    sh("setprop persist.sys.timezone Europe/Berlin")
+    before = len(counted())
     sh("wm size 720x1280 && wm density 320 && settings put system font_scale 1.3")
     time.sleep(2)
     open_app()
@@ -518,7 +571,16 @@ def first_run_small():
         tap("Maybe later")
         time.sleep(2)
         shot("small-all-set")
+        early = [name for name, _ in counted()[before:]]
+        if early:
+            problem("counted before a yes: " + ", ".join(early))
+        if tap("Yes"):
+            time.sleep(5)
+            shot("small-said-yes")
+            if "setup_hello" not in [name for name, _ in counted()[before:]]:
+                problem("a yes starts no counting")
     sh("wm size reset && wm density reset && settings put system font_scale 1.0")
+    sh("setprop persist.sys.timezone UTC")
 
 
 def speed():

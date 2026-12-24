@@ -82,6 +82,11 @@ import com.phoneuse.app.AppGraph
 import com.phoneuse.app.KeySetup
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.i18n.tr
+import com.phoneuse.stats.Fact
+import com.phoneuse.stats.Stats
+import com.phoneuse.stats.Step
+import com.phoneuse.stats.Via
+import com.phoneuse.stats.Why
 import com.phoneuse.ui.theme.BigButton
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.EyeCursor
@@ -107,6 +112,7 @@ private const val TYPING_MS = 850
 
 /** The person goes to copy the key; coming back with it copied is enough, it is then read without another tap. */
 private fun openAiStudio(context: Context) {
+    Stats.count(Step.KEY_STUDIO_OPENED)
     KeySetup.readOnReturn()
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AI_STUDIO_KEYS)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
@@ -126,6 +132,8 @@ internal fun KeySteps(
     modifier: Modifier = Modifier,
     onLater: (() -> Unit)? = null,
     onOtherAi: (() -> Unit)? = null,
+    /** Where this is, for the counting. */
+    via: Via = Via.SHEET,
     frame: StepFrame = { words, buttons -> Stacked(modifier, words, buttons) },
 ) {
     val c = pu
@@ -145,6 +153,7 @@ internal fun KeySteps(
         KeySetup.Phase.DONE -> KeyPage.SAVED
         KeySetup.Phase.NEED_PASTE, KeySetup.Phase.FAILED -> KeyPage.AGAIN
     }
+    LaunchedEffect(Unit) { if (page == KeyPage.OFFER) Stats.count(Step.KEY_OFFERED, Fact.via(via)) }
     LaunchedEffect(page) {
         if (page != KeyPage.SAVED) return@LaunchedEffect
         draft = ""
@@ -158,9 +167,15 @@ internal fun KeySteps(
             starting = true
             scope.launch {
                 problem = KeySetup.start(context, settings)
+                if (problem != null) Stats.count(Step.KEY_FAILED, Fact.why(Why.NOT_STARTED))
                 starting = false
             }
         }
+    }
+
+    fun later() {
+        Stats.count(Step.KEY_LATER, Fact.via(via))
+        onLater?.invoke()
     }
 
     frame(
@@ -190,9 +205,9 @@ internal fun KeySteps(
                     KeyPage.SAVED -> 3
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Step(1, tr("I open Google AI Studio", "제가 Google AI Studio를 열어요"), at)
-                    Step(2, tr("You sign in and tap Copy", "로그인하고 복사를 눌러 주세요"), at)
-                    Step(3, tr("I put the key in the box and save it", "제가 키를 상자에 넣고 저장해요"), at)
+                    StepLine(1, tr("I open Google AI Studio", "제가 Google AI Studio를 열어요"), at)
+                    StepLine(2, tr("You sign in and tap Copy", "로그인하고 복사를 눌러 주세요"), at)
+                    StepLine(3, tr("I put the key in the box and save it", "제가 키를 상자에 넣고 저장해요"), at)
                 }
             }
             AnimatedVisibility(
@@ -225,15 +240,18 @@ internal fun KeySteps(
                     KeyPage.OFFER -> {
                         BigButton(tr("Get my free key", "내 무료 키 받기"), ::start, loading = starting)
                         Row(Modifier.padding(top = 4.dp)) {
-                            TextLink(tr("I have a key", "키가 있어요"), { own = true })
-                            if (onLater != null) TextLink(tr("Maybe later", "나중에 할게요"), onLater)
+                            TextLink(tr("I have a key", "키가 있어요"), {
+                                Stats.count(Step.KEY_OWN, Fact.via(via))
+                                own = true
+                            })
+                            if (onLater != null) TextLink(tr("Maybe later", "나중에 할게요"), ::later)
                         }
                     }
                     KeyPage.OWN -> {
                         // One button: it pastes while the box is empty, and saves what is in it.
                         BigButton(
                             if (draft.isBlank()) tr("Paste my key", "내 키 붙여넣기") else tr("Save my key", "내 키 저장"),
-                            { if (draft.isBlank()) KeySetup.takeFromClipboard(context, settings) else KeySetup.takeTyped(draft, settings) },
+                            { if (draft.isBlank()) KeySetup.paste(context, settings) else KeySetup.takeTyped(draft, settings) },
                         )
                         TextLink(tr("Get one for me instead", "대신 받아 주세요"), { own = false }, Modifier.padding(top = 4.dp))
                     }
@@ -243,8 +261,8 @@ internal fun KeySteps(
                     KeyPage.AGAIN -> {
                         BigButton(tr("Open AI Studio", "AI Studio 열기"), { openAiStudio(context) })
                         Row(Modifier.padding(top = 4.dp)) {
-                            TextLink(tr("I copied it: paste", "복사했어요: 붙여넣기"), { KeySetup.takeFromClipboard(context, settings) }, color = c.accentText)
-                            if (onLater != null) TextLink(tr("Maybe later", "나중에 할게요"), { scope.launch { KeySetup.dismiss() }; onLater() })
+                            TextLink(tr("I copied it: paste", "복사했어요: 붙여넣기"), { KeySetup.paste(context, settings) }, color = c.accentText)
+                            if (onLater != null) TextLink(tr("Maybe later", "나중에 할게요"), { scope.launch { KeySetup.dismiss() }; later() })
                         }
                     }
                 }
@@ -372,7 +390,7 @@ private fun KeyBox(preview: String?, page: KeyPage, draft: String, onDraft: (Str
 
 /** One of the three steps; [at] is the one going on now. A finished one turns into a tick. */
 @Composable
-private fun Step(n: Int, text: String, at: Int) {
+private fun StepLine(n: Int, text: String, at: Int) {
     val c = pu
     val done = at >= n
     val now = at == n - 1

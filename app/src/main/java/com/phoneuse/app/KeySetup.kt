@@ -8,6 +8,11 @@ import com.phoneuse.auth.KeyShapes
 import com.phoneuse.i18n.tr
 import com.phoneuse.model.ModelException
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.stats.Fact
+import com.phoneuse.stats.Stats
+import com.phoneuse.stats.Step
+import com.phoneuse.stats.Via
+import com.phoneuse.stats.Why
 import com.phoneuse.ui.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +62,10 @@ object KeySetup {
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** How the key gets here, for the counting: fetched together, copied by the person alone, or typed. */
+    @Volatile
+    private var via = Via.GUIDE
 
     /** The provider the person had before the run, put back if no key came of it. */
     private class Before(val mode: AuthMode, val compatible: Pair<String, String>)
@@ -110,6 +119,8 @@ object KeySetup {
             return tr("Couldn't start. Try again in a moment.", "시작하지 못했어요. 잠시 뒤 다시 해 주세요.")
         }
         _asked.value = false
+        via = Via.GUIDE
+        Stats.count(Step.KEY_GUIDE_STARTED)
         val app = context.applicationContext
         scope.launch { follow(app, settings, before) }
         return null
@@ -170,8 +181,15 @@ object KeySetup {
         }
     }
 
+    /** The person copied the key themselves and says so. */
+    fun paste(context: Context, settings: SettingsStore = AppGraph.settings) {
+        via = Via.COPIED
+        takeFromClipboard(context, settings)
+    }
+
     /** A key the person typed or pasted into the box themselves: checked and saved the same way. */
     fun takeTyped(text: String, settings: SettingsStore = AppGraph.settings) {
+        via = Via.TYPED
         awaitingClipboard = false
         _state.value = State(Phase.CHECKING)
         scope.launch { save(text, settings) }
@@ -181,6 +199,7 @@ object KeySetup {
     private suspend fun save(text: String, settings: SettingsStore): Boolean {
         val key = KeyShapes.geminiKey(text)
         if (key == null) {
+            Stats.count(Step.KEY_FAILED, Fact.via(via), Fact.why(if (finished) Why.NO_KEY else Why.NOT_FINISHED))
             _state.value = if (finished) {
                 State(
                     Phase.NEED_PASTE,
@@ -201,6 +220,7 @@ object KeySetup {
             finished = true
             return false
         }
+        Stats.count(Step.KEY_PASTED, Fact.via(via))
         val preview = KeyShapes.masked(key)
         _state.value = State(Phase.CHECKING, preview = preview)
         var answer = tryKey(key)
@@ -211,6 +231,7 @@ object KeySetup {
             answer = tryKey(key)
         }
         if (answer == Answer.REFUSED) {
+            Stats.count(Step.KEY_FAILED, Fact.via(via), Fact.why(Why.KEY_REFUSED))
             _state.value = State(
                 Phase.NEED_PASTE,
                 tr("Google didn't accept that key. Copy it again in AI Studio, then come back here.", "Google이 그 키를 받지 않았어요. AI Studio에서 다시 복사한 뒤 여기로 돌아와 주세요."),
@@ -221,6 +242,7 @@ object KeySetup {
         settings.setProviderKey(AuthMode.GEMINI, key)
         settings.setAuthMode(AuthMode.GEMINI)
         pendingRestore = null
+        Stats.count(Step.KEY_SAVED, Fact.via(via))
         _state.value = State(Phase.DONE, tr("Your key is saved and working.", "키를 저장했고 잘 작동해요."), preview)
         return true
     }
@@ -242,6 +264,7 @@ object KeySetup {
 
     /** The person went to copy the key by hand: it is read when the app has focus again. */
     fun readOnReturn() {
+        via = Via.COPIED
         awaitingClipboard = true
     }
 

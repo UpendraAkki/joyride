@@ -105,6 +105,7 @@ fun RoutineCardView(card: RoutineCard, onAction: (CardAction) -> Unit, modifier:
                         } else if (!saved) {
                             scope.launch {
                                 if (system.edit { save(routine) }) {
+                                    com.phoneuse.stats.Stats.count(com.phoneuse.stats.Step.ROUTINE_SAVED)
                                     Toast.makeText(context, tr("Routine saved. You can switch it on or off under Routines in the menu", "루틴을 저장했어요. 메뉴의 루틴에서 켜고 끌 수 있어요"), Toast.LENGTH_SHORT).show()
                                 } else {
                                     Toast.makeText(context, tr("Couldn't save", "저장하지 못했어요"), Toast.LENGTH_SHORT).show()

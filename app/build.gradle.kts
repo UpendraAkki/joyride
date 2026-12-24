@@ -21,6 +21,20 @@ android {
         // Our server. Only the screen check (bench/screens) builds with another one: a stand-in on its own machine.
         val hostedBase = providers.gradleProperty("hostedBase").getOrElse("https://api.thee.bot/v1/")
         buildConfigField("String", "HOSTED_BASE", "\"$hostedBase\"")
+        // Which store the build is for ("site", "samsung", "play"…), to see where people come from.
+        val store = providers.gradleProperty("store").getOrElse("test")
+        buildConfigField("String", "STORE", "\"$store\"")
+        // Counting the steps people get to (com.phoneuse.stats), in the owner's Google Analytics. Only a build that is
+        // given the project's key counts; the key is in the repository's secrets, never in the code. The rest are plain
+        // addresses, which every copy of an app carries.
+        val countingKey = providers.gradleProperty("googleAnalyticsKey").getOrElse("")
+        buildConfigField("boolean", "COUNTS", "${countingKey.isNotEmpty()}")
+        if (countingKey.isNotEmpty()) {
+            resValue("string", "google_api_key", countingKey)
+            resValue("string", "google_app_id", "1:945844827103:android:673dbee232c97489baca6a")
+            resValue("string", "gcm_defaultSenderId", "945844827103")
+            resValue("string", "project_id", "dothis-bot")
+        }
     }
 
     // The release key stays outside the repository: in ~/.openphoneuse/keystore.properties on the maintainer's
@@ -53,6 +67,8 @@ android {
         keyPassword = "android"
     }
     buildTypes {
+        // The developer's own steps say nothing about people.
+        debug { buildConfigField("boolean", "COUNTS", "false") }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -83,6 +99,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 }
 
@@ -110,6 +127,8 @@ dependencies {
     implementation(libs.glance.material3)
     implementation(libs.work.runtime)
     implementation(libs.billing)
+    // Counting steps (stats/): Google Analytics, with nothing for ads (AndroidManifest.xml).
+    implementation(libs.firebase.analytics)
     // Claude (Anthropic API key). Its Jackson Kotlin module needs kotlin-reflect at the compiler's version.
     implementation(libs.anthropic.java)
     implementation(libs.kotlin.reflect)

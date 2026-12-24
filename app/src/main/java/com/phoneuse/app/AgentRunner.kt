@@ -52,6 +52,12 @@ import com.phoneuse.phone.RunTrigger
 import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.stats.Fact
+import com.phoneuse.stats.Stats
+import com.phoneuse.stats.Step
+import com.phoneuse.stats.Task
+import com.phoneuse.stats.Via
+import com.phoneuse.stats.Why
 import com.phoneuse.ui.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -332,8 +338,40 @@ class AgentRunner(
             }
             nextUp.get()?.takeIf { it.run === launched }?.let(::sendNext)
         }
+        countedAs = Counted(Via.of(source, com.phoneuse.live.LiveVoice.on.value), if (HostedPlan.setupRun) Task.KEY else com.phoneuse.ui.chat.suggested(text))
+            .also { Stats.count(Step.TASK_STARTED, Fact.via(it.via), Fact.task(it.task)) }
         launched.start()
         return true
+    }
+
+    /** What the counting knows about the task in progress: how it was started, and which of ours it is, if any. */
+    private class Counted(val via: Via, val task: Task)
+
+    @Volatile private var countedAs = Counted(Via.APP, Task.OWN)
+
+    /** Counts how a run ended, and why when it didn't work out: never what it was about, beyond a task we suggested. */
+    private fun countEnd(e: EndOfRun, seconds: Int) {
+        val step = when (e.outcome) {
+            RunOutcome.FINISHED -> Step.TASK_DONE
+            RunOutcome.CANCELLED -> Step.TASK_STOPPED
+            RunOutcome.FAILED, RunOutcome.SERVICE_LOST -> Step.TASK_FAILED
+        }
+        val facts = mutableListOf(
+            Fact.via(countedAs.via), Fact.task(countedAs.task), Fact.ai(Stats.ai), Fact.hands(e.deviceUsed),
+            Fact.seconds(seconds), Fact.steps(e.runSteps.size),
+        )
+        if (step == Step.TASK_FAILED) {
+            facts += Fact.why(
+                when {
+                    e.outcome == RunOutcome.SERVICE_LOST || (e.deviceUsed && !PhoneUseAccessibilityService.connected.value) -> Why.CONTROL_OFF
+                    e.needsAi -> Why.NO_AI
+                    else -> Why.of(e.failureCode, Stats.online(context))
+                },
+            )
+        }
+        Stats.count(step, *facts.toTypedArray())
+        if (step == Step.TASK_DONE && countedAs.task != Task.KEY) Stats.first(Step.FIRST_TASK_DONE)
+        if (e.failureCode == ModelException.HOSTED_TRIAL_OVER) Stats.first(Step.FREE_TASKS_USED_UP)
     }
 
     fun stop() {
@@ -570,7 +608,7 @@ class AgentRunner(
                 model,
                 ToolExecutor(
                     LiveDeviceController,
-                    RoutingUserGate(overlay.gate, chatGate) { overlay.active }.let { gate ->
+                    com.phoneuse.stats.CountingGate(RoutingUserGate(overlay.gate, chatGate) { overlay.active }).let { gate ->
                         // Nobody may be watching a routine: say a question is waiting, and give up after a while.
                         if (source != Source.ROUTINE) {
                             gate
@@ -837,10 +875,9 @@ class AgentRunner(
                 Log.e(TAG, "saving the reply failed", x)
             }
         }
-        _lastRun.value = RunResult(
-            _currentTask.value, if (e.cancelled) RunOutcome.CANCELLED else e.outcome, answer, e.runSteps.size,
-            ((SystemClock.elapsedRealtime() - runStartedAt) / 1000).toInt(),
-        )
+        val seconds = ((SystemClock.elapsedRealtime() - runStartedAt) / 1000).toInt()
+        _lastRun.value = RunResult(_currentTask.value, if (e.cancelled) RunOutcome.CANCELLED else e.outcome, answer, e.runSteps.size, seconds)
+        guarded("counting") { countEnd(e, seconds) }
         // Also when no reply was stored (or storing it failed): the next run must start tainted.
         if (id != null && e.thirdPartySeen) {
             try {

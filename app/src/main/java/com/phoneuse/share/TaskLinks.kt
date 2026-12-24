@@ -36,6 +36,7 @@ object TaskLinks {
 
     /** Opens the share sheet with the task and, once its page is online, the link that opens it. */
     fun share(context: Context, task: String) {
+        com.phoneuse.stats.Stats.count(com.phoneuse.stats.Step.TASK_SHARED)
         val words = task.trim().take(if (PAGE_ONLINE) 120 else MAX)
         val text = tr("Try this with DoThis bot: “$words”", "DoThis bot으로 해 보세요: “$words”") + if (PAGE_ONLINE) "\n" + link(task) else ""
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

@@ -97,6 +97,8 @@ import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.chat.EFFORT_OPTIONS
 import com.phoneuse.ui.chat.FAST_MODE_LABEL
 import com.phoneuse.ui.chat.REASONING_EFFORT_LABEL
+import com.phoneuse.stats.Place
+import com.phoneuse.stats.Stats
 import com.phoneuse.ui.chat.modelDisplayName
 import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.theme.ButtonKind
@@ -154,7 +156,10 @@ data class AccountInfo(
 
 val THEME_OPTIONS get() = listOf(ThemeMode.SYSTEM to tr("Follow system", "시스템 따라"), ThemeMode.LIGHT to tr("Light", "라이트"), ThemeMode.DARK to tr("Dark", "다크"))
 
-enum class SettingsPage { MAIN, AI, MORE, PERMISSIONS, PRIVACY, LICENSES }
+enum class SettingsPage(internal val place: Place) {
+    MAIN(Place.SETTINGS), AI(Place.YOUR_AI), MORE(Place.MORE_SETTINGS), PERMISSIONS(Place.PERMISSIONS),
+    PRIVACY(Place.PRIVACY), LICENSES(Place.LICENSES)
+}
 
 /**
  * Settings: what people look for on one short page, and everything a person may never need under "More settings".
@@ -233,6 +238,7 @@ fun SettingsScreen(
     // Kept while another page shows, so coming back is coming back to the same place.
     val mainScroll = rememberScrollState()
     BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
+    LaunchedEffect(page) { Stats.screen(page.place) }
     AnimatedContent(
         page,
         modifier.fillMaxSize().background(c.bg),
@@ -246,7 +252,7 @@ fun SettingsScreen(
     ) { shown ->
         when (shown) {
             SettingsPage.PERMISSIONS -> Page(tr("Phone permissions", "폰 권한"), { page = SettingsPage.MAIN }) { PermissionRows(permissions) }
-            SettingsPage.PRIVACY -> Page(tr("Privacy", "개인정보"), { page = SettingsPage.MAIN }) { PrivacyText() }
+            SettingsPage.PRIVACY -> PrivacyPage { page = SettingsPage.MAIN }
             SettingsPage.LICENSES -> LicensesPage(onBack = { page = SettingsPage.MAIN }, modifier = Modifier)
             SettingsPage.MAIN -> Page(tr("Settings", "설정"), onBack, mainScroll) {
                 AiCard(account, onOpenAi = { page = SettingsPage.AI }, onOpenUsage = onOpenUsage)
@@ -1221,6 +1227,26 @@ private fun Page(title: String, onBack: () -> Unit, scroll: ScrollState = rememb
             Modifier.weight(1f).verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
             content = content,
         )
+    }
+}
+
+/** The privacy policy, and above it the switch for counting steps. The first run opens it too. */
+@Composable
+internal fun PrivacyPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    Page(tr("Privacy", "개인정보"), onBack) {
+        if (Stats.available) {
+            val allowed by Stats.allowed.collectAsState()
+            Group {
+                SwitchRow(
+                    tr("Count my steps", "내 단계 세기"),
+                    tr("Like “first task done”, so I can get better. Never your screen or your words.", "“첫 작업 완료” 같은 단계예요. 더 나아지는 데 써요. 화면이나 하신 말은 절대 세지 않아요."),
+                    checked = allowed == true, first = true,
+                ) { Stats.allow(context, it) }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        PrivacyText()
     }
 }
 

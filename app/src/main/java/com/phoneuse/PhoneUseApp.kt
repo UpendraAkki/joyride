@@ -21,6 +21,7 @@ class PhoneUseApp : Application() {
         }
         AppGraph.init(this)
         com.phoneuse.understand.UnderstandScheduler.ensureSweep(this)
+        com.phoneuse.stats.Stats.start(this)
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

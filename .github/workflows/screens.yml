@@ -3,6 +3,7 @@ name: Screens
 # Runs the app on Android emulators like a new person would, against a scripted stand-in for our server
 # (bench/screens): pictures and videos of every page, start time, and what the app costs while nothing happens.
 # The build is the release build with the public test key, so shrinking is tested too. Nothing reaches the real server.
+# It counts steps like the real app, marked as a test, which Google Analytics leaves out of the owner's numbers.
 # The parts don't depend on each other: each has its own emulator, which boots while the app is still building.
 on:
   push:
@@ -38,7 +39,7 @@ jobs:
           cache-read-only: false
 
       - name: Build
-        run: ./gradlew assembleDemo -PhostedBase=http://10.0.2.2:8787/v1/ --build-cache --console=plain
+        run: ./gradlew assembleDemo -PhostedBase=http://10.0.2.2:8787/v1/ -Pstore=emulator -PgoogleAnalyticsKey=A-stand-in-not-a-key-for-the-emulators0 --build-cache --console=plain
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -52,7 +53,7 @@ jobs:
         run: |
           aapt2=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2
           "$aapt2" dump permissions app/build/outputs/apk/demo/app-demo.apk | tee permissions.txt
-          if grep -E 'MANAGE_EXTERNAL_STORAGE|READ_MEDIA_|ACCESS_MEDIA_LOCATION|READ_EXTERNAL_STORAGE|ACCESS_BACKGROUND_LOCATION|USE_EXACT_ALARM|REQUEST_IGNORE_BATTERY' permissions.txt; then
+          if grep -E 'MANAGE_EXTERNAL_STORAGE|READ_MEDIA_|ACCESS_MEDIA_LOCATION|READ_EXTERNAL_STORAGE|ACCESS_BACKGROUND_LOCATION|USE_EXACT_ALARM|REQUEST_IGNORE_BATTERY|AD_ID|ADSERVICES' permissions.txt; then
             echo "::error::The release asks for a permission it should not."
             exit 1
           fi

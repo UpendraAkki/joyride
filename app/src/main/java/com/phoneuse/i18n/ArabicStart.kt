@@ -15,6 +15,16 @@ internal val arabicStart: Map<String, String> = mapOf(
     "On it" to "أعمل عليها",
     "Getting started…" to "جارٍ البدء…",
     "Next" to "التالي",
+    "I count steps like “first task done” to get better. Never your screen or your words." to
+        "أعدّ خطوات مثل «اكتملت أول مهمة» لأتحسّن. ولا أعدّ أبداً ما على شاشتك أو ما تقوله.",
+    "May I count steps like “first task done”?" to "هل يمكنني عدّ خطوات مثل «اكتملت أول مهمة»؟",
+    "It shows what I should do better. Never your screen or your words. You can change it in Settings › Privacy." to
+        "يُظهر لي ما يجب أن أحسّنه. ولا يشمل أبداً ما على شاشتك أو ما تقوله. يمكنك تغييره من الإعدادات › الخصوصية.",
+    "Yes" to "نعم",
+    "No" to "لا",
+    "Count my steps" to "عدّ خطواتي",
+    "Like “first task done”, so I can get better. Never your screen or your words." to
+        "مثل «اكتملت أول مهمة»، لأتحسّن. ولا يشمل أبداً ما على شاشتك أو ما تقوله.",
     "Try another one" to "جرّب مهمة أخرى",
     "Done!" to "تمّت!",
     "And you only tapped once." to "ولم تنقر سوى مرة واحدة.",

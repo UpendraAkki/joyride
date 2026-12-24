@@ -37,7 +37,10 @@ object FullWipe {
                 },
                 tr("Notification history", "알림 기록") to { NotificationStore.get(app).clear() },
                 tr("Proactive help", "알아서 챙기기") to { ProactiveSystem.get(app).clearNow() },
-                tr("Usage", "사용량") to { AppGraph.usage.clear() },
+                tr("Usage", "사용량") to {
+                    AppGraph.usage.clear()
+                    com.phoneuse.stats.Stats.startOver()
+                },
                 tr("Routines", "루틴") to {
                     val routines = RoutineSystem.get(app)
                     val store = routines.store

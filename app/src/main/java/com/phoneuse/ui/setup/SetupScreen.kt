@@ -78,6 +78,11 @@ import com.phoneuse.app.SettingsStore
 import com.phoneuse.app.Source
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.stats.Fact
+import com.phoneuse.stats.Place
+import com.phoneuse.stats.Stats
+import com.phoneuse.stats.Step
+import com.phoneuse.stats.Via
 import com.phoneuse.ui.MainActivity
 import com.phoneuse.ui.chat.ChatCardView
 import com.phoneuse.ui.chat.DEMOS
@@ -107,7 +112,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The first run, one thing at a time: what it is, what it needs, that it works, how to keep going, where to start. */
-private enum class SetupStep { HELLO, CONTROL, TASK, KEY, DONE }
+private enum class SetupStep(val counted: Step) {
+    HELLO(Step.SETUP_HELLO), CONTROL(Step.SETUP_CONTROL), TASK(Step.SETUP_TASK), KEY(Step.SETUP_KEY), DONE(Step.SETUP_ALL_SET)
+}
 
 /** The steps drawn as pieces at the top. The first and last page are a hello and a goodbye, not work. */
 private val COUNTED = listOf(SetupStep.CONTROL, SetupStep.TASK, SetupStep.KEY)
@@ -133,6 +140,12 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
         if (step != null) return@LaunchedEffect
         val name = settings.setupStep.first()
         step = SetupStep.entries.firstOrNull { it.name == name } ?: SetupStep.HELLO
+    }
+    LaunchedEffect(Unit) { Stats.screen(Place.SETUP) }
+    LaunchedEffect(step) { step?.let { Stats.count(it.counted) } }
+    fun leave(via: Via, then: () -> Unit) {
+        Stats.count(Step.SETUP_LEFT, Fact.via(via))
+        then()
     }
     val connected by PhoneUseAccessibilityService.connected.collectAsState()
     val busy by AppGraph.runner.running.collectAsState()
@@ -166,10 +179,10 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
             ) { shown ->
                 when (shown) {
                     SetupStep.HELLO -> HelloPage { go(if (connected) SetupStep.TASK else SetupStep.CONTROL) }
-                    SetupStep.CONTROL -> ControlPage(connected, onNext = { go(SetupStep.TASK) }, onLater = onDone)
+                    SetupStep.CONTROL -> ControlPage(connected, onNext = { go(SetupStep.TASK) }, onLater = { leave(Via.LATER, onDone) })
                     SetupStep.TASK -> TaskPage(settings) { go(SetupStep.KEY) }
-                    SetupStep.KEY -> KeyPage(settings, onNext = { go(SetupStep.DONE) }, onOtherAi = onOtherAi)
-                    SetupStep.DONE -> DonePage(onTalk, onDone)
+                    SetupStep.KEY -> KeyPage(settings, onNext = { go(SetupStep.DONE) }, onOtherAi = { leave(Via.OTHER_AI, onOtherAi) })
+                    SetupStep.DONE -> DonePage({ leave(Via.TALK, onTalk) }, { leave(Via.LOOK, onDone) })
                 }
             }
         }
@@ -238,7 +251,10 @@ private fun Title(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun HelloPage(onNext: () -> Unit) {
     Page(
-        buttons = { BigButton(tr("Let's go", "시작하기"), onNext) },
+        buttons = {
+            BigButton(tr("Let's go", "시작하기"), onNext)
+            CountingNote(Modifier.padding(top = 12.dp))
+        },
     ) { room ->
         // Everything is there from the first frame, and only the little story moves: nobody waits for a page to arrive.
         HelloDemo(Modifier.fillMaxWidth().height((room - 170.dp).coerceIn(230.dp, 356.dp)))
@@ -256,7 +272,7 @@ private fun ControlPage(connected: Boolean, onNext: () -> Unit, onLater: () -> U
         delay(CONTROL_SHOWN_MS)
         next()
     }
-    ControlSteps(connected, onLater = onLater, frame = InPage)
+    ControlSteps(connected, onLater = onLater, via = Via.SETUP, frame = InPage)
 }
 
 /** Steps that are also used in sheets, laid out as a [Page]. */
@@ -332,7 +348,10 @@ private fun TaskPage(settings: SettingsStore, onNext: () -> Unit) {
         label = "firstTask",
     ) { shown ->
         when (shown) {
-            TaskView.PICK -> PickPage(if (preparing) picked else null, problem, ::start, onNext)
+            TaskView.PICK -> PickPage(if (preparing) picked else null, problem, ::start) {
+                Stats.count(Step.SETUP_TASK_SKIPPED)
+                onNext()
+            }
             TaskView.WORK -> WorkPage(picked.orEmpty())
             TaskView.GOOD -> GoodPage(kept[0]?.answer, kept[0]?.seconds ?: 0, onNext) { picked = null }
             TaskView.BAD -> BadPage(kept[0]?.answer, onNext) { picked = null }
@@ -489,7 +508,7 @@ private fun KeyPage(settings: SettingsStore, onNext: () -> Unit, onOtherAi: () -
         KeySetup.inline.value = true
         onDispose { KeySetup.inline.value = false }
     }
-    KeySteps(settings, onSaved = onNext, onLater = onNext, onOtherAi = onOtherAi, frame = InPage)
+    KeySteps(settings, onSaved = onNext, onLater = onNext, onOtherAi = onOtherAi, via = Via.SETUP, frame = InPage)
 }
 
 /** The end: the one button to remember, looking and sitting as it does on the home, and ready to be tapped. */
@@ -514,6 +533,7 @@ private fun DonePage(onTalk: () -> Unit, onLook: () -> Unit) {
             Spacer(Modifier.height(18.dp))
             Title(tr("You're all set", "준비 끝!"), Modifier.enter(1))
             Sub(tr("From now on, just tap the blue button and tell me what you need.", "이제 파란 버튼을 누르고 필요한 걸 말해 주세요."), Modifier.enter(2))
+            CountingQuestion(Modifier.enter(3).padding(top = 26.dp))
         }
         Confetti(Modifier.fillMaxSize())
     }

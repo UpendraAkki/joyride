@@ -70,6 +70,10 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.stats.Fact
+import com.phoneuse.stats.Stats
+import com.phoneuse.stats.Step
+import com.phoneuse.stats.Via
 import com.phoneuse.ui.MainActivity
 import com.phoneuse.ui.theme.BigButton
 import com.phoneuse.ui.theme.DisplayStyle
@@ -244,13 +248,17 @@ internal fun ControlSteps(
     connected: Boolean,
     modifier: Modifier = Modifier,
     onLater: (() -> Unit)? = null,
+    /** Where this is, for the counting. */
+    via: Via = Via.SHEET,
     frame: StepFrame = { words, buttons -> Stacked(modifier, words, buttons) },
 ) {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { if (!connected) Stats.count(Step.CONTROL_ASKED, Fact.via(via)) }
     var tried by rememberSaveable { mutableStateOf(false) }
     val fromFile = remember { installedFromFile(context) }
     var blocked by rememberSaveable { mutableStateOf(false) }
     fun open() {
+        Stats.count(if (tried) Step.CONTROL_REOPENED else Step.CONTROL_AGREED, Fact.via(via))
         tried = true
         ControlGate.openSettings(context)
     }
@@ -281,7 +289,14 @@ internal fun ControlSteps(
                             "목록에서 DoThis bot을 찾아(다운로드한 앱 또는 설치된 앱 안에 있을 수 있어요) 켜고 허용을 누르세요. 바로 여기로 다시 모셔 올게요.",
                         ))
                         Spacer(Modifier.height(18.dp))
-                        BlockedHelp(open = blocked || fromFile, onToggle = { blocked = !blocked }, fixed = fromFile)
+                        BlockedHelp(
+                            open = blocked || fromFile,
+                            onToggle = {
+                                blocked = !blocked
+                                if (blocked) Stats.count(Step.CONTROL_HELP, Fact.via(via))
+                            },
+                            fixed = fromFile,
+                        )
                     }
                 }
             }
@@ -290,7 +305,16 @@ internal fun ControlSteps(
             Swap(phase, "controlButtons") { shown ->
                 if (shown == ControlPhase.DONE) return@Swap
                 BigButton(if (shown == ControlPhase.ASK) tr("Agree and open Settings", "동의하고 설정 열기") else tr("Open Settings", "설정 열기"), ::open)
-                if (onLater != null) TextLink(tr("Not now", "나중에"), onLater, Modifier.padding(top = 4.dp))
+                if (onLater != null) {
+                    TextLink(
+                        tr("Not now", "나중에"),
+                        {
+                            Stats.count(Step.CONTROL_LATER, Fact.via(via))
+                            onLater()
+                        },
+                        Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         },
     )
@@ -317,15 +341,15 @@ private fun Disclosure() {
         Modifier.fillMaxWidth().clip(shape).background(c.sunken).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp),
     ) {
-        Fact(tr("I read what's on your screen (text, buttons, a screenshot when needed) and tap, type, scroll and open apps for you.", "화면 내용(글자, 버튼, 필요할 때 스크린샷)을 읽고, 대신 누르고 입력하고 스크롤하고 앱을 열어요."))
-        Fact(tr("Only while a task you started, or a routine you set up, is running.", "직접 시작한 작업이나 설정한 루틴이 실행되는 동안에만요."))
-        Fact(tr("What I read goes to the AI you chose, to decide each step. It is never sold or used for ads.", "읽은 내용은 각 단계를 정하려고 선택한 AI로 보내요. 팔거나 광고에 쓰지 않아요."))
-        Fact(tr("I ask before I pay or change anything about security, and before I send or delete anything you didn't clearly ask for.", "결제나 보안 설정은 항상 먼저 물어봐요. 분명하게 시키지 않은 전송이나 삭제도 먼저 물어봐요."))
+        Told(tr("I read what's on your screen (text, buttons, a screenshot when needed) and tap, type, scroll and open apps for you.", "화면 내용(글자, 버튼, 필요할 때 스크린샷)을 읽고, 대신 누르고 입력하고 스크롤하고 앱을 열어요."))
+        Told(tr("Only while a task you started, or a routine you set up, is running.", "직접 시작한 작업이나 설정한 루틴이 실행되는 동안에만요."))
+        Told(tr("What I read goes to the AI you chose, to decide each step. It is never sold or used for ads.", "읽은 내용은 각 단계를 정하려고 선택한 AI로 보내요. 팔거나 광고에 쓰지 않아요."))
+        Told(tr("I ask before I pay or change anything about security, and before I send or delete anything you didn't clearly ask for.", "결제나 보안 설정은 항상 먼저 물어봐요. 분명하게 시키지 않은 전송이나 삭제도 먼저 물어봐요."))
     }
 }
 
 @Composable
-private fun Fact(text: String) {
+private fun Told(text: String) {
     val c = pu
     Row {
         Icon(PuIcons.Check, null, tint = c.accent, modifier = Modifier.padding(top = 2.dp).size(17.dp))

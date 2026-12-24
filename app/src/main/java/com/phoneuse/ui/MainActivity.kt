@@ -112,6 +112,9 @@ import com.phoneuse.memory.Confidence
 import com.phoneuse.memory.Memory
 import com.phoneuse.memory.MemoryKind
 import com.phoneuse.notify.AppScreen
+import com.phoneuse.stats.Place
+import com.phoneuse.stats.Stats
+import com.phoneuse.stats.Step
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import com.phoneuse.agent.Personalization
@@ -149,8 +152,10 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.sp
 
 /** The app's screens. [depth] is how far from the chat a screen is: going deeper slides one way, coming back the other. */
-private enum class Screen(val depth: Int) {
-    CHAT(0), SETTINGS(1), USAGE(2), MEMORY(2), CONNECTORS(2), DIGEST(2), ROUTINES(1), NUDGES(2), STORAGE(2)
+private enum class Screen(val depth: Int, val place: Place) {
+    CHAT(0, Place.CHAT), SETTINGS(1, Place.SETTINGS), USAGE(2, Place.USAGE), MEMORY(2, Place.MEMORY),
+    CONNECTORS(2, Place.CONNECTORS), DIGEST(2, Place.DIGEST), ROUTINES(1, Place.ROUTINES), NUDGES(2, Place.NUDGES),
+    STORAGE(2, Place.STORAGE)
 }
 
 /** Keeps where a screen was (its scroll, its page) while the person looks into something they opened from it. */
@@ -633,7 +638,9 @@ private fun AppRoot(
 
     // Asked once, when the first task from here has ended and its answer is on screen: "tell me when it's done" means
     // something then, and nothing stands in the way before.
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        Stats.count(if (yes) Step.NOTIFICATIONS_ALLOWED else Step.NOTIFICATIONS_REFUSED)
+    }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || settings.notificationsAsked.first()) return@LaunchedEffect
         AppGraph.runner.running.first { it }
@@ -684,6 +691,7 @@ private fun AppRoot(
     LaunchedEffect(promptRequest) {
         val p = promptRequest ?: return@LaunchedEffect
         onPromptHandled()
+        Stats.count(Step.WIDGET_USED)
         screen = Screen.CHAT
         val started = when {
             !p.typed -> vm.startCardPrompt(p.text)
@@ -700,6 +708,10 @@ private fun AppRoot(
     }
     // The free tries are used up (or Pro's month): the two plans, over everything.
     val paywall by com.phoneuse.app.HostedPlan.paywall.collectAsState()
+    // Which page people are on. Settings says its own, with the pages inside it.
+    LaunchedEffect(screen, current == null, paywall) {
+        if (!paywall && screen != Screen.SETTINGS) Stats.screen(if (screen == Screen.CHAT && current == null) Place.HOME else screen.place)
+    }
     LaunchedEffect(Unit) {
         com.phoneuse.app.HostedPlan.refresh(context)
         // Quietly: owned subscriptions go to our server again (a renewal extends the plan only then) and any not yet
@@ -742,6 +754,7 @@ private fun AppRoot(
                 return@TeachSheet
             }
             if (keeps) com.phoneuse.app.HostedPlan.shortcutSaved(context, choice.name)
+            Stats.count(if (keeps) Step.SHORTCUT_SAVED else Step.SHORTCUT_REPEATED)
             com.phoneuse.service.RecordingOverlay.finished.value = null
             teachScope.launch {
                 val (actions, outline) = com.phoneuse.service.UserRecorder.route(steps)
@@ -773,6 +786,7 @@ private fun AppRoot(
     LaunchedEffect(sharedTask) {
         val t = sharedTask ?: return@LaunchedEffect
         com.phoneuse.share.TaskLinks.pending.value = null
+        Stats.count(Step.TASK_LINK_OPENED)
         screen = Screen.CHAT
         vm.newChat()
         ConversationDrafts.state(null).value = TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length))
@@ -1104,7 +1118,10 @@ private fun AppRoot(
     }
 
     var crash by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { crash = withContext(Dispatchers.IO) { com.phoneuse.app.CrashLog.read(context) } }
+    LaunchedEffect(Unit) {
+        crash = withContext(Dispatchers.IO) { com.phoneuse.app.CrashLog.read(context) }
+        if (crash != null) Stats.count(Step.APP_STOPPED)
+    }
     crash?.let { note ->
         fun close() {
             com.phoneuse.app.CrashLog.clear(context)
