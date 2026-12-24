@@ -47,7 +47,7 @@ object Notifier {
         RESULTS("phoneuse_results", NotificationManager.IMPORTANCE_DEFAULT, "Task results", "작업 결과"),
         NEEDS_OK("phoneuse_needs_ok", NotificationManager.IMPORTANCE_HIGH, "Needs your OK", "확인 필요"),
         PROGRESS("phoneuse_progress", NotificationManager.IMPORTANCE_LOW, "Running task", "진행 중인 작업", quietable = false),
-        // The task's Stop lives here, not on the screen: shown in full with its button (a low-importance one is folded
+        // Carries a Stop as well as the screen does: shown in full with its button (a low-importance one is folded
         // into the silent section), and still silent. A new id: an existing channel's importance cannot be raised.
         RUNNING(
             "phoneuse_running", NotificationManager.IMPORTANCE_DEFAULT, "Task in progress (Stop)", "진행 중인 작업 (중단)",
@@ -320,8 +320,7 @@ object Notifier {
 
     /**
      * The run in progress, while the app is not in front: the task's title, the step it is on (the overlay's
-     * progress lines), an indeterminate bar, the time since it started, and Stop, the run's only Stop button while
-     * it works in other apps (none on the screen). Silent; updated in place.
+     * progress lines), an indeterminate bar, the time since it started, and Stop. Silent; updated in place.
      */
     fun progress(context: Context, conversationId: Long?, title: String, line: String, steps: Int, startedAtWall: Long): Boolean {
         if (!canPost(context)) return false

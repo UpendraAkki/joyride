@@ -779,7 +779,7 @@ class AgentLoop(
                     val from = pilotScreen.takeIf { call.name in LOOP_GUARDED }
                     val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
                     if (UserDeclined.inOutput(result.output)) declined = true
-                    val pilotOutput = if (declined) UserDeclined.withNote(result.output) else result.output
+                    val pilotOutput = if (declined) UserDeclined.withNote(result.output, changed = steering.pending()) else result.output
                     val annotated = annotate(pilotOutput, step, pilotAction, result.screen, from, circling)
                     addOutput(InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotated), result.screen)
                     result.screenshot?.let { addImage(input, it) }
@@ -983,7 +983,7 @@ class AgentLoop(
                     val r = runHelper(helper, call, step, progress, observations)
                     recorder.step(call, screenBefore, Helper.output(r))
                     if (!r.ok && r.report == Helper.USER_CANCELLED) declined = true
-                    val helperOutput = if (declined) UserDeclined.withNote(Helper.output(r)) else Helper.output(r)
+                    val helperOutput = if (declined) UserDeclined.withNote(Helper.output(r), changed = steering.pending()) else Helper.output(r)
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(helperOutput, step, description, r.screen)), r.screen)
                     r.screen?.let { current = it }
                     continue
@@ -1024,7 +1024,7 @@ class AgentLoop(
                     languageRecheck -> ReplyLanguage.NOTE
                     recheck != null -> recheck
                     overridden -> NOT_FINISHED
-                    declinedNow -> UserDeclined.withNote(result.output)
+                    declinedNow -> UserDeclined.withNote(result.output, changed = steering.pending())
                     else -> result.output
                 }
                 val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2

@@ -2005,7 +2005,7 @@ class ToolExecutor(
         private val GENERIC_AFFIRMATIVES = listOf(
             "확인", "예", "네", "계속", "동의", "허용", "OK", "Yes", "Continue", "Confirm", "Done", "Accept", "Allow",
         )
-        private const val INTERRUPTED = "the user used voice input, so the screen may have changed and element numbers are stale."
+        private const val INTERRUPTED = "the user used voice input or touched the screen, so it may have changed and element numbers are stale."
         private val DIRECTIONS = setOf("up", "down", "left", "right")
         private val KEYS = mapOf(
             "back" to GlobalAction.BACK,

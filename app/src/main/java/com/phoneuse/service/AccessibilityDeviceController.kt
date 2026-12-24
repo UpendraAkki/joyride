@@ -67,12 +67,19 @@ class AccessibilityDeviceController(
     private fun service(): PhoneUseAccessibilityService =
         PhoneUseAccessibilityService.instance ?: throw ServiceUnavailableException()
 
+    /**
+     * The person may be using the phone too: their hands come first. What was about to happen is then dropped, since
+     * the screen may not be the one it was meant for; the agent looks again.
+     */
+    private suspend fun handsOff() {
+        if (com.phoneuse.overlay.UserHands.awaitIdle()) throw com.phoneuse.agent.ScreenInterruptedException()
+    }
+
     private suspend fun <T> passThrough(x: Int, y: Int, block: suspend () -> T): T =
         passThrough(listOf(x to y), block)
 
     private suspend fun <T> passThrough(starts: List<Pair<Int, Int>>, block: suspend () -> T): T {
-        // The person may be using the phone too: their hands come first.
-        com.phoneuse.overlay.UserHands.awaitIdle()
+        handsOff()
         return overlay.let { o -> if (o != null) o.passThrough(starts, block) else block() }
     }
 
@@ -532,6 +539,7 @@ class AccessibilityDeviceController(
         val live = reader.resolve(node)
         overlay?.pointAt(node.bounds.centerX, node.bounds.centerY, if (node.password) CursorLabels.typing("") else CursorLabels.typing(text))
         typedInto = null
+        handsOff()
         if (live != null && live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
             typedInto = Triple(node, live, text)
             return true

@@ -44,7 +44,6 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
-import com.phoneuse.ui.theme.StopCircle
 import com.phoneuse.ui.theme.pu
 
 /** Two 48dp rows (the reason, then the actions) and the bar's padding. Placement reserves this much. */
@@ -139,7 +138,7 @@ internal fun HandoffBar(
                 kind = ButtonKind.OUTLINE, fontSize = 14,
             )
             PuButton(tr("Done, continue", "완료, 이어서 해줘"), onDone, fontSize = 14, maxLines = Int.MAX_VALUE)
-            StopCircle(onStop, Modifier.size(48.dp))
+            StopButton(onStop, height = 48.dp)
         }
     }
 }

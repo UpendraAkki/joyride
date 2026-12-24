@@ -17,6 +17,8 @@ import com.phoneuse.overlay.AgentPhase
 import com.phoneuse.overlay.AgentUiState
 import com.phoneuse.overlay.OverlayManager
 import com.phoneuse.overlay.OverlayUserGate
+import com.phoneuse.overlay.StopLesson
+import com.phoneuse.overlay.UserHands
 import com.phoneuse.risk.RiskCategory
 import com.phoneuse.screen.ScreenSnapshot
 import com.phoneuse.screen.UiNode
@@ -34,7 +36,11 @@ import kotlinx.coroutines.withContext
  * The overlay side of one run. Nothing is shown and no touches are blocked until [engage]; once engaged,
  * [release] always gives touches back and hides the overlay, whatever happened.
  */
-internal class OverlaySession(private val onStop: () -> Unit, private val onSteer: (String) -> Boolean) {
+internal class OverlaySession(
+    private val onStop: () -> Unit,
+    private val onSteer: (String) -> Boolean,
+    private val onScreenOff: () -> Unit = onStop,
+) {
     @Volatile
     private var overlay: OverlayManager? = null
 
@@ -85,11 +91,13 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         overlay = manager // recorded first so release() undoes even a half-finished engage
         overlayGate = OverlayUserGate(manager)
         manager.onStop = onStop
+        manager.onScreenOff = onScreenOff
         manager.onSteer = onSteer
         manager.state.value = AgentUiState(AgentPhase.THINKING, listOf(firstLine), null)
         manager.setBlocking(true)
         return try {
             manager.show(conversationId)
+            PhoneUseAccessibilityService.instance?.let { if (StopLesson.take(it)) manager.state.update { s -> said(s, StopLesson.words) } }
             true
         } catch (e: RuntimeException) {
             Log.w("PhoneUse", "overlay refused (attempt ${attempt + 1})", e)
@@ -160,6 +168,7 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
             guarded("setBlocking") { manager.setBlocking(false) }
             manager.onSteer = { false }
             manager.onStop = { hideIfStillOurs() }
+            manager.onScreenOff = {}
             kept = ::hideIfStillOurs
             // Detached from this run: releaseNow() at its completion leaves the overlay alone.
             overlay = null
@@ -183,6 +192,7 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         guarded("setBlocking") { manager.setBlocking(false) }
         guarded("hide") { manager.hide() }
         manager.onStop = {}
+        manager.onScreenOff = {}
         manager.onSteer = { false }
         overlay = null
         overlayGate = null
@@ -228,25 +238,28 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
 
 /**
  * Forwards to the live accessibility service's controller, which may connect after the run started.
- * Screen reads and actions wait while the dock's voice input has the speech screen in front.
+ * Screen reads and actions wait while the dock's voice input has the speech screen in front, and while the person
+ * uses the phone themselves ([UserHands]).
  */
 internal object LiveDeviceController : DeviceController {
     private fun device(): DeviceController =
         PhoneUseAccessibilityService.instance?.controller ?: throw ServiceUnavailableException()
 
-    /** For reads: waits out voice input, then reads the screen as it is now. */
+    /** For reads: waits out voice input and the person's hands, then reads the screen as they left it. */
     private suspend fun ready(): DeviceController {
         VoiceBridge.awaitIdle()
+        UserHands.awaitIdle()
         return device()
     }
 
-    /** For actions: one that had to wait for voice input is aimed at a screen that may be gone, so it fails. */
+    /** For actions: one that had to wait for either is aimed at a screen that may be gone, so it fails. */
     private suspend fun readyToAct(): DeviceController {
-        if (VoiceBridge.awaitIdle()) throw ScreenInterruptedException()
+        val spoke = VoiceBridge.awaitIdle()
+        if (UserHands.awaitIdle() || spoke) throw ScreenInterruptedException()
         return device()
     }
 
-    override fun interruptions(): Int = VoiceBridge.sessions
+    override fun interruptions(): Int = VoiceBridge.sessions + UserHands.turns
     override suspend fun snapshot(): ScreenSnapshot = ready().snapshot()
     override suspend fun screenshot(): ByteArray? = ready().screenshot()
     override suspend fun canCaptureScreen(): Boolean = ready().canCaptureScreen()

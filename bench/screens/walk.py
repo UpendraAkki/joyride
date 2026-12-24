@@ -495,7 +495,7 @@ def approval():
 
 
 def stop():
-    """The small button over another app opens a bar, and its Stop ends the task at once."""
+    """Stop is on the screen over another app from the start, and one touch on it ends the task at once."""
     new_chat()
     before = count("call")
     fetch = ask("think long about updates", "stop", 14)
@@ -503,16 +503,13 @@ def stop():
         return
     wait_for("call", before + 1, 15)
     time.sleep(2)
-    button = window("PhoneUse dock")
-    if button is None:
+    if window("PhoneUse dock") is None:
         fetch()
         return problem("no button over the other app while a task runs")
-    touch((button[0] + button[2]) // 2, (button[1] + button[3]) // 2)
-    time.sleep(1)
-    shot("stop-bar")
+    shot("stop-pill")
     at = colour(0xFF, 0x6B, 0x5E)
     if at is None:
-        problem("no Stop on the running task's bar")
+        problem("no Stop over the other app while a task runs")
     else:
         touch(*at)
         time.sleep(1)

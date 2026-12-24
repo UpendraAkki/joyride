@@ -103,6 +103,7 @@ import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AssistAction
 import com.phoneuse.app.FontSize
 import com.phoneuse.app.dictationWaitNow
+import com.phoneuse.app.tell
 import com.phoneuse.app.voiceLanguageNow
 import com.phoneuse.app.Source
 import com.phoneuse.app.ThemeMode
@@ -117,6 +118,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.phoneuse.chat.Conversation
 import com.phoneuse.overlay.OverlayLifecycleOwner
+import com.phoneuse.overlay.StopButton
+import com.phoneuse.overlay.UserHands
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.AppFont
@@ -142,24 +145,36 @@ object AssistSession {
             send = { id, text -> AppGraph.runner.send(id, text, Source.ASSIST) },
             blocker = { currentBlocker() },
             sendSuggested = { id, text -> AppGraph.runner.send(id, text, Source.ASSIST, suggested = true) },
+            toRunning = { AppGraph.runner.tell(it) },
         )
     }
 
     /** Checked before the sheet hides, so a message that cannot run keeps the sheet and its text. */
     fun currentBlocker(): String? =
         assistBlocker(PhoneUseAccessibilityService.instance?.overlay != null, AppGraph.runner.running.value)
+
+    /** Why nothing can be said to the assistant now: a running task is no reason, it takes a "stop" or something else to do. */
+    fun talkBlocker(): String? = assistBlocker(PhoneUseAccessibilityService.instance?.overlay != null, running = false)
+
+    /** The task keeps still for as long as the person is in the sheet, and its microphone. */
+    const val SHEET_HOLD_MS = 45_000L
 }
 
 /**
  * The side-button sheet: "이 화면에서" (three suggestions for the screen underneath, never run until tapped), a
  * text toggle to continue the most recent conversation, and the input with one button (🎤, or send once typed).
  * "Talk right away" listens in the sheet when possible. Tapping the editor switches to typing.
+ * While a task runs, the same button is a way to stop it or change it: the sheet opens on a big Stop, and what is said
+ * or typed goes to the task, which waits meanwhile.
  * Sending hides the sheet, then runs the message once the screen settles;
  * the run's progress shows in the overlay dock and the conversation is saved in the chat app.
  */
 class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
     private val owner = OverlayLifecycleOwner()
     private var allowVoiceOnShow = false
+
+    /** The sheet went only because its microphone opened as a window of its own. */
+    private var talking = false
 
     override fun onCreate() {
         super.onCreate()
@@ -223,6 +238,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
         super.onShow(args, showFlags)
         allowVoiceOnShow = showFlags and (SHOW_SOURCE_APPLICATION or SHOW_SOURCE_ACTIVITY) == 0
         com.phoneuse.stats.Stats.count(com.phoneuse.stats.Step.ASSISTANT_OPENED)
+        if (AppGraph.runner.running.value) UserHands.hold(AssistSession.SHEET_HOLD_MS)
         owner.resume()
     }
 
@@ -245,7 +261,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
             openedBySystem = allowVoiceOnShow,
             micGranted = microphone == PackageManager.PERMISSION_GRANTED,
             inSheetRecognizer = inSheetRecognizer,
-            canStartTask = AssistSession.currentBlocker() == null,
+            canStartTask = AssistSession.talkBlocker() == null,
             keyguardLocked = keyguard?.isKeyguardLocked != false,
             screenOn = power?.isInteractive == true,
             touchExploration = accessibility?.isTouchExplorationEnabled == true,
@@ -260,6 +276,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
 
     override fun onHide() {
         pauseSession()
+        if (!talking) UserHands.letGo()
         super.onHide()
         // One sheet per invocation: the next long-press starts fresh.
         finish()
@@ -273,7 +290,8 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
 
     /** Returns the reason voice input cannot run (the sheet stays open), or null once it started. */
     private fun startVoice(conversation: Long?): String? {
-        AssistSession.currentBlocker()?.let { return it }
+        AssistSession.talkBlocker()?.let { return it }
+        talking = true
         launch(
             Intent(context, AssistVoiceActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
@@ -313,7 +331,9 @@ private fun AssistSheet(
     var askPoint by remember { mutableStateOf(false) }
     val conversations by remember { AppGraph.chats.conversations() }.collectAsState(emptyList())
     val serviceOn by PhoneUseAccessibilityService.connected.collectAsState()
-    val recent = recentConversation(conversations)
+    // A task is at work under the sheet: this is where to stop it, or to say what it should do instead.
+    val working by AppGraph.runner.running.collectAsState()
+    val recent = recentConversation(conversations).takeUnless { working }
     var chipSelected by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -352,7 +372,7 @@ private fun AssistSheet(
         } catch (e: Exception) {
             null
         }
-        if (action == AssistAction.SUGGEST) {
+        if (action == AssistAction.SUGGEST && !working) {
             loadingIdeas = true
             suggestions = loadSuggestions()
             loadingIdeas = false
@@ -405,7 +425,8 @@ private fun AssistSheet(
             val openKeyboard = suggestions != null && shown.isEmpty()
             val showVoice = voiceState.listening || voiceState.phase == VoicePhase.PROCESSING
             LaunchedEffect(openKeyboard, voiceState.active) {
-                if (openKeyboard && !voice.state.value.active) {
+                // Not over a task at work: Stop must not move while a finger is on its way to it.
+                if (openKeyboard && !working && !voice.state.value.active) {
                     focus.requestFocus()
                     keyboard?.show()
                 }
@@ -413,6 +434,7 @@ private fun AssistSheet(
             Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val title = suggestions?.title.orEmpty()
                 val head = when {
+                    working -> tr("What should I do instead?", "대신 어떻게 할까요?")
                     loadingIdeas -> tr("Looking at the screen…", "화면을 살펴보는 중…")
                     plain -> tr("How can I help?", "무엇을 도와드릴까요?")
                     title.isEmpty() -> tr("On this screen", "이 화면에서")
@@ -432,6 +454,16 @@ private fun AssistSheet(
                     )
                 }
                 if (recent != null) ContinueToggle(recent, chipSelected) { chipSelected = !chipSelected }
+            }
+            if (working) {
+                StopButton(
+                    onStop = {
+                        AppGraph.runner.stop()
+                        onDismiss()
+                    },
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    height = 60.dp,
+                )
             }
             // Google Play's prominent disclosure comes before Accessibility settings, from here too.
             var disclose by remember { mutableStateOf(false) }

@@ -9,6 +9,9 @@ internal object UserDeclined {
     /** Added to the declined step's result, so the next call is the finish. */
     const val NOTE = "The user said no. Do nothing more in this run: call finish now, saying briefly what was done and that you stopped there."
 
+    /** Instead of [NOTE] when they answered with words of their own ("to Anna instead"): those lead from here. */
+    const val CHANGED = "The user said no to this and wrote what they want instead. Their message comes next: do what it says."
+
     /** For any call but finish after the user said no. */
     const val NOT_RUN = "NOT RUN: the user said no to a confirmation in this run, so nothing more is done. " +
         "Call finish now, saying briefly what was done and that you stopped there."
@@ -22,10 +25,11 @@ internal object UserDeclined {
         return head.startsWith("CANCELLED by user") || head.startsWith("DECLINED by user") || head.contains(": CANCELLED by user")
     }
 
-    /** [output] with [NOTE] after its result lines, before the screen. */
-    fun withNote(output: String): String {
+    /** [output] with [NOTE] (or [CHANGED], when their own words are waiting) after its result lines, before the screen. */
+    fun withNote(output: String, changed: Boolean = false): String {
+        val note = if (changed) CHANGED else NOTE
         val i = output.indexOf(SCREEN)
-        return if (i < 0) "$output\n$NOTE" else output.substring(0, i) + "\n" + NOTE + output.substring(i)
+        return if (i < 0) "$output\n$note" else output.substring(0, i) + "\n" + note + output.substring(i)
     }
 
     private const val SCREEN = "\n\n# Screen"

@@ -55,9 +55,20 @@ class AgentUiStateTest {
         val answer = { id: Long, t: String -> answers.add(id to t) }
         assertEquals(false, submitDockText(null, "   ", answer, steers::add))
         assertEquals(true, submitDockText(DockCard.HandOff("로그인", 4), "됐어", answer, steers::add))
-        assertEquals(true, submitDockText(DockCard.Confirm(RiskCategory.MONEY, "결제", 8), "그만", answer, steers::add))
         assertEquals(true, submitDockText(null, " 더 빨리", answer, steers::add))
         assertEquals(emptyList<Pair<Long, String>>(), answers)
-        assertEquals(listOf("됐어", "그만", "더 빨리"), steers)
+        assertEquals(listOf("됐어", "더 빨리"), steers)
+    }
+
+    @Test
+    fun wordsTypedToAnApprovalChangeItInsteadOfAnsweringYes() {
+        val answers = mutableListOf<Pair<Long, String>>()
+        val steers = mutableListOf<String>()
+        val card = DockCard.Confirm(RiskCategory.SEND, "보내기", 8)
+        assertEquals(true, submitDockText(card, "안나한테 보내", { id, t -> answers.add(id to t) }, steers::add))
+        assertEquals(listOf("안나한테 보내"), steers)
+        assertEquals(listOf(8L to OverlayUserGate.CONFIRM_NO), answers)
+        // Not heard (the run is ending): the card is left as it was, and the text stays in the field.
+        assertEquals(false, submitDockText(card, "안나한테 보내", { _, _ -> error("answered") }, { false }))
     }
 }

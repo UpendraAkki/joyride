@@ -25,7 +25,10 @@ data class AgentUiState(
     val saidLog: List<String> = emptyList(),
 )
 
-/** Sends to the displayed question or running task. A refused submission stays in the composer. */
+/**
+ * Sends to the displayed question or running task. A refused submission stays in the composer. Words typed to an
+ * approval say what should be different: the task hears them, and what was waiting for the OK isn't done.
+ */
 fun submitDockText(
     card: DockCard?,
     text: String,
@@ -34,7 +37,11 @@ fun submitDockText(
 ): Boolean {
     val t = text.trim()
     if (t.isEmpty()) return false
-    return if (card is DockCard.Ask) answer(card.id, t) else steer(t)
+    return when (card) {
+        is DockCard.Ask -> answer(card.id, t)
+        is DockCard.Confirm -> steer(t).also { heard -> if (heard) answer(card.id, OverlayUserGate.CONFIRM_NO) }
+        else -> steer(t)
+    }
 }
 
 /**

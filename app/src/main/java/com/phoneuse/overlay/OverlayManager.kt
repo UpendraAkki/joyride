@@ -1,7 +1,9 @@
 package com.phoneuse.overlay
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -22,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.IntSize
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -61,6 +64,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private val focusClears = MutableStateFlow(0)
 
     var onStop: () -> Unit = {}
+
+    /** The screen went dark while the agent worked: the power button is a Stop everyone can find without looking. */
+    var onScreenOff: () -> Unit = {}
     var onSteer: (String) -> Boolean = { false }
     override var onCardResult: (id: Long, result: String) -> Boolean = { _, _ -> false }
     override var onClosed: () -> Unit = {}
@@ -140,6 +146,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
     /** Where the user dragged the folded dock (window top-left, display coordinates); wins over [islandSpot]. */
     private var islandAt: Pair<Int, Int>? = null
+    /** Where the small Stop button first went in this run. It comes back there, whatever the app shows: a Stop that moves is missed. */
+    private var pillHome: Pair<Bounds, Pair<Int, Int>>? = null
     /** Where the dock (reply bar, folded dock or panel) is on the screen, for the cursor's card to keep clear of. */
     private val dockBox = mutableStateOf<Bounds?>(null)
     private val readDockBox = Runnable {
@@ -173,6 +181,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private var closing = false
     private var panelDraft: PanelDraft? = null
 
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // Not while the phone is handed over: what they do there may well need that button.
+            if (shown && !lingering && !closing && state.value.card !is DockCard.HandOff) onScreenOff()
+        }
+    }
+
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
@@ -196,10 +211,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         shown = true
         closing = false
         focus.value = null
+        // Their last touch was to ask for this: nothing to wait for.
+        UserHands.handBack()
         // The typing sound loads now, so the first line's ticks are not lost to a sound still loading.
         TypeTicks.get(service)
         dockCollapsed = true
         island = false
+        pillHome = null
         owner.resume()
         try {
             addWindows(conversationId)
@@ -278,14 +296,14 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 canGo = { step -> PagerMath.canGo(pg.index, cardPages.size, step) },
                 onPage = { step -> pg.index = (pg.index + step).coerceIn(0, (cardPages.size - 1).coerceAtLeast(0)) },
                 // Any touch here is the person's: the agent's next gesture waits for their hands.
-                onTouch = { UserHands.touched() },
+                onTouch = { UserHands.touched(onApp = false) },
                 onStart = ::startBrowse,
                 onEnd = ::pinBrowse,
             )
             // A still finger sends no events: keep the agent waiting for as long as the card is held.
             LaunchedEffect(pg.touching) {
                 while (pg.touching) {
-                    UserHands.touched()
+                    UserHands.touched(onApp = false)
                     delay(HANDS_TICK_MS)
                 }
             }
@@ -335,15 +353,23 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 onCloseReply = { closeReply() },
                 state = s,
                 draft = draft.value,
-                onDraftChange = { draft.value = it },
+                onDraftChange = {
+                    draft.value = it
+                    // Someone still typing what to do instead is waited for, however slowly they type.
+                    if (inputFocusable) UserHands.hold(TYPING_MS)
+                },
                 focusClears = clears,
                 onStop = { onStop() },
                 onSubmit = { card ->
                     shown && !closing && card == state.value.card && draft.submit { text ->
                         submitDockText(card, text, onCardResult, onSteer)
-                    }
+                    }.also { sent -> if (sent) UserHands.handBack() }
                 },
-                onCardResult = { id, result -> onCardResult(id, result) },
+                onCardResult = { id, result ->
+                    // An answer is also "go on": nothing said or touched before it holds the task back.
+                    UserHands.handBack()
+                    onCardResult(id, result)
+                },
                 onInputFocus = { setInputFocusable(it) },
                 onVoice = { startVoice(draft::appendSpeech) },
                 onMoveHandoff = {
@@ -353,7 +379,6 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 collapsed = dockCollapsed,
                 onCollapse = { dockCollapsed = it },
                 atTop = dockAtTop,
-                stopOnScreen = !com.phoneuse.notify.Notifier.canPost(service),
                 replyFolded = replyFolded,
                 onUnfoldReply = { replyFolded = false },
                 // What the person pointed at comes first; else the held question's one-tap answer.
@@ -399,6 +424,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
 
         displayManager.registerDisplayListener(displayListener, main)
+        ContextCompat.registerReceiver(service, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         applyState()
     }
 
@@ -426,6 +452,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         replySeen = null
         main.removeCallbacks(endBrowse)
         displayManager.unregisterDisplayListener(displayListener)
+        // Never registered when the system refused the windows.
+        runCatching { service.unregisterReceiver(screenOff) }
         main.removeCallbacks(placeTalkLater)
         for (v in listOfNotNull(dock, talk, border, blocker)) runCatching { wm.removeView(v) }
         talk = null
@@ -978,6 +1006,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (focusable && state.value.card is DockCard.HandOff) return
         if (inputFocusable == focusable) return
         inputFocusable = focusable
+        if (!lingering) if (focusable) UserHands.hold(TYPING_MS) else UserHands.letGo()
         placeIsland()
         applyState()
     }
@@ -1009,7 +1038,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         val area = Bounds(display.left + insets.left, display.top + insets.top, display.right - insets.right, display.bottom - insets.bottom)
         val controls = service.controller.lastShownTargets(display.width(), display.height())
         val margin = (ISLAND_MARGIN_DP * service.resources.displayMetrics.density).roundToInt()
-        val (x, y) = islandSpot(area, v.width, v.height, controls, margin, islandAt)
+        val pill = !lingering && v.width * 2 <= area.right - area.left
+        // A turned or unfolded phone is a new place to look.
+        val home = pillHome?.takeIf { pill && it.first == area }?.second
+        val (x, y) = islandSpot(area, v.width, v.height, controls, margin, islandAt ?: home)
+        if (pill && islandAt == null && home == null) pillHome = area to (x to y)
         val gravity = Gravity.TOP or Gravity.START
         if (p.gravity == gravity && p.x == x - display.left && p.y == y - display.top && p.fitInsetsTypes == 0) return
         p.gravity = gravity
@@ -1300,6 +1333,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val TALK_DOTS_DP = 24f
         /** How often a held card tells the agent the person's hands are still on the screen. */
         const val HANDS_TICK_MS = 500L
+        /** How long after their last letter someone typing to the agent is waited for. */
+        const val TYPING_MS = 12_000L
         /** After a reply is sent, how long the overlay waits for the next run to take it over before it goes. */
         const val ANSWER_WAIT_MS = 8_000L
         /** The longest a follow-up question waits for the final reply before it to be read. */

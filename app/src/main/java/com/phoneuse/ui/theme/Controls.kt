@@ -81,7 +81,7 @@ fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modif
     }
 }
 
-/** Black filled circle with a white rounded square: stop. */
+/** Black filled circle with the white Stop sign. */
 @Composable
 fun StopCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
@@ -93,7 +93,7 @@ fun StopCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .semantics { contentDescription = tr("Stop", "중단") },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(pu.onPrimary))
+        Icon(PuIcons.Stop, null, tint = pu.onPrimary, modifier = Modifier.size(20.dp))
     }
 }
 

@@ -205,6 +205,15 @@ object PuIcons {
             solid("M9.6 3.75h4.8a2.5 2.5 0 0 1 2.1 1.15l.65 1a1.5 1.5 0 0 0 1.05 .67A4.4 4.4 0 0 1 21.75 10.9v4.95a4.4 4.4 0 0 1-4.4 4.4H6.65a4.4 4.4 0 0 1-4.4-4.4V10.9a4.4 4.4 0 0 1 3.55-4.33 1.5 1.5 0 0 0 1.05-.67l.65-1a2.5 2.5 0 0 1 2.1-1.15z" + dot(12f, 13.1f, 4f) + dot(12f, 13.1f, 2f)),
         )
     }
+    val Keyboard by lazy {
+        icon(
+            "keyboard",
+            solid(
+                box(2f, 5.25f, 20f, 13.5f, 3.75f) + dot(6.5f, 9.75f, 1.15f) + dot(10.17f, 9.75f, 1.15f) + dot(13.83f, 9.75f, 1.15f) +
+                    dot(17.5f, 9.75f, 1.15f) + box(7.25f, 13.4f, 9.5f, 2.1f, 1.05f),
+            ),
+        )
+    }
     val Screen by lazy { icon("screen", solid(box(5.5f, 1.9f, 13f, 20.2f, 4f) + box(9.75f, 17.4f, 4.5f, 1.9f, 0.95f))) }
     val File by lazy {
         icon(
