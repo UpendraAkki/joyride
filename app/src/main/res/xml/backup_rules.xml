@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- See data_extraction_rules.xml. -->
+<full-backup-content>
+    <include domain="sharedpref" path="hosted_plan.xml" />
+</full-backup-content>

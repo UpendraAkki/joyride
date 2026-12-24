@@ -51,7 +51,10 @@ class ModelRetryCodesTest {
     @Test fun ourServersCodesSayWhatToDo() {
         assertEquals("작업이 너무 길어져서 멈췄어요. 새 메시지로 다시 시작해 주세요.", ModelRetry.message(hosted(429, ModelException.HOSTED_TASK_TOO_LONG)))
         assertEquals("플러스는 내 무료 Gemini 키로 실행돼요. 받는 건 제가 도와드릴게요.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
-        assertEquals("지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.", ModelRetry.message(hosted(402, ModelException.HOSTED_LIMIT)))
+        assertEquals(
+            "이번 달 작업을 모두 썼어요. 새로 시작할 때까지는 Google에서 받는 내 무료 키로 계속할 수 있고, 받는 건 제가 도와드릴게요.",
+            ModelRetry.message(hosted(402, ModelException.HOSTED_LIMIT)),
+        )
     }
 
     @Test fun ourServersCodesInEnglish() {

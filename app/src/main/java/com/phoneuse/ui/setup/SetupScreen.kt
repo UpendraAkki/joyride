@@ -78,6 +78,7 @@ import com.phoneuse.app.SettingsStore
 import com.phoneuse.app.Source
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.plans.Plans
 import com.phoneuse.stats.Fact
 import com.phoneuse.stats.Place
 import com.phoneuse.stats.Stats
@@ -109,6 +110,7 @@ import com.phoneuse.ui.usage.rememberUsageMeter
 import com.phoneuse.usage.UsageWords
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** The first run, one thing at a time: what it is, what it needs, that it works, how to keep going, where to start. */
@@ -134,6 +136,7 @@ private const val LOOK_FIRST_MS = 4_000L
  */
 @Composable
 fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit, onOtherAi: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableStateOf<SetupStep?>(null) }
     LaunchedEffect(Unit) {
@@ -152,6 +155,14 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
     fun go(to: SetupStep) {
         step = to
         scope.launch { settings.setSetupStep(to.name) }
+    }
+    // Pro needs no key: its page is skipped, or left once the plans over it are closed.
+    val pro = HostedPlan.usage.collectAsState().value?.plan == "pro"
+    val plansOpen by remember { Plans.state.map { it.open } }.collectAsState(false)
+    LaunchedEffect(step, pro, plansOpen) { if (step == SetupStep.KEY && pro && !plansOpen) go(SetupStep.DONE) }
+    // Whether plans are on sale is known by the time the key page may offer one.
+    LaunchedEffect(step == SetupStep.TASK || step == SetupStep.KEY) {
+        if (step == SetupStep.TASK || step == SetupStep.KEY) HostedPlan.refresh(context)
     }
     val back = when (step) {
         SetupStep.CONTROL -> SetupStep.HELLO
@@ -180,7 +191,7 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
                 when (shown) {
                     SetupStep.HELLO -> HelloPage { go(if (connected) SetupStep.TASK else SetupStep.CONTROL) }
                     SetupStep.CONTROL -> ControlPage(connected, onNext = { go(SetupStep.TASK) }, onLater = { leave(Via.LATER, onDone) })
-                    SetupStep.TASK -> TaskPage(settings) { go(SetupStep.KEY) }
+                    SetupStep.TASK -> TaskPage(settings) { go(if (pro) SetupStep.DONE else SetupStep.KEY) }
                     SetupStep.KEY -> KeyPage(settings, onNext = { go(SetupStep.DONE) }, onOtherAi = { leave(Via.OTHER_AI, onOtherAi) })
                     SetupStep.DONE -> DonePage({ leave(Via.TALK, onTalk) }, { leave(Via.LOOK, onDone) })
                 }

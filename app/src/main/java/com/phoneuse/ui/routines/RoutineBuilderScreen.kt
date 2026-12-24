@@ -359,7 +359,7 @@ fun RoutineBuilderScreen(
             PuButton(tr("Save routine", "루틴 저장"), {
                 built()?.let {
                     if (!com.phoneuse.app.HostedPlan.mayAddRoutine(context, isNew = editingSaved == null, needsDevice = it.needsDevice)) {
-                        com.phoneuse.app.HostedPlan.offer(tr("Routines that work your phone are part of Plus", "폰을 조작하는 루틴은 플러스에 포함돼요"))
+                        com.phoneuse.plans.Plans.open(com.phoneuse.stats.Why.ROUTINES)
                         return@let
                     }
                     scope.launch {

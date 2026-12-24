@@ -1,10 +1,11 @@
 package com.phoneuse.app
 
+import com.phoneuse.i18n.Lang
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The paywall leads with time saved: a fair estimate per task, shown only once it is worth saying. */
+/** The plans say how much time was saved: a fair estimate per task, shown only once it is worth saying. */
 class TimeSavedTest {
     @Test fun aTaskCountsItsStepsAndTheWorkAroundThem() {
         assertEquals(0L, TimeSaved.estimate(0))
@@ -15,8 +16,17 @@ class TimeSavedTest {
 
     @Test fun labels() {
         assertNull(TimeSaved.label(59))
-        assertEquals("14m", TimeSaved.label(14 * 60L + 5))
-        assertEquals("2h", TimeSaved.label(2 * 3600L))
-        assertEquals("1h 12m", TimeSaved.label(72 * 60L))
+        assertEquals("14분", TimeSaved.label(14 * 60L + 5))
+        assertEquals("1시간 12분", TimeSaved.label(72 * 60L))
+        Lang.korean = false
+        try {
+            assertEquals("a minute", TimeSaved.label(60))
+            assertEquals("14 minutes", TimeSaved.label(14 * 60L + 5))
+            assertEquals("an hour", TimeSaved.label(3600L))
+            assertEquals("2 hours", TimeSaved.label(2 * 3600L))
+            assertEquals("1 h 12 min", TimeSaved.label(72 * 60L))
+        } finally {
+            Lang.korean = true
+        }
     }
 }

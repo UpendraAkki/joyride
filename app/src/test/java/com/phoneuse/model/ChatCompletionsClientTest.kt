@@ -1,5 +1,6 @@
 package com.phoneuse.model
 
+import com.phoneuse.plans.Plans
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -370,43 +371,42 @@ class ChatCompletionsClientTest {
     }
 
     @Test fun outOfFreeTriesOpensThePlansOnlyWhileTheyAreOnSale() {
-        com.phoneuse.app.HostedPlan.paywall.value = false
         try {
             com.phoneuse.app.HostedPlan.overrideSales(true)
             val e = hostedFailure(402, """{"error":"limit","plan":"trial","used":3,"limit":3,"resets_at":null}""")
             assertEquals(ModelException.HOSTED_TRIAL_OVER, e.code)
-            assertTrue(com.phoneuse.app.HostedPlan.paywall.value)
+            assertTrue(Plans.state.value.open)
+            assertEquals(com.phoneuse.stats.Why.USED_UP, Plans.state.value.why)
 
-            // Early access: nothing on sale, so no paywall; the message points to the person's own free key.
-            com.phoneuse.app.HostedPlan.paywall.value = false
+            // Early access: nothing is on sale, so no plans; the message points to the person's own free key.
+            Plans.close()
             com.phoneuse.app.HostedPlan.overrideSales(false)
             assertEquals(ModelException.HOSTED_TRIAL_OVER, hostedFailure(402, """{"error":"limit","plan":"trial","used":3,"limit":3}""").code)
-            assertFalse(com.phoneuse.app.HostedPlan.paywall.value)
+            assertFalse(Plans.state.value.open)
         } finally {
-            com.phoneuse.app.HostedPlan.paywall.value = false
+            Plans.close()
             com.phoneuse.app.HostedPlan.overrideSales(null)
         }
     }
 
+    /** There is nothing more to sell to someone on Pro: the chat says when the month starts over, and offers the free key. */
     @Test fun proOutOfItsMonthStaysThePlanLimit() {
-        com.phoneuse.app.HostedPlan.paywall.value = false
         try {
             com.phoneuse.app.HostedPlan.overrideSales(true)
             val e = hostedFailure(402, """{"error":"limit","plan":"pro","used":300,"limit":300}""")
             assertEquals(ModelException.HOSTED_LIMIT, e.code)
-            assertTrue(com.phoneuse.app.HostedPlan.paywall.value)
+            assertFalse(Plans.state.value.open)
         } finally {
-            com.phoneuse.app.HostedPlan.paywall.value = false
+            Plans.close()
             com.phoneuse.app.HostedPlan.overrideSales(null)
         }
     }
 
     @Test fun theOwnKeyPlanDoesNotOpenThePlansAgain() {
-        com.phoneuse.app.HostedPlan.paywall.value = false
         val e = hostedFailure(402, """{"error":"byok","message":"This plan uses your own Gemini key.","plan":"byok","used":0,"limit":0}""")
         assertEquals(ModelException.HOSTED_BYOK, e.code)
         assertEquals("This plan uses your own Gemini key.", e.message)
-        assertFalse(com.phoneuse.app.HostedPlan.paywall.value)
+        assertFalse(Plans.state.value.open)
     }
 
     @Test fun anotherServersErrorTextIsNoCode() = runBlocking {

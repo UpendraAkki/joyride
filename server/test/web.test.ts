@@ -234,11 +234,12 @@ describe("buying", () => {
     const token = await newInstall();
     const other = await newInstall();
     const opened = (await (await post(token, "/v1/checkout", { productId: "dothis_own_it" })).json()) as any;
-    expect(await (await post(token, "/v1/checkout/check", { id: opened.id })).json()).toMatchObject({ plan: "trial" });
+    expect(await (await post(token, "/v1/checkout/check", { id: opened.id })).json()).toMatchObject({ plan: "trial", done: false });
     const { paymentId } = shop.pay(opened.id);
-    expect(await (await post(other, "/v1/checkout/check", { id: opened.id })).json()).toMatchObject({ plan: "trial" });
+    expect(await (await post(other, "/v1/checkout/check", { id: opened.id })).json()).toMatchObject({ plan: "trial", done: false });
     expect(await (await post(token, "/v1/checkout/check", { id: opened.id })).json()).toMatchObject({
       plan: "plus",
+      done: true,
       bought: { product: "dothis_own_it", shop: "web", code: paymentId, goes_on: "for_good" },
     });
     // For good: still there years later, without asking anyone.

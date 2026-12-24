@@ -55,6 +55,7 @@ object FullWipe {
                 tr("Memories", "기억") to {
                     AppGraph.memories.deleteAll()
                     AppGraph.memories.deleteAllTips()
+                    HostedPlan.shortcutDeleted(app, null)
                 },
                 tr("About me", "나에 대해") to {
                     val p = AppGraph.settings.personalization.first()

@@ -87,6 +87,7 @@ import com.phoneuse.stats.Stats
 import com.phoneuse.stats.Step
 import com.phoneuse.stats.Via
 import com.phoneuse.stats.Why
+import com.phoneuse.ui.paywall.SkipKeyButton
 import com.phoneuse.ui.theme.BigButton
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.EyeCursor
@@ -239,6 +240,7 @@ internal fun KeySteps(
                 when (shown) {
                     KeyPage.OFFER -> {
                         BigButton(tr("Get my free key", "내 무료 키 받기"), ::start, loading = starting)
+                        SkipKeyButton(Modifier.padding(top = 10.dp))
                         Row(Modifier.padding(top = 4.dp)) {
                             TextLink(tr("I have a key", "키가 있어요"), {
                                 Stats.count(Step.KEY_OWN, Fact.via(via))

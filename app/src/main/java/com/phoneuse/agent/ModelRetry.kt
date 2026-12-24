@@ -93,8 +93,8 @@ internal object ModelRetry {
             "무료 작업을 다 썼어요. Google에서 받는 내 무료 키를 넣으면 계속할 수 있고, 받는 건 제가 도와드릴게요.",
         )
         e.code == ModelException.HOSTED_LIMIT -> tr(
-            "You've used all the tasks your plan includes for now. See Plans in Settings to keep going.",
-            "지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.",
+            "You've used all of this month's tasks. Until they start over, your own free key from Google keeps me going, and I'll help you get it.",
+            "이번 달 작업을 모두 썼어요. 새로 시작할 때까지는 Google에서 받는 내 무료 키로 계속할 수 있고, 받는 건 제가 도와드릴게요.",
         )
         // The key's own limit (Gemini's free tier per day, or an OpenAI key's quota): once on sale, Pro keeps going on our AI.
         e.code == ModelException.QUOTA && com.phoneuse.app.HostedPlan.sales.value != true -> tr(
@@ -102,7 +102,7 @@ internal object ModelRetry {
             "내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 해 주세요.",
         )
         e.code == ModelException.QUOTA -> tr(
-            "Your key reached its usage limit. Try again after it resets, or keep going now on our AI with Pro (Settings > Plans).",
+            "Your key reached its usage limit. Try again after it resets, or keep going now on our AI with Pro (Settings > Plan).",
             "내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 하거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).",
         )
         usageLimit(e) -> tr(

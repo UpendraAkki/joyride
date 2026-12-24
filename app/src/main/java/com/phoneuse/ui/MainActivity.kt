@@ -112,9 +112,11 @@ import com.phoneuse.memory.Confidence
 import com.phoneuse.memory.Memory
 import com.phoneuse.memory.MemoryKind
 import com.phoneuse.notify.AppScreen
+import com.phoneuse.plans.Plans
 import com.phoneuse.stats.Place
 import com.phoneuse.stats.Stats
 import com.phoneuse.stats.Step
+import com.phoneuse.stats.Why
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import com.phoneuse.agent.Personalization
@@ -132,6 +134,7 @@ import com.phoneuse.proactive.ProactiveSystem
 import com.phoneuse.ui.home.runNudgeAction
 import com.phoneuse.ui.settings.NudgeSettingsScreen
 import com.phoneuse.ui.setup.ControlGate
+import com.phoneuse.ui.paywall.PlansOverlay
 import com.phoneuse.ui.setup.ControlSheet
 import com.phoneuse.ui.setup.KeySheet
 import com.phoneuse.ui.setup.SetupScreen
@@ -262,6 +265,8 @@ class MainActivity : ComponentActivity() {
                 KeySheet()
                 // Turning control on, when something that was tapped needs it.
                 ControlSheet()
+                // The plans, above all of these.
+                PlansOverlay()
             }
         }
     }
@@ -285,6 +290,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         lastResumedAt = SystemClock.elapsedRealtime()
         resumeTick++
+        // Maybe back from the page where a plan is paid.
+        Plans.resumed(this)
     }
 
     override fun onStop() {
@@ -347,6 +354,15 @@ class MainActivity : ComponentActivity() {
             context.startActivity(
                 Intent(context, MainActivity::class.java).addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                ),
+            )
+        }
+
+        /** Like [front], but whatever was opened over the app in its own task goes: a payment page (plans/WebShop). */
+        fun closeTab(context: Context) {
+            context.startActivity(
+                Intent(context, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
                 ),
             )
         }
@@ -706,41 +722,16 @@ private fun AppRoot(
             Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
         }
     }
-    // The free tries are used up (or Pro's month): the two plans, over everything.
-    val paywall by com.phoneuse.app.HostedPlan.paywall.collectAsState()
-    // Which page people are on. Settings says its own, with the pages inside it.
-    LaunchedEffect(screen, current == null, paywall) {
-        if (!paywall && screen != Screen.SETTINGS) Stats.screen(if (screen == Screen.CHAT && current == null) Place.HOME else screen.place)
+    val plansOpen by remember { Plans.state.map { it.open } }.collectAsState(false)
+    // Which page people are on. Settings says its own, with the pages inside it, and so do the plans over it all.
+    LaunchedEffect(screen, current == null, plansOpen) {
+        if (!plansOpen && screen != Screen.SETTINGS) Stats.screen(if (screen == Screen.CHAT && current == null) Place.HOME else screen.place)
     }
     LaunchedEffect(Unit) {
         com.phoneuse.app.HostedPlan.refresh(context)
         // Quietly: owned subscriptions go to our server again (a renewal extends the plan only then) and any not yet
-        // acknowledged is acknowledged, so a payment confirmed after the paywall closed is not refunded by Google.
+        // acknowledged is acknowledged, so a payment confirmed after the plans were closed is not refunded by Google.
         com.phoneuse.app.PlayBilling.checkOnStart(context)
-    }
-    if (paywall) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { com.phoneuse.app.HostedPlan.paywall.value = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        ) {
-            com.phoneuse.ui.paywall.PaywallScreen(
-                onClose = { com.phoneuse.app.HostedPlan.paywall.value = false },
-                onOwnKey = {
-                    com.phoneuse.app.HostedPlan.paywall.value = false
-                    // Plus and Own it run on the person's own key: a saved one is switched to at once; without one,
-                    // the bot offers to fetch it.
-                    scope.launch {
-                        val hasKey = settings.providerKey(com.phoneuse.app.AuthMode.GEMINI).first().isNotBlank()
-                        settings.setAuthMode(com.phoneuse.app.AuthMode.GEMINI)
-                        if (hasKey) {
-                            Toast.makeText(context, tr("Tasks now run on your own Gemini key", "이제 내 Gemini 키로 실행해요"), Toast.LENGTH_LONG).show()
-                        } else {
-                            KeySetup.ask()
-                        }
-                    }
-                },
-            )
-        }
     }
     // A task the person just showed ("Show me a task"): save it, repeat it now, or put it on a routine.
     val taught by com.phoneuse.service.RecordingOverlay.finished.collectAsState()
@@ -750,7 +741,7 @@ private fun AppRoot(
             // Free saves up to 3 named shortcuts; past that the plans open and the shown task stays, ready to save.
             val keeps = choice is com.phoneuse.ui.chat.TeachChoice.Save || choice is com.phoneuse.ui.chat.TeachChoice.Routine
             if (keeps && !com.phoneuse.app.HostedPlan.mayAddShortcut(context, choice.name)) {
-                com.phoneuse.app.HostedPlan.offer(tr("You've saved ${com.phoneuse.app.HostedPlan.FREE_SHORTCUTS} shortcuts. Plus saves as many as you like", "바로 하기 ${com.phoneuse.app.HostedPlan.FREE_SHORTCUTS}개를 저장했어요. 플러스는 원하는 만큼 저장해요"))
+                Plans.open(Why.SHORTCUTS)
                 return@TeachSheet
             }
             if (keeps) com.phoneuse.app.HostedPlan.shortcutSaved(context, choice.name)

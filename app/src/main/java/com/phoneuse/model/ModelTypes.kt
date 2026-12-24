@@ -85,15 +85,15 @@ class ModelException(
         const val QUOTA = "insufficient_quota"
 
         // Our hosted server's error codes ([com.phoneuse.app.HostedPlan]); none of them passes by trying again.
-        /** The trial's or the month's tasks are used up (402): the paywall opens. */
+        /** Pro's tasks of the month are used up (402): the person's own free key goes on until they start over. */
         const val HOSTED_LIMIT = "limit"
         /** The person is on Plus, their own key (402): calls go to Google with their own Gemini key, not to us. */
         const val HOSTED_BYOK = "byok"
-        /** The install used its setup runs (the bot fetching a key) (402): the person pastes the key; no paywall. */
+        /** The install used its setup runs (the bot fetching a key) (402): the person pastes the key; no plans. */
         const val HOSTED_SETUP_LIMIT = "setup_limit"
         /**
          * The free tries on our AI are used up: our server's "limit" (402) on the trial plan, told apart by the app.
-         * The way on is the person's own free key (the plans too, once on sale).
+         * The way on is the person's own free key, or a plan once they are on sale (they open by themselves).
          */
         const val HOSTED_TRIAL_OVER = "trial_over"
         /** One task made too many model calls (429). */
