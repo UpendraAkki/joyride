@@ -173,7 +173,7 @@ object HostedPlan {
     @Synchronized
     private fun register(context: Context): String {
         token(context)?.let { return it }
-        val token = http.newCall(to("register").post("{}".toRequestBody(JSON_TYPE)).build()).execute().use {
+        val token = http.newCall(requestTo("register").post("{}".toRequestBody(JSON_TYPE)).build()).execute().use {
             if (!it.isSuccessful) throw Refused(it.code)
             val o = jsonOf(it)
             read(o)
@@ -186,7 +186,7 @@ object HostedPlan {
     private class Refused(val status: Int) : Exception("register refused: $status")
 
     /** A request to our server, which has to know where this copy of the app sells. */
-    private fun to(path: String) = Request.Builder().url(BASE + path).header("X-Shop", if (IN_PLAY) "play" else "web")
+    private fun requestTo(path: String) = Request.Builder().url(BASE + path).header("X-Shop", if (IN_PLAY) "play" else "web")
 
     private fun jsonOf(response: Response): JsonObject = json.parseToJsonElement(response.body!!.string()).jsonObject
 
@@ -204,7 +204,7 @@ object HostedPlan {
     internal suspend fun post(context: Context, path: String, vararg fields: Pair<String, String>): Answer = withContext(Dispatchers.IO) {
         try {
             val body = JsonObject(fields.associate { (key, value) -> key to JsonPrimitive(value) }).toString().toRequestBody(JSON_TYPE)
-            http.newCall(to(path).header("Authorization", "Bearer ${register(context)}").post(body).build()).execute().use {
+            http.newCall(requestTo(path).header("Authorization", "Bearer ${register(context)}").post(body).build()).execute().use {
                 val said = runCatching { jsonOf(it) }.getOrNull()
                 if (it.isSuccessful && said != null) read(said)
                 Answer(it.code, said)
@@ -227,7 +227,7 @@ object HostedPlan {
         prefs(context)
         // No token needed: an install on its own key never registers, and still learns when plans go on sale.
         runCatching {
-            http.newCall(to("config").build()).execute().use {
+            http.newCall(requestTo("config").build()).execute().use {
                 if (!it.isSuccessful) return@use
                 val config = jsonOf(it)
                 config.word("sales")?.let { sales -> setSales(sales == "true") }
@@ -244,7 +244,7 @@ object HostedPlan {
     private fun readUsage(context: Context) {
         val token = token(context) ?: return
         runCatching {
-            http.newCall(to("usage").header("Authorization", "Bearer $token").build()).execute().use {
+            http.newCall(requestTo("usage").header("Authorization", "Bearer $token").build()).execute().use {
                 if (it.isSuccessful) read(jsonOf(it))
             }
         }
