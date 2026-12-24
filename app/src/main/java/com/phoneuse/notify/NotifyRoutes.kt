@@ -3,6 +3,7 @@ package com.phoneuse.notify
 import com.phoneuse.app.ChatCard
 import com.phoneuse.app.ChatUserGate
 import com.phoneuse.risk.RiskCategory
+import com.phoneuse.ui.chat.confirmCopy
 
 /** The app screens a notification can open besides a conversation (MainActivity maps them onto its own). */
 enum class AppScreen { HOME, DIGEST, ROUTINES, SETTINGS, AI }
@@ -54,6 +55,18 @@ object NeedsOk {
         RiskCategory.MONEY, RiskCategory.SECURITY, RiskCategory.DELETE -> false
     }
 
+    /**
+     * [inlineApprove] for this very card: a message is approved from the shade only when all of it fits there, so a yes
+     * never covers words nobody could see.
+     */
+    fun inlineApprove(card: ChatCard.Confirm): Boolean =
+        inlineApprove(card.category) && (card.category != RiskCategory.SEND || words(card).length <= NotifyText.BIG_CHARS)
+
+    /** An approval as its card in the app words it: the question, then what goes out or changes, exactly as it is. */
+    fun words(card: ChatCard.Confirm): String =
+        confirmCopy(card.category, card.summary).let { listOf(it.question) + it.details + listOfNotNull(it.note) }
+            .filter { it.isNotBlank() }.joinToString("\n")
+
     /** The option buttons a question gets: none when it has too many to fit (the app shows them all). */
     fun options(card: ChatCard.Ask): List<String> = card.options.takeIf { it.size in 1..MAX_OPTIONS }.orEmpty()
 
@@ -74,7 +87,7 @@ object NeedsOk {
         if (waiting == null || key(waiting) != key) return null
         return when (waiting) {
             is ChatCard.Confirm -> when (button) {
-                Button.Approve -> ChatUserGate.CONFIRM_YES.takeIf { inlineApprove(waiting.category) }
+                Button.Approve -> ChatUserGate.CONFIRM_YES.takeIf { inlineApprove(waiting) }
                 Button.Deny -> ChatUserGate.CONFIRM_NO
                 is Button.Option -> null
             }

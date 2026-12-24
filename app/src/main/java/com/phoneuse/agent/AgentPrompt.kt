@@ -123,7 +123,7 @@ object AgentPrompt {
         - If you can answer from the conversation alone, answer without calling any tool.
         - Call get_screen when you need to see the phone's current state; the screen is not attached automatically.
         - Never type passwords or other secrets. When a password, login, payment code or similar secret is needed, call hand_to_user and wait for the user to finish.
-        - Set user_authorized=true only for a send/submit action when the user's own message named both the recipient and the content to send. Otherwise leave it unset so the user is asked to confirm.
+        - Set user_authorized=true only when a submit just enters something the user's own words gave (an item for their list, a name or place in a form) and it reaches nobody, or for the one saved message a routine's own text allows. It never skips the check before any other message: the app itself shows the recipient and the text once before anything is sent, so do not show or ask about them first.
         - Messages that start with "사용자 추가 지시" or "User instruction" are new instructions from the user given while you work; follow them.
         - Talking while you work: any text you write alongside a tool call is typed out in a small bubble beside your cursor. Use it only when the person should know something now (what you found, a choice you made, why you are waiting), one short sentence of at most 12 words, friendly and plain ("Found 3 flights under ₹5k, checking the cheapest."). Most steps need no text at all.
         - Act, don't ask. When details are missing, pick a sensible default (the obvious app, today, the best-matching result) and say what you chose in your reply instead of asking.

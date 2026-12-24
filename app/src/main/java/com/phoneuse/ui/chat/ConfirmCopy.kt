@@ -1,6 +1,7 @@
 package com.phoneuse.ui.chat
 
 import com.phoneuse.agent.FileModule
+import com.phoneuse.agent.SendCard
 import com.phoneuse.i18n.tr
 import com.phoneuse.phone.AlarmTool
 import com.phoneuse.phone.CallTool
@@ -19,6 +20,8 @@ data class ConfirmCopy(
     val monoDetails: Boolean,
     val note: String?,
     val allowLabel: String,
+    /** Who gets the message in [details]: over other apps the question stands apart, so the text is headed with this. */
+    val to: String? = null,
 )
 
 fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
@@ -35,6 +38,26 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
             allowLabel = tr("Move to trash", "휴지통으로 옮기기"),
         )
     }
+    val message = if (category == RiskCategory.SEND) SendCard.parse(summary) else null
+    if (message != null) {
+        val who = message.to
+        val named = who?.any(Char::isLetter) == true
+        return ConfirmCopy(
+            kicker = tr("Confirm send", "전송 확인"),
+            question = when {
+                who != null && message.again -> tr("Send this to $who again?", if (named) "${who}에게 또 보낼까요?" else "${who}에 또 보낼까요?")
+                who != null -> tr("Send this to $who?", if (named) "${who}에게 이대로 보낼까요?" else "${who}에 이대로 보낼까요?")
+                message.again -> tr("Send this again?", "이걸 또 보낼까요?")
+                message.effect != null -> message.effect.trimEnd('.', '?', '!') + "?"
+                else -> tr("Send this?", "이대로 보낼까요?")
+            },
+            details = listOf(message.text).filter { it.isNotBlank() },
+            monoDetails = false,
+            note = if (message.again) tr("It already went out once in this task.", "이번 작업에서 이미 한 번 보냈어요.") else null,
+            allowLabel = tr("Send", "보내기"),
+            to = who,
+        )
+    }
     if (category == RiskCategory.SEND && summary.startsWith(SmsTool.CONFIRM_PREFIX)) {
         // Who it goes to (the number, or "name (number)"), then the whole text as it will go out (the details box scrolls).
         val rest = summary.removePrefix(SmsTool.CONFIRM_PREFIX)
@@ -48,6 +71,7 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
             monoDetails = false,
             note = tr("To $to · ${body.length} characters", "${if (named) "받는 사람" else "받는 번호"} $to · ${body.length}자"),
             allowLabel = tr("Send", "보내기"),
+            to = to,
         )
     }
     if (category == RiskCategory.SEND && summary.startsWith(CallTool.CONFIRM_PREFIX)) {

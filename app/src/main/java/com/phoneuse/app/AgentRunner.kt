@@ -123,7 +123,10 @@ enum class Source {
     /** The history taint a run from this source carries, given the conversation's third-party flag. */
     fun historyTainted(conversationFlag: Boolean): Boolean = usesHistory() && conversationFlag
 
-    /** Whether the model's user_authorized may skip the SEND confirmation in a run from this source. */
+    /**
+     * Whether a run from this source started with the user's own words: only then may what they asked to delete, call or
+     * enter go without a card. For a routine: whether its saved message may (see FixedSend).
+     */
     fun trustsUserAuthorized(routine: RoutineRun?): Boolean = when (this) {
         CARD -> false
         ROUTINE -> routine?.trustSend == true

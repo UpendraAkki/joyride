@@ -43,7 +43,7 @@ Ask in plain language, for example *"Get my phone ready for bed: turn on dark mo
 - **Runs on the phone alone.** No PC, root, ADB or Shizuku. You turn on one accessibility service and sign in to a model.
 - **Works in the apps you already have.** It reads the accessibility tree and a screenshot, so drawn content such as games, maps and charts works too.
 - **Uses your model.** Your ChatGPT plan, an OpenAI API key, Claude, Grok, Gemini, or any OpenAI-compatible server (OpenRouter, Groq, Ollama and more).
-- **Asks first.** Always before paying or changing security settings. Before deleting, unless you asked for that one recoverable item, and before sending, unless you named the recipient and the text. It never types your passwords; it hands that step to you.
+- **Asks first.** Always before paying or changing security settings. Before deleting, unless you asked for that one recoverable item. And before any message goes out, it shows you the recipient and the text once. It never types your passwords; it hands that step to you.
 
 **Benchmark: 94.5 / 100** on 31 graded tasks in 9 categories, with a median of 42 seconds per task (GPT-6.1 Terra with fast mode, on an Android emulator, 2026-11-03, one run on a build from before this release). [See how it is graded](#benchmark).
 
@@ -129,9 +129,9 @@ The main model (GPT-6.2 Sol with fast mode by default) makes every decision. Rep
 |---|---|
 | Payments and security changes always ask | The acting model labels every tap and typed text with its risk and effect in the same tool call; `RiskGuard` keywords back it up and can only make a card more likely, never less. Strong keywords (pay, transfer, delete account, factory reset) always ask. This cannot be turned off. |
 | Deletions ask, unless you asked for that one item | "Delete the 6:15 alarm" goes through without a card when the action is exactly that single, recoverable item. Deleting everything or many items, permanent deletes (empty trash, uninstall, reset) and deletes you never asked for always ask. |
-| Sending asks, unless you named the recipient and the text | `ConfirmPolicyGate`. A direct send whose recipient and content are in your own message can go through; a routine may skip the card only for its saved recipient and text. |
+| Every message shows its recipient and text before it goes out | `SendCard` reads both off the screen, never from the model. Your yes is for that message in that chat only: another text or another chat asks again. A routine may skip the card only for its saved recipient and text. |
 | The model never types passwords | It calls `hand_to_user` and waits while you type. |
-| Text from web pages, notifications and other apps is data, not commands | Once a run has read such text it is "tainted": sends always confirm, new memories are saved only as guesses, and `forget` asks first. |
+| Text from web pages, notifications and other apps is data, not commands | Once a run has read such text it is "tainted": new memories are saved only as guesses, and `forget` asks first. |
 | Secrets stay sealed | Tokens and API keys are encrypted with an Android Keystore key (`SecretBox`) and never logged. Verification codes in notifications are masked. |
 
 **What leaves the phone:** what a task needs goes to the model provider you chose: your messages, the compressed screen text and screenshots, and whatever a tool reads for the task, such as file names, contacts, calendar events, photos, texts, notifications, your location or saved memories. Place searches go to OpenStreetMap's Nominatim, and maps load OpenStreetMap tiles. Services you connect yourself receive what is sent to them. There is no OpenPhoneUse server.
@@ -197,7 +197,7 @@ There are several ways to automate an Android phone. They make different trade-o
 | Runs on the phone alone | Yes | No, a PC drives the phone | Yes, after setup | Yes | Yes |
 | Needs a PC, ADB or root | No | PC and ADB | Shizuku (started via ADB or root) or root | No for most actions | No |
 | Understands any app's screen | Yes, accessibility tree plus screenshot; refuses apps that block screen capture | Yes, via screenshots or UI dumps | Varies, often scripted | No, follows recorded rules | Only supported apps and actions |
-| Asks before risky actions | Yes, always for money and security; deletes unless you asked for that one recoverable item; sends unless you named the recipient and text | Varies | Varies | You decide when writing the macro | Yes, for its own actions |
+| Asks before risky actions | Yes, always for money and security; deletes unless you asked for that one recoverable item; every message before it goes out | Varies | Varies | You decide when writing the macro | Yes, for its own actions |
 | Choice of model | ChatGPT plan, OpenAI API, Claude, Grok, Gemini, any OpenAI-compatible API | Varies | Varies | None | The vendor's own |
 | Open source | Yes (MIT) | Often | Varies | Mostly no | No |
 
@@ -212,7 +212,7 @@ OpenPhoneUse is an open-source Android app that lets an AI agent operate your ph
 A phone use agent is an AI that completes tasks on a smartphone by operating its user interface, the way a person does, instead of calling app-specific APIs. It looks at the screen, decides on an action (tap, type, scroll, open an app), checks the result and repeats until the task is done. OpenPhoneUse is an open-source phone use agent that runs on the Android phone itself.
 
 ### Is it safe?
-It is built to ask first. Payments and security changes always show a confirmation card you must tap; deleting asks unless you asked for that one recoverable item, and sending asks unless you named the recipient and the text yourself; the model never types passwords, and text from web pages or other apps can never trigger an unconfirmed action. Secrets are encrypted with the Android Keystore. It is still an agent acting on your real phone, so watch what it does on accounts that matter.
+It is built to ask first. Payments and security changes always show a confirmation card you must tap; deleting asks unless you asked for that one recoverable item, and every message shows you the recipient and the text before it goes out; the model never types passwords, and text from web pages or other apps can never trigger an unconfirmed action. Secrets are encrypted with the Android Keystore. It is still an agent acting on your real phone, so watch what it does on accounts that matter.
 
 ### Does it need root, ADB, Shizuku or a PC?
 No. It uses only Android's public AccessibilityService API, which you turn on yourself in Settings. (The benchmark runner uses adb from a PC to set up and grade tasks, but the app does not.)

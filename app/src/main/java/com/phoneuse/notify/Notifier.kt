@@ -21,6 +21,7 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.ui.LaunchTargets
 import com.phoneuse.ui.LaunchToken
 import com.phoneuse.ui.MainActivity
+import com.phoneuse.ui.chat.confirmCopy
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -259,15 +260,17 @@ object Notifier {
     // ---- needs your OK ---------------------------------------------------------------------------
 
     /**
-     * A card waiting in the chat while nobody is looking. A confirmation gets Approve and Deny (Approve only for
-     * sends and changes, and only after unlocking: money, security and delete get "Review", which opens the card
-     * in the app; see [NeedsOk.inlineApprove]). A question with a few options gets one button per option.
+     * A card waiting in the chat while nobody is looking. A confirmation gets the card's own yes ("Send") and "Not
+     * now" (the yes only for sends that fit there whole and for changes, and only after unlocking: money, security and
+     * delete get "Review", which opens the card in the app; see [NeedsOk.inlineApprove]). A question with a few options
+     * gets one button per option.
      */
     fun needsOk(context: Context, card: ChatCard, conversationId: Long?, title: String?, quiet: Boolean): Boolean {
         if (!canPost(context)) return false
         val key = NeedsOk.key(card)
         val tap = open(context, Taps.needsOk(conversationId))
-        val text = NotifyText.plain(NeedsOk.text(card))
+        // An approval stands there word for word: what goes out must not lose a "#" or a "*" on the way to the shade.
+        val text = if (card is ChatCard.Confirm) NeedsOk.words(card) else NotifyText.plain(NeedsOk.text(card))
         val heading = when (card) {
             is ChatCard.Confirm -> tr("Needs your OK", "확인이 필요해요")
             is ChatCard.Ask -> tr("Question for you", "물어볼 게 있어요")
@@ -275,7 +278,7 @@ object Notifier {
         }
         val builder = builder(context, Channel.NEEDS_OK, quiet)
             .setContentTitle(title?.let { "$heading · ${NotifyText.title(it, "")}" } ?: heading)
-            .setContentText(NotifyText.firstLine(text))
+            .setContentText(if (card is ChatCard.Confirm) NotifyText.clip(text.replace('\n', ' '), NotifyText.LINE_CHARS) else NotifyText.firstLine(text))
             .setStyle(Notification.BigTextStyle().bigText(NotifyText.clip(text, NotifyText.BIG_CHARS)))
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(tap)
@@ -283,13 +286,13 @@ object Notifier {
             .setAutoCancel(true)
         when (card) {
             is ChatCard.Confirm -> {
-                if (NeedsOk.inlineApprove(card.category)) {
-                    builder.addAction(answerAction(context, tr("Approve", "허용"), NotifyActionReceiver.ACTION_APPROVE, key, null))
+                if (NeedsOk.inlineApprove(card)) {
+                    builder.addAction(answerAction(context, confirmCopy(card.category, card.summary).allowLabel, NotifyActionReceiver.ACTION_APPROVE, key, null))
                 } else {
                     // Money, security, delete: approving takes the whole card in the app, never a shade button.
                     builder.addAction(Notification.Action.Builder(null as Icon?, tr("Review", "확인하러 가기"), tap).build())
                 }
-                builder.addAction(answerAction(context, tr("Deny", "거부"), NotifyActionReceiver.ACTION_DENY, key, null))
+                builder.addAction(answerAction(context, tr("Not now", "안 할래요"), NotifyActionReceiver.ACTION_DENY, key, null))
             }
             is ChatCard.Ask -> {
                 val options = NeedsOk.options(card)

@@ -53,6 +53,29 @@ object ArabicStrings {
         Template(Regex("Tapping “(.+)”")) { "أضغط على «${it.groupValues[1]}»" },
         Template(Regex("Holding “(.+)”")) { "أضغط مطوّلاً على «${it.groupValues[1]}»" },
         Template(Regex("Typing in “(.+)”")) { "أكتب في «${it.groupValues[1]}»" },
+        // what is asked before a message, a call or a delete
+        Template(Regex("Send this to (.+) again\\?")) { "هل أرسل هذا إلى ${it.groupValues[1]} مرة أخرى؟" },
+        Template(Regex("Send this to (.+)\\?")) { "هل أرسل هذا إلى ${it.groupValues[1]}؟" },
+        Template(Regex("Send this text to (.+)\\?")) { "هل أرسل هذه الرسالة النصية إلى ${it.groupValues[1]}؟" },
+        Template(Regex("To (.+) · (\\d{1,9}) characters")) { "إلى ${it.groupValues[1]} · عدد الأحرف ${it.groupValues[2]}" },
+        // A name on top of a message: at most a few words, so no sentence that starts with "To" is taken for one.
+        Template(Regex("To (\\S+(?: \\S+){0,5})")) { "إلى ${it.groupValues[1]}" },
+        Template(Regex(" \\((\\d{1,9}) more characters\\)")) { " (بقي ${it.groupValues[1]} حرفاً)" },
+        Template(Regex("Subject: (.+)")) { "الموضوع: ${it.groupValues[1]}" },
+        Template(Regex("Fields: (.+)")) { "الحقول: ${it.groupValues[1]}" },
+        Template(Regex("Call (.+)\\?")) { "هل أتصل بـ ${it.groupValues[1]}؟" },
+        Template(Regex("Set an alarm for (.+)\\?")) { "هل أضبط منبّهاً على ${it.groupValues[1]}؟" },
+        Template(Regex("Start a (.+) timer\\?")) { "هل أبدأ مؤقّتاً مدته ${part(it.groupValues[1])}؟" },
+        Template(Regex("Move (\\d{1,9}) files? to the trash\\?")) {
+            "هل أنقل ${plural(it.groupValues[1].toInt(), "ملفاً واحداً", "ملفين", "ملفات", "ملفاً")} إلى سلة المهملات؟"
+        },
+        Template(Regex("(\\d{1,9}) more")) { "و${it.groupValues[1]} أخرى" },
+        // notifications
+        Template(Regex("(\\d{1,9}) results")) { plural(it.groupValues[1].toInt(), "نتيجة واحدة", "نتيجتان", "نتائج", "نتيجة") },
+        Template(Regex("(\\d{1,9}) tasks finished")) {
+            "انتهت " + plural(it.groupValues[1].toInt(), "مهمة واحدة", "مهمتان", "مهام", "مهمة")
+        },
+        Template(Regex("Step (\\d{1,9})")) { "الخطوة ${it.groupValues[1]}" },
         Template(Regex("All \\d{1,9} free tasks used")) { "استخدمت كل المهام المجانية" },
         Template(Regex("(\\d{1,9}) of (\\d{1,9}) free tasks used")) { "استخدمت ${it.groupValues[1]} من ${it.groupValues[2]} مهام مجانية" },
         Template(Regex("All \\d{1,9} tasks used this month")) { "استخدمت كل مهام هذا الشهر" },

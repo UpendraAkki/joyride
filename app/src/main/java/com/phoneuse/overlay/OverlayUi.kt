@@ -702,7 +702,7 @@ private fun ColumnScope.CardBody(card: DockCard, onResult: (String) -> Unit) {
             ConfirmDetails(copy)
             copy.note?.let { Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub) }
             ButtonPair {
-                PuButton(tr("Deny", "거부"), { onResult(OverlayUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
+                PuButton(tr("Not now", "안 할래요"), { onResult(OverlayUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
                 PuButton(
                     copy.allowLabel,
                     { onResult(OverlayUserGate.CONFIRM_YES) },

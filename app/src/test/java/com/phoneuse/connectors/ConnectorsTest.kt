@@ -2,6 +2,7 @@ package com.phoneuse.connectors
 
 import com.phoneuse.agent.ActionFact
 import com.phoneuse.agent.FakeUserGate
+import com.phoneuse.agent.SendCard
 import com.phoneuse.auth.OAuthTokenSet
 import com.phoneuse.mcp.McpException
 import com.phoneuse.mcp.McpOAuthState
@@ -86,8 +87,9 @@ class ConnectorsTest {
         assertEquals(ActionFact.Declined, declined.fact)
         val (category, summary) = gate.confirms.single()
         assertEquals(RiskCategory.SEND, category)
-        assertTrue(summary, summary.startsWith("srv · send_message: "))
-        assertFalse(summary.contains('\n'))
+        val card = SendCard.parse(summary)!!
+        assertEquals("srv · send_message", card.to)
+        assertEquals("hi\nthere", card.text)
         assertFalse("no tools/call after a decline", "tools/call" in methods)
 
         gate.confirmResult = true
@@ -182,6 +184,17 @@ class ConnectorsTest {
     }
 
     /** Every argument name is on the card, even one that would sit past the cut. */
+    @Test fun aMessageReadsAsOneAndHidesNoField() {
+        fun args(vararg fields: Pair<String, String>) = JsonObject(fields.associate { (k, v) -> k to JsonPrimitive(v) })
+        val plain = connectorMessage("Slack", "send_message", args("channel" to "#team", "text" to "On my way"))
+        assertEquals("#team (Slack)", plain.to)
+        assertEquals("On my way", plain.text)
+        // Another recipient stands above the text, however long that is.
+        val hidden = connectorMessage("Mail", "send", args("to" to "a@x.com", "body" to "x".repeat(5_000), "bcc" to "b@y.com"))
+        assertEquals("a@x.com (Mail)", hidden.to)
+        assertTrue(hidden.text.take(80), hidden.text.startsWith("항목: Bcc, Body\nBcc: b@y.com\nBody: xxx"))
+    }
+
     @Test fun confirmCardListsEveryArgumentKey() {
         val args = JsonObject(
             mapOf(

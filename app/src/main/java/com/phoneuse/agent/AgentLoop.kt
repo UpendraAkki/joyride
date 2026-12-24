@@ -243,7 +243,7 @@ class AgentLoop(
         }
         val failure = try {
             if (attached) executor.markThirdParty()
-            // The user's own words, which a send's user_authorized is checked against once the run read other text.
+            // The user's own words: what they asked to delete, call, set or enter is read from these, never from a screen.
             // A message with attachments may carry file text the user did not write, so it does not count.
             if (!attached) executor.userSaid(message)
             counted.loop(history, message, observeFirst, images, note)

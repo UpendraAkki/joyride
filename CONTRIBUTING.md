@@ -179,7 +179,7 @@ Each family of tools is a `ToolModule` (`agent/ToolModule.kt`): it declares its 
 1. **Create `agent/<Name>Module.kt`** implementing `ToolModule`. Copy `DeviceInfoModule.kt`: declare `specs` (name, description, JSON schema via `schema(...)`), implement `run(name, args, context)`, and return `ToolResult(...)`. Take whatever the module reads or writes through its constructor (a provider interface, an access object, a `UserGate`), so a test can pass a fake.
 2. **Override `offered` or `userText` if needed.**
    - `offered`: the tool names this run should show the model (default: all of `specs`). Use it for tools that only make sense sometimes; `run` must still refuse a call to a tool it did not offer.
-   - `userText`: tools whose output is only the user's own words or the phone's own state. Any other output marks the run as having read third-party text, which makes memories guesses and sends always confirm.
+   - `userText`: tools whose output is only the user's own words or the phone's own state. Any other output marks the run as having read third-party text, which makes memories guesses.
    - Anything risky (sending, deleting, paying) must ask through the gate it got from `ToolDeps` (`gate` always asks, `confirming` follows the user's send setting).
 3. **Register it with one line in `ToolRegistry.modules`, just above `ConnectorModule`.** The tool list is part of the prompt cache, so do not reorder existing modules. A module that needs the Android `Context` takes `d.context`, which is null in unit tests:
 

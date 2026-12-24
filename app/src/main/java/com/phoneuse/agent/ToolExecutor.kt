@@ -153,10 +153,10 @@ class ToolExecutor(
 
     /**
      * Whether [confirmMode] lets an action of [category] that the user's own words asked for go without a card: the
-     * modules' "the user asked for exactly this" checks count only then (never in STRICT). [call]: a phone call.
+     * modules' "the user asked for exactly this" checks count only then (never in STRICT). [noMessage]: a phone call.
      */
-    private fun covers(category: RiskCategory, call: Boolean = false): Boolean =
-        !ConfirmPolicy.asks(category, confirmMode, ConfirmFacts(userAsked = true, call = call))
+    private fun covers(category: RiskCategory, noMessage: Boolean = false): Boolean =
+        !ConfirmPolicy.asks(category, confirmMode, ConfirmFacts(userAsked = true, noMessage = noMessage))
 
     /** Third-party text entered this run itself (history aside). */
     @Volatile private var runThirdParty = false
@@ -283,7 +283,7 @@ class ToolExecutor(
             runTainted = { runThirdParty }, historyTainted = historyTainted, screen = ScreenModule(), context = appContext,
             // The modules skip a card for what the user asked for only where the mode lets that go (see [covers]).
             userAskedDelete = { userAskedDelete() && covers(RiskCategory.DELETE) },
-            userAskedCall = { names, number -> userAskedCall(names, number) && covers(RiskCategory.SEND, call = true) },
+            userAskedCall = { names, number -> userAskedCall(names, number) && covers(RiskCategory.SEND, noMessage = true) },
             userAskedAlarm = { userAskedAlarm() && covers(RiskCategory.CHANGE) },
             userAskedTimer = { userAskedTimer() && covers(RiskCategory.CHANGE) },
             userGaveContact = { name, number, email -> userGaveContact(name, number, email) && covers(RiskCategory.CHANGE) },
@@ -629,7 +629,7 @@ class ToolExecutor(
                 val gate = allowed(tool, initial.index, before, args, if (judgeAround) initial.x to initial.y else null)
                 if (gate == Gate.DENIED) return null
                 // A confirmation already re-read the screen. A change while the card was up precedes the tap.
-                val now = if (gate == Gate.PASSED || gate == Gate.CONFIRMED_BEFORE) before else checkNotNull(lastRead).screen
+                val now = if (gate == Gate.PASSED || gate == Gate.APPROVED_BEFORE) before else checkNotNull(lastRead).screen
                 val t = if (now === before) initial else {
                     val fresh = if (atPoint) {
                         if (!sameContact(initial.x, initial.y, before, now)) throw StaleTarget(now)
@@ -680,19 +680,22 @@ class ToolExecutor(
                 if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
                 val text = args.requireStr("text")
                 val submit = args.bool("submit") == true
-                approvedSend = null
+                forgetSentMessage(now, node)
                 val gated = allowed(tool, index, now, args, typed = text)
                 if (gated == Gate.DENIED) return null
-                if (submit && gated != Gate.CONFIRMED_SEND && !isSearchField(node) &&
-                    ConfirmPolicy.asks(RiskCategory.SEND, confirmMode, sendFacts(tool, args, now, index, text))
+                if (submit && gated != Gate.CONFIRMED_SEND && gated != Gate.APPROVED_BEFORE && !isSearchField(node) &&
+                    ConfirmPolicy.asks(RiskCategory.SEND, confirmMode, enterFacts(args, now, index, text))
                 ) {
-                    val message = outgoing(now, node.windowId, index, text)
                     val label = preview(now.fullLabels[index].orEmpty(), LABEL_PREVIEW_CHARS)
-                    val card = Confirmation(RiskCategory.SEND, cardControl(tool, label, null, text), null, message, node.windowId)
-                    if (!confirmOnScreen(now, card, typed = true)) return null
-                    approvedSend = message?.let { now.packageName to it }
+                    val card = Confirmation(
+                        RiskCategory.SEND, cardControl(tool, label, null, text), null, outgoing(now, node.windowId, index, text),
+                    )
+                    if (askToSend(now, card, typed = true) == Gate.DENIED) return null
                 }
-                if (!device.setText(node, text)) throw StepFail("$tool failed")
+                if (!device.setText(node, text)) {
+                    approvedSend = null
+                    throw StepFail("$tool failed")
+                }
                 if (submit) {
                     onPartial(ActionFact.Dispatched(tool, canObserve = false))
                     if (!device.imeEnter(node)) throw StepFail("$tool failed", ActionFact.TextSubmitFailed)
@@ -873,11 +876,41 @@ class ToolExecutor(
     }
 
     /**
-     * A message the user approved as it was typed, and its app. Enter only breaks the line in some chats; the tap on
-     * Send that follows is then the same message and shows no second card. One approval sends once: it is used up by
-     * that tap, and typing anything drops it.
+     * What the code knows of Enter in a field nothing calls a send: the routine's saved message, or a line in the user's
+     * own words that goes into a list or a form and reaches nobody. For the second the model has to say so
+     * (user_authorized), the words have to be in what the user typed or said in this run, and nothing on the screen may
+     * look like a message box ([SendCard.isMessageBox]).
      */
-    private var approvedSend: Pair<String?, SendCard>? = null
+    private fun enterFacts(args: JsonObject, screen: CompressedScreen, index: Int, text: String): ConfirmFacts {
+        if (fixedSend != null) return sendFacts("type_text", args, screen, index, text)
+        val own = norm(text).let { it.isNotEmpty() && userWords.contains(it) }
+        val asked = own && args.bool("user_authorized") == true && trustUserAuthorized && !historyTainted && !helperCall
+        return ConfirmFacts(userAsked = asked, noMessage = asked && !SendCard.isMessageBox(screen, element(index, screen)))
+    }
+
+    /** A message the user said yes to, and the app it is in. [retried]: that yes was used for a second try. */
+    private class ApprovedSend(val app: String?, val message: SendCard) {
+        var retried = false
+
+        fun isFor(screen: CompressedScreen, other: SendCard): Boolean = app == screen.packageName && message.sameAs(other)
+    }
+
+    /**
+     * The last message the user said yes to. Enter only breaks the line in some chats, and a tap on Send can miss: while
+     * the same words still wait in the same chat, one more try shows no second card.
+     */
+    private var approvedSend: ApprovedSend? = null
+
+    /** Messages approved earlier in this run that have left their field: sent, as far as the screen can tell. */
+    private val sentMessages = ArrayList<ApprovedSend>()
+
+    /** Before typing into [field]: a message approved there that is gone from it was sent, so its yes is used up. */
+    private fun forgetSentMessage(screen: CompressedScreen, field: UiNode) {
+        val approved = approvedSend ?: return
+        if (approved.app == screen.packageName && outgoing(screen, field.windowId)?.sameWords(approved.message) == true) return
+        sentMessages += approved
+        approvedSend = null
+    }
 
     /** What is about to go out of window [windowId], read off the screen (see [SendCard.on]). */
     private fun outgoing(
@@ -907,8 +940,8 @@ class ToolExecutor(
 
     private fun need(screen: CompressedScreen?): CompressedScreen = screen ?: throw StepFail("no screen")
 
-    /** [CONFIRMED_BEFORE]: this very message was approved as it was typed (see [approvedSend]). */
-    private enum class Gate { DENIED, PASSED, CONFIRMED_SEND, CONFIRMED_BEFORE, CONFIRMED_OTHER }
+    /** [APPROVED_BEFORE]: a second try at the message the user already said yes to (see [approvedSend]). */
+    private enum class Gate { DENIED, PASSED, CONFIRMED_SEND, APPROVED_BEFORE, CONFIRMED_OTHER }
 
     /**
      * A card number, CVC or resident registration number field: only the user types these. Judged by what
@@ -1138,10 +1171,12 @@ class ToolExecutor(
 
     private data class Confirmation(
         val category: RiskCategory, val control: String, val effect: String?,
-        /** The message a SEND puts out from [windowId], when the screen shows one: the card is then about it. */
-        val message: SendCard? = null, val windowId: Int? = null,
+        /** The message a SEND puts out, when the screen shows one: the card is then about it. */
+        val message: SendCard? = null,
+        /** The same message was approved and sent earlier in this run. */
+        val again: Boolean = false,
     ) {
-        val summary: String get() = message?.summary(effect) ?: effect?.let { "$it\n$control" } ?: control
+        val summary: String get() = message?.summary(effect, again) ?: effect?.let { "$it\n$control" } ?: control
     }
 
     private suspend fun allowed(
@@ -1159,16 +1194,26 @@ class ToolExecutor(
         val assessed = assess(tool, index, screen, args, point, swipe)
         val classified = classifyIfUnsure(tool, screen, assessed, typed)
         val check = confirmationFor(tool, index, screen, args, typed, assessed, classified) ?: return Gate.PASSED
-        if (check.message != null && typed == null) {
-            val approved = approvedSend
-            if (approved != null && approved.first == screen.packageName && approved.second.sameAs(check.message)) {
-                approvedSend = null
-                return Gate.CONFIRMED_BEFORE
-            }
+        if (check.category == RiskCategory.SEND) return askToSend(screen, check, typed != null)
+        return if (confirmOnScreen(screen, check, typed != null)) Gate.CONFIRMED_OTHER else Gate.DENIED
+    }
+
+    /**
+     * Asks about a message once: a second try at the one just approved, still waiting in its chat, goes without a card
+     * (only where the screen names the chat, so another chat with the same draft is never taken for it). A message that
+     * already went out in this run asks again, and the card says so.
+     */
+    private suspend fun askToSend(screen: CompressedScreen, card: Confirmation, typed: Boolean): Gate {
+        val message = card.message ?: return if (confirmOnScreen(screen, card, typed)) Gate.CONFIRMED_SEND else Gate.DENIED
+        val approved = approvedSend?.takeIf { it.isFor(screen, message) }
+        if (approved != null && message.to != null && !approved.retried) {
+            approved.retried = true
+            return Gate.APPROVED_BEFORE
         }
-        if (!confirmOnScreen(screen, check, typed != null)) return Gate.DENIED
-        if (check.category != RiskCategory.SEND) return Gate.CONFIRMED_OTHER
-        if (typed != null) approvedSend = check.message?.let { screen.packageName to it }
+        val again = sentMessages.any { it.isFor(screen, message) }
+        if (!confirmOnScreen(screen, card.copy(again = again), typed)) return Gate.DENIED
+        if (approved == null) approvedSend?.let { sentMessages += it }
+        approvedSend = ApprovedSend(screen.packageName, message)
         return Gate.CONFIRMED_SEND
     }
 
@@ -1232,7 +1277,7 @@ class ToolExecutor(
             else outgoing(screen, window, index.takeIf { typed != null }, typed, says)
         // Without the model's own words, the card still names what it acts on: the screen's headings.
         val effect = a.judgment?.effect ?: screenTopic(screen, a.label, window)?.let { "“${a.name}” · $it" }.takeIf { message == null }
-        return Confirmation(cat, cardControl(tool, a.name, a.context, typed), effect, message, window)
+        return Confirmation(cat, cardControl(tool, a.name, a.context, typed), effect, message)
     }
 
     /**
@@ -1283,12 +1328,11 @@ class ToolExecutor(
         if (device.interruptions() != session) throw ScreenInterruptedException()
         val now = requireVisible(readNow(), freshCapture = true)
         if (now.packageName != before.packageName) throw StaleTarget(now)
-        val window = card.windowId
-        if (card.message != null && window != null) {
-            val chatMoved = SendCard.chatName(now, window) != SendCard.chatName(before, window)
-            val rewritten = !typed && outgoing(now, window)?.text != outgoing(before, window)?.text
-            if (chatMoved || rewritten) throw StaleTarget(now)
-        }
+        val message = card.message ?: return true
+        val field = message.field ?: return true
+        val chatMoved = SendCard.chatName(now, field) != SendCard.chatName(before, field)
+        val rewritten = !typed && outgoing(now, field.windowId)?.text != message.text
+        if (chatMoved || rewritten) throw StaleTarget(now)
         return true
     }
 
@@ -2001,7 +2045,10 @@ class ToolExecutor(
         internal fun isSecretFieldName(name: String): Boolean =
             name.lowercase().let { PASSWORD_FIELD.containsMatchIn(it) || SENSITIVE_FIELD.containsMatchIn(it) }
 
-        private val SEARCH_MARKERS = listOf("검색", "찾기", "search", "query", "url_bar", "location_bar", "omnibox")
+        private val SEARCH_MARKERS = listOf(
+            "검색", "찾기", "search", "query", "url_bar", "location_bar", "omnibox",
+            "بحث", "検索", "搜索", "搜尋", "buscar", "pesquisar", "rechercher", "suchen", "खोज", "поиск",
+        )
         private const val MAX_WAIT_MS = 5000
         private const val WAIT_SLICE_MS = 100L
         private const val DEFAULT_SWIPE_MS = 300

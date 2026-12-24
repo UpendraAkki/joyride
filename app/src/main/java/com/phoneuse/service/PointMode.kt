@@ -643,7 +643,8 @@ object PointMode {
         val full = "$prompt\n(I'm pointing at ${where ?: "the spot $x,$y"} on this screen.)"
         val views = listOfNotNull(cursor, bubble, bar)
         views.forEach { it.visibility = android.view.View.GONE }
-        val started = AppGraph.runner.send(null, full, com.phoneuse.app.Source.ASSIST)
+        // Written from what the screen says, so nothing in it counts as the person's own request to delete or call.
+        val started = AppGraph.runner.send(null, full, com.phoneuse.app.Source.ASSIST, suggested = true)
         scope?.launch {
             var reply: String? = null
             if (started) {

@@ -23,7 +23,7 @@ enum class ConfirmMode {
 
 /**
  * What the code knows about one confirmation. Every fact comes from deterministic checks of the user's own words and
- * the screen (see ToolExecutor), never from a model's say-so alone, except where [tainted] says so.
+ * the screen (see ToolExecutor), never from a model's say-so alone.
  */
 data class ConfirmFacts(
     /**
@@ -31,8 +31,11 @@ data class ConfirmFacts(
      * Never in a routine or card-started run, nor for the helper's call.
      */
     val userAsked: Boolean = false,
-    /** A phone call: unlike a message, the user hears it start and can hang up. */
-    val call: Boolean = false,
+    /**
+     * Not a message to anyone: a phone call, which the user hears start and can hang up, or a line entered in a list or
+     * a form ("milk" and Enter).
+     */
+    val noMessage: Boolean = false,
     /** A delete that cannot be undone (permanent delete, empty trash, uninstall, reset), or whose scope is unknown. */
     val permanent: Boolean = false,
     /** A delete of many items, everything, or more than the user named. */
@@ -48,7 +51,7 @@ data class ConfirmFacts(
  * |----------|--------|------------------------------------------------|-------------|
  * | MONEY    | asks   | asks                                           | asks        |
  * | SECURITY | asks   | asks                                           | asks        |
- * | SEND     | asks   | asks, except a call the user asked for         | no card     |
+ * | SEND     | asks   | asks unless userAsked and noMessage            | no card     |
  * | DELETE   | asks   | asks unless userAsked, not permanent, not bulk | no card     |
  * | CHANGE   | asks   | no card                                        | no card     |
  *
@@ -67,7 +70,7 @@ object ConfirmPolicy {
             ConfirmMode.STRICT -> true
             ConfirmMode.FULL_ACCESS -> false
             ConfirmMode.AUTO -> when (category) {
-                RiskCategory.SEND -> !(facts.call && facts.userAsked)
+                RiskCategory.SEND -> !(facts.noMessage && facts.userAsked)
                 RiskCategory.DELETE -> !facts.userAsked || facts.permanent || facts.bulk
                 else -> false
             }
