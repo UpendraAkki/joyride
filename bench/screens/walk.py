@@ -1,7 +1,7 @@
 """Walks through the app on an emulator like a new person would, against the stand-in server (fake_ai.py), and leaves
 pictures, videos and numbers in a folder:
 
-    python3 bench/screens/walk.py app-demo.apk out [first|work|looks]
+    python3 bench/screens/walk.py app-demo.apk out [first|work|looks|buy]
 
 The parts need nothing from each other, so each can have an emulator of its own.
 Never `uiautomator dump` while a task runs: it switches our accessibility service off for a moment and ends the task.
@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -587,6 +588,253 @@ def first_run_small():
     sh("setprop persist.sys.timezone UTC")
 
 
+def switch(**now):
+    """Opens or closes the stand-in's shop, and says which plan and how many used tasks this person starts with."""
+    urllib.request.urlopen("http://127.0.0.1:8787/switch?" + urllib.parse.urlencode(now)).read()
+
+
+def new_person(**shop):
+    switch(**shop)
+    sh(f"pm clear {APP}")
+    sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
+
+
+def ready_browser():
+    """Chrome as someone has it who uses it: without its welcome pages, which would come before the payment page."""
+    say(sh("pm list packages | grep -iE 'chrome|browser'"))
+    sh("echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line")
+    sh("chmod 644 /data/local/tmp/chrome-command-line")
+    sh("am set-debug-app --persistent com.android.chrome")
+    sh("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS")
+
+
+def on_top():
+    """The app whose window has the focus, without a look at the screen (that would switch our service off for a moment)."""
+    found = re.search(r"mCurrentFocus=Window\{\S+ \S+ ([^/\s}]+)", sh("dumpsys window"))
+    return found.group(1) if found else ""
+
+
+def pay(name, seconds=30):
+    """On the stand-in's payment page: one tap pays. Then nobody touches anything: the app has to come back by itself."""
+    before = count("paid")
+    shot(f"{name}-payment-page")
+    for _ in range(3):
+        touch(360, 800)  # The page's button fills its middle.
+        if wait_for("paid", before, 8):
+            break
+    else:
+        return problem("the payment page can't be paid on")
+    paid = time.time()
+    while time.time() < paid + seconds:
+        if on_top() == APP:
+            numbers[f"{name}: seconds from paying to being back in the app"] = round(time.time() - paid, 1)
+            time.sleep(1.5)
+            return shot(f"{name}-paid")
+        time.sleep(0.5)
+    problem("after paying, the app doesn't come back by itself")
+    open_app()
+
+
+def to_checkout(button):
+    before = count("pay page")
+    if not tap(button):
+        return False
+    if not wait_for("pay page", before, 25):
+        problem("the payment page doesn't open")
+        shot("no-payment-page")
+        return False
+    time.sleep(2.5)
+    return True
+
+
+def buy_instead_of_a_key():
+    """Someone in the first run who would rather pay than fetch a key: from the key page to a plan that works."""
+    ready_browser()
+    switch(sales="on")
+    open_app()
+    if not tap("Let's go", 25):
+        return
+    time.sleep(1.5)
+    service_on()
+    tap("Skip this", 20)
+    time.sleep(2.5)
+    shot("key-page-while-on-sale")
+    at = find("Skip the key with Pro", 8)
+    if at is None:
+        return problem("the key page doesn't offer the way without a key")
+    time.sleep(1)
+    fetch = record("plans-open", 5)
+    time.sleep(1)
+    touch(*at)
+    time.sleep(2.5)
+    shot("plans")
+    fetch()
+    # The two plans side by side, filmed: this is where people compare, so it has to be smooth.
+    pro, plus, monthly = find("Pro"), find("Plus"), find("Monthly")
+    if not (pro and plus and monthly):
+        return problem("the plans to choose from are not all there")
+    fetch = record("plans-compare", 10)
+    time.sleep(1)
+    touch(*plus)
+    time.sleep(1.5)
+    shot("plans-plus")
+    touch(*pro)
+    time.sleep(1.5)
+    touch(*monthly)
+    time.sleep(1)
+    shot("plans-pro-monthly")
+    fetch()
+    tap("Yearly")
+    if not to_checkout("Get Pro"):
+        return
+    # Having a look first is allowed: back in the app it says what is going on.
+    sh("input keyevent BACK")
+    if not find("Waiting for your payment", 12):
+        problem("back without having paid, the app doesn't say what it waits for")
+    shot("waiting-for-the-payment")
+    if to_checkout("Open the payment page"):
+        time.sleep(3)  # The service comes back after the look at the screen.
+        pay("pro")
+    if not find("Pro is on!", 15):
+        problem("a paid plan isn't shown as on")
+    shot("pro-is-on")
+    tap("Let's go")
+    time.sleep(2)
+    if not find("You're all set", 10):
+        problem("with Pro bought on the key page, the first run doesn't go on")
+    shot("all-set-with-pro")
+    tap("Look around first")
+    time.sleep(2)
+    shot("home-with-pro")
+
+
+def open_settings(row):
+    open_app()
+    if not tap("Menu and chats") or not tap("Settings"):
+        return False
+    time.sleep(1.5)
+    at = scroll_to(row)
+    if at is None:
+        problem(f"Settings has no '{row}'")
+        shot("settings-without-it")
+        return False
+    shot("settings-plan-row")
+    touch(*at)
+    time.sleep(1.8)
+    return True
+
+
+def my_plan():
+    """What someone with a plan finds in Settings: how it goes on, its code, and the way to change or cancel it."""
+    if not open_settings("Pro · Yearly"):
+        return
+    shot("my-plan")
+    before = count("portal")
+    if tap("Change or cancel") and not wait_for("portal", before, 25):
+        problem("the page to change or cancel a plan doesn't open")
+    time.sleep(2)
+    shot("change-or-cancel")
+    sh("input keyevent BACK")
+    time.sleep(1.5)
+    if tap("See all plans"):
+        time.sleep(1.5)
+        shot("all-plans-with-mine")
+    tap("Close")
+    time.sleep(1)
+
+
+def used_up_then_bought():
+    """The free tasks are used up while plans are on sale: they open by themselves, and the one-time plan ends at the key."""
+    new_person(sales="on", used=3)
+    quick_start()
+    before = count("used up")
+    fetch = ask("check my battery", "used-up-on-sale", 14)
+    if fetch is None:
+        return
+    if not wait_for("used up", before, 15):
+        problem("a fourth free task was not refused")
+    fetch()
+    if not find("Let's keep going!", 8):
+        problem("with the free tasks used up, the plans don't open by themselves")
+    shot("plans-when-used-up")
+    tap("Plus")
+    time.sleep(1)
+    tap("Once, for good")
+    time.sleep(0.8)
+    shot("plans-once")
+    if to_checkout("Get Plus"):
+        time.sleep(3)
+        pay("once")
+    if not find("Plus is on!", 15):
+        problem("the plan for good isn't shown as on")
+    shot("plus-is-on")
+    if tap("Get my free key"):
+        time.sleep(2)
+        shot("key-after-plus")
+
+
+def bring_back():
+    """A new phone: a wrong code says so, the right one brings the plan."""
+    new_person(sales="on")
+    quick_start()
+    if not open_settings("Do more with a plan"):
+        return
+    shot("plans-from-settings")
+    if not tap("Bring my plan back"):
+        return
+    time.sleep(1.5)
+    shot("code-page")
+    for code, says in (("pay_Wrong999", "I don't know this code"), ("pay_Restore1234", "Welcome back!")):
+        at = find("Your plan's code", 6)
+        if at is None:
+            return problem("no box for the plan's code")
+        touch(*at)
+        time.sleep(1)
+        sh("input keyevent MOVE_END " + "DEL " * 20)  # What was there before.
+        sh(f"input text {code}")
+        time.sleep(0.8)
+        tap("Bring it back")
+        if not find(says, 12):
+            problem(f"the code {code} doesn't end in '{says}'")
+        shot("code-" + ("wrong" if "Wrong" in code else "right"))
+    sh("input keyevent BACK")
+
+
+def plans_everywhere():
+    """The page people pay on, in the dark, on a small phone with large text, and in the other languages."""
+    new_person(sales="on")
+    quick_start()
+    if not open_settings("Do more with a plan"):
+        return
+    small = "wm size 720x1280 && wm density 320 && settings put system font_scale 1.3"
+    normal = "wm size reset && wm density reset && settings put system font_scale 1.0"
+    for name, on, off in (
+        ("dark", "cmd uimode night yes", "cmd uimode night no"),
+        ("small-phone-large-text", small, normal),
+        ("arabic", f"cmd locale set-app-locales {APP} --locales ar", f"cmd locale set-app-locales {APP} --locales ''"),
+        ("korean", f"cmd locale set-app-locales {APP} --locales ko", f"cmd locale set-app-locales {APP} --locales ''"),
+    ):
+        sh(on)
+        time.sleep(4)
+        shot(f"plans-{name}")
+        if "small" in name:
+            sh("input swipe 360 800 360 300 400")
+            time.sleep(1)
+            shot(f"plans-{name}-below")
+        sh(off)
+        time.sleep(2)
+    # The page's way back in, wherever someone is.
+    sh("input keyevent HOME")
+    time.sleep(1)
+    sh("am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d dothis://paid")
+    time.sleep(2)
+    if on_top() != APP:
+        problem("the return page's button doesn't open the app")
+    if count("no shop"):
+        problem("the app doesn't say which shop it is from")
+    counting("plans_shown", "plan_picked", "begin_checkout", "checkout_back", "plan_started", "restore_tapped", "plans_closed")
+
+
 def speed():
     sh(f"cmd package compile -m speed-profile -f {APP}", timeout=180)
     times = []
@@ -615,6 +863,7 @@ PARTS = {
     "first": (first_run, first_task, key_page, home),
     "work": (quick_start, thinking, question, approval, used_up),
     "looks": (quick_start, stop, settings_pages, small_and_large, first_run_small, speed),
+    "buy": (buy_instead_of_a_key, my_plan, used_up_then_bought, bring_back, plans_everywhere),
 }
 for part in (install, *(PARTS[PART] if PART else sum(PARTS.values(), ())), crashes):
     scene(part)

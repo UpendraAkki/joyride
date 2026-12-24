@@ -4,14 +4,17 @@ written list of moves. No real server, AI or key is touched, so the check costs 
 A build made with -PhostedBase=http://10.0.2.2:8787/v1/ talks to it from the emulator.
 """
 import json
+import pathlib
 import re
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 PORT = 8787
 LIMIT = 3
+HERE = f"http://10.0.2.2:{PORT}"  # this computer, as the emulator calls it
 SETTINGS = "com.android.settings"
 
 # What the "AI" does for a request that contains the words: open an app, tap what starts with a label (scrolling down
@@ -52,6 +55,30 @@ log = []          # what happened, for walk.py: (seconds, kind, text)
 tasks = {}        # task id -> [script, next move, scrolls for this move]
 used = set()      # task ids that count as a free task
 started = time.time()
+
+# The shop: walk.py opens and empties it with /switch. A checkout is paid with one tap on its page; no money anywhere.
+shop = {"sales": False, "bought": None, "opened": {}, "paid": set()}
+RESTORES = "pay_Restore1234"
+RETURN_PAGE = pathlib.Path(__file__).resolve().parents[2] / "server" / "src" / "page.ts"
+
+
+def bought(product, code):
+    once = product == "dothis_own_it"
+    return {"product": product, "shop": "web", "code": code, "goes_on": "for_good" if once else "renews",
+            **({} if once else {"at": "2027-12-24T10:00:00.000Z"})}
+
+
+def page(title, body):
+    return ('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>{title}</title><style>body{{margin:0;font:18px sans-serif;text-align:center}}"
+            "a{position:fixed;left:8%;right:8%;top:30%;height:40%;background:#1a7f37;color:#fff;font-size:30px;border-radius:20px;"
+            f"display:flex;align-items:center;justify-content:center;text-decoration:none}}</style><h2>{title}</h2>{body}")
+
+
+def return_page():
+    """The real one, out of the server's source."""
+    html = re.search(r"const html = `(.*?)`;", RETURN_PAGE.read_text(encoding="utf-8"), re.S).group(1)
+    return html.replace("${title}", "Thank you!").replace("${line}", "Your plan is on. Go back to the app and just say what you need.")
 
 
 def note(kind, text=""):
@@ -139,16 +166,54 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def usage(self):
-        return {"plan": "trial", "used": min(len(used), LIMIT), "limit": LIMIT, "resets_at": None, "sales": False}
+    def html(self, text):
+        data = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def usage(self, **also):
+        mine = shop["bought"]
+        view = {"plan": "trial", "used": min(len(used), LIMIT), "limit": LIMIT, "resets_at": None, "sales": shop["sales"]}
+        if mine:
+            pro = mine["product"].startswith("dothis_pro")
+            view.update(plan="pro" if pro else "plus", used=len(used) if pro else 0, limit=300 if pro else 0,
+                        resets_at="2027-01-01T00:00:00.000Z" if pro else None, bought=mine)
+        return {**view, **also}
 
     def do_GET(self):
-        path = self.path.split("?")[0]
+        address = urlsplit(self.path)
+        path = address.path
         if path == "/log":
             with log_lock:
                 return self.answer(log)
+        if path == "/switch":
+            now = {k: v[0] for k, v in parse_qs(address.query, keep_blank_values=True).items()}
+            shop["sales"] = now.get("sales") == "on"
+            shop["bought"] = bought(now["bought"], "sub_Test12345") if now.get("bought") else None
+            used.clear()
+            used.update(f"before-{i}" for i in range(int(now.get("used", 0))))
+            note("switch", address.query)
+            return self.answer(self.usage())
+        if path.startswith("/pay/"):
+            checkout = path.split("/")[2]
+            if path.endswith("/done"):
+                shop["paid"].add(checkout)
+                product = shop["opened"][checkout]
+                shop["bought"] = bought(product, ("pay_" if product == "dothis_own_it" else "sub_") + checkout.replace("_", ""))
+                note("paid", product)
+                return self.html(return_page())
+            note("pay page", shop["opened"].get(checkout, "unknown"))
+            return self.html(page("Stand-in checkout", f'<p>{shop["opened"].get(checkout)}</p><a href="/pay/{checkout}/done">Pay</a>'))
+        if path == "/portal":
+            note("portal")
+            return self.html(page("Stand-in receipts", f"<p>{RESTORES}</p>"))
         if path == "/v1/config":
-            return self.answer({"sales": False})
+            if self.headers.get("X-Shop") != "web":
+                note("no shop", str(self.headers.get("X-Shop")))
+            return self.answer({"sales": shop["sales"], "prices": None, "portal": HERE + "/portal"})
         if path == "/v1/usage":
             return self.answer(self.usage())
         if path == "/v1/openai/models":
@@ -158,6 +223,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         path = self.path.split("?")[0]
+        if path in ("/v1/checkout", "/v1/checkout/check", "/v1/restore", "/v1/manage"):
+            return self.sell(path, json.loads(body or b"{}"))
         if path == "/v1/register":
             note("register")
             return self.answer({"token": "stand-in", "install_id": "stand-in", **self.usage()})
@@ -166,11 +233,30 @@ class Handler(BaseHTTPRequestHandler):
         note("unknown", path)
         self.answer({"error": "not_found"}, 404)
 
+    def sell(self, path, asked):
+        if path == "/v1/checkout":
+            if not shop["sales"]:
+                return self.answer({"error": "not_on_sale"}, 403)
+            checkout = f"cks_{len(shop['opened']) + 1}abc"
+            shop["opened"][checkout] = asked["productId"]
+            note("checkout", asked["productId"])
+            return self.answer({"id": checkout, "url": f"{HERE}/pay/{checkout}"})
+        if path == "/v1/checkout/check":
+            return self.answer(self.usage(done=asked["id"] in shop["paid"]))
+        if path == "/v1/restore":
+            note("restore", asked["code"])
+            if asked["code"] != RESTORES:
+                return self.answer({"error": "unknown_code"}, 404)
+            shop["bought"] = bought("dothis_own_it", RESTORES)
+            return self.answer(self.usage())
+        note("manage")
+        return self.answer({"url": HERE + "/portal"})
+
     def chat(self, request):
         names = {t["function"]["name"] for t in request.get("tools") or []}
         task = self.headers.get("X-Task-Id") or "none"
         if "open_app" in names:
-            if task not in used and len(used) >= LIMIT:
+            if task not in used and not shop["bought"] and len(used) >= LIMIT:
                 note("used up")
                 return self.answer({"error": "limit", **self.usage()}, 402)
             used.add(task)
