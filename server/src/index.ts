@@ -249,9 +249,9 @@ async function register(req: Request, env: Env, now: number): Promise<Response> 
   return Response.json({ token, install_id: installId, ...usageView("trial", used, limits, now), sales });
 }
 
-async function usage(c: Caller, env: Env, now: number): Promise<Response> {
+async function usage(c: Caller, env: Env, now: number, also: Record<string, unknown> = {}): Promise<Response> {
   const used = await store.tasksUsed(env.DB, c.owner, c.period);
-  const body: Record<string, unknown> = { ...usageView(c.plan, used, limitsOf(env), now), sales: onSale(env, c.shop) };
+  const body: Record<string, unknown> = { ...usageView(c.plan, used, limitsOf(env), now), sales: onSale(env, c.shop), ...also };
   if (c.plan !== "trial" && c.install.plan_expires_at) body.expires_at = new Date(c.install.plan_expires_at).toISOString();
   const bought = c.install.purchase_token ? await store.getPurchase(env.DB, c.install.purchase_token) : null;
   if (bought) body.bought = boughtView(bought, c.plan !== "trial");
@@ -272,10 +272,10 @@ function boughtView(p: store.PurchaseRow, on: boolean): Record<string, unknown> 
   return { ...view, goes_on: "renews", at: at(p.expires_at - (web ? WEB_GRACE_MS : 0)) };
 }
 
-/** The usage of an install whose purchases have just changed. */
-async function usageNow(c: Caller, env: Env, now: number): Promise<Response> {
+/** The usage of an install whose purchases have just changed, with whatever else the answer says. */
+async function usageNow(c: Caller, env: Env, now: number, also: Record<string, unknown> = {}): Promise<Response> {
   const install = (await store.getInstall(env.DB, c.installId)) ?? c.install;
-  return usage(await callerOf(install, c.shop, now), env, now);
+  return usage(await callerOf(install, c.shop, now), env, now, also);
 }
 
 async function purchase(req: Request, c: Caller, env: Env, now: number): Promise<Response> {
@@ -351,8 +351,10 @@ async function webRoute(path: string, req: Request, c: Caller, env: Env, now: nu
     if (typeof body.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.id)) return err(400, "bad_checkout");
     const paymentId = await checkoutPayment(shop, body.id);
     const bought = paymentId ? await lookUp(shop, { paymentId }, now) : null;
-    if (bought?.installId === c.installId) await noteWeb(env, shop, bought, now);
-    return usageNow(c, env, now);
+    const mine = bought?.installId === c.installId;
+    if (bought && mine) await noteWeb(env, shop, bought, now);
+    // Whether this very checkout is paid: someone who changes plans had one before, too.
+    return usageNow(c, env, now, { done: mine && bought.status.active });
   }
   if (path === "/v1/restore") {
     const ids = idsOf(typeof body.code === "string" ? body.code.trim() : "");

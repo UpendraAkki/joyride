@@ -928,7 +928,7 @@ class AgentRunner(
             guarded("usage log") { usage.record(kind, count = calls) }
         }
         scope.launch { followUsage(e.failureCode, answered = calls > 0 && e.outcome == RunOutcome.FINISHED) }
-        // Time the person didn't spend doing it by hand: the paywall leads with it.
+        // Time the person didn't spend doing it by hand: the plans say it when the free tasks are used up.
         if (e.outcome == RunOutcome.FINISHED && e.deviceUsed && !e.cancelled) {
             guarded("time saved") { TimeSaved.add(context, e.runSteps.size) }
         }
@@ -1061,7 +1061,7 @@ class AgentRunner(
     /**
      * [automaticBackend] for unattended background jobs (notification analysis, the widget's brief, the briefing's
      * weather): never our hosted AI. It counts tasks by id and such a job has no run of its own, so every wake would
-     * count as a new trial or Pro task, and a 402 there would open the paywall over whatever the person is doing.
+     * count as a new trial or Pro task, and a 402 there would open the plans over whatever the person is doing.
      * On the person's own key they keep working.
      */
     internal suspend fun unattendedBackend(): ModelBackend? = automaticBackend()?.takeUnless { it.hosted }
@@ -1180,7 +1180,7 @@ class AgentRunner(
         )
 
         /** Our server's answers whose way on is the person's own free key. */
-        private val NEEDS_KEY = setOf(ModelException.HOSTED_TRIAL_OVER, ModelException.HOSTED_BYOK)
+        private val NEEDS_KEY = setOf(ModelException.HOSTED_TRIAL_OVER, ModelException.HOSTED_BYOK, ModelException.HOSTED_LIMIT)
         val CANCELLED: String get() = tr("Stopped", "중단됨")
         val ERROR: String get() = tr("Something went wrong", "오류가 발생했어요")
     }

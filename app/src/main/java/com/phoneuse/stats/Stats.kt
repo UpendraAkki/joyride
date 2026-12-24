@@ -126,21 +126,22 @@ object Stats {
 
     fun online(context: Context): Boolean = context.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
 
-    private fun decide(context: Context, yes: Boolean?) {
+    private suspend fun decide(context: Context, yes: Boolean?) {
         _allowed.value = yes
-        try {
-            when (yes) {
-                true -> {
-                    GoogleSink.open(context)?.let(counter::open)
-                    keepFirsts(context)
-                }
-                false -> counter.close()
-                null -> Unit
-            }
+        val sink = try {
+            if (yes == false) counter.close()
+            if (yes == true) GoogleSink.open(context) else null
         } catch (e: Exception) {
             // Counting must never be in the way of the app.
             Log.w("Stats", "counting is off: ${e.javaClass.simpleName}")
-        }
+            null
+        } ?: return
+        // It drops the first screen while it still takes the app to be in the background.
+        delay(SETTLE_MS)
+        // A no that came meanwhile holds.
+        if (_allowed.value != true) return
+        counter.open(sink)
+        keepFirsts(context)
     }
 
     private fun trait(trait: Trait, word: String) = counter.trait(trait.name.lowercase(), word)
@@ -155,4 +156,5 @@ object Stats {
 
     private const val ALLOWED = "allowed"
     private const val START_AFTER_MS = 1_500L
+    private const val SETTLE_MS = 400L
 }

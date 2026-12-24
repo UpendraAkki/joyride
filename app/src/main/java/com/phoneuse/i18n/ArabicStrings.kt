@@ -15,6 +15,7 @@ object ArabicStrings {
             putAll(arabicSettings)
             putAll(arabicStart)
             putAll(arabicWork)
+            putAll(arabicPlans)
         }
     }
 
@@ -62,6 +63,9 @@ object ArabicStrings {
         Template(Regex("(\\d{1,9}) free left")) { "بقي ${it.groupValues[1]} مجاناً" },
         Template(Regex("(\\d{1,9}) left")) { "بقي ${it.groupValues[1]}" },
         Template(Regex("(\\d{1,9}) today")) { "${it.groupValues[1]} اليوم" },
+        Template(Regex("Starts over on (.+)\\. Until then your own free key keeps me going\\.")) {
+            "يبدأ من جديد في ${it.groupValues[1]}. حتى ذلك الحين أواصل بمفتاحك المجاني."
+        },
         Template(Regex("Starts over on (.+)")) { "يبدأ من جديد في ${it.groupValues[1]}" },
         Template(Regex("It starts over today at (.+)\\.")) { "يبدأ من جديد اليوم الساعة ${it.groupValues[1]}." },
         Template(Regex("It starts over tomorrow at (.+)\\.")) { "يبدأ من جديد غداً الساعة ${it.groupValues[1]}." },
@@ -71,6 +75,32 @@ object ArabicStrings {
         Template(Regex("Your install ID: (.+) \\(tap to copy\\)")) { "معرّف التثبيت: ${it.groupValues[1]} (انقر للنسخ)" },
         Template(Regex("Our server didn't answer \\((\\d+)\\)\\. Try again in a minute\\.")) {
             "لم يستجب خادمنا (${it.groupValues[1]}). حاول مرة أخرى بعد دقيقة."
+        },
+        // the plans
+        Template(Regex("Your free tasks are done, and I've saved you about (.+) so far\\. Choose how we go on\\.")) {
+            "انتهت مهامك المجانية، ووفّرت عليك نحو ${part(it.groupValues[1])} حتى الآن. اختر كيف نواصل."
+        },
+        Template(Regex("(\\d{1,9}) hours")) {
+            plural(it.groupValues[1].toInt(), "ساعة واحدة", "ساعتان", "ساعات", "ساعة")
+        },
+        Template(Regex("(\\d{1,9}) h (\\d{1,2}) min")) { "${it.groupValues[1]} س ${it.groupValues[2]} د" },
+        Template(Regex("You've saved (\\d{1,9}) shortcuts, as many as are free\\. They keep working either way\\.")) {
+            "حفظت ${plural(it.groupValues[1].toInt(), "اختصاراً واحداً", "اختصارين", "اختصارات", "اختصاراً")}، وهو العدد المجاني. ستبقى تعمل في كل الأحوال."
+        },
+        Template(Regex("(\\d{1,9}) tasks every month")) { "${it.groupValues[1]} مهمة كل شهر" },
+        Template(Regex("(.+) a year until you cancel, whenever you like\\.")) { "${it.groupValues[1]} في السنة حتى تلغي، متى شئت." },
+        Template(Regex("(.+) a month until you cancel, whenever you like\\.")) { "${it.groupValues[1]} في الشهر حتى تلغي، متى شئت." },
+        Template(Regex("(.+) once\\. No subscription, nothing more to pay\\.")) { "${it.groupValues[1]} مرة واحدة. بلا اشتراك ولا مدفوعات أخرى." },
+        Template(Regex("(.*\\d.*) a month")) { "${it.groupValues[1]} في الشهر" },
+        Template(Regex("Later (.*\\d.*)")) { "لاحقاً ${it.groupValues[1]}" },
+        Template(Regex("Save (\\d{1,2})%")) { "وفّر ${it.groupValues[1]}%" },
+        Template(Regex("Ends on (.+)")) { "تنتهي في ${it.groupValues[1]}" },
+        Template(Regex("Renews on (.+)")) { "تتجدد في ${it.groupValues[1]}" },
+        // The plan's name comes in already translated.
+        Template(Regex("Get (برو|بلس)")) { "احصل على ${it.groupValues[1]}" },
+        Template(Regex("(برو|بلس) is on!")) { "تم تفعيل ${it.groupValues[1]}!" },
+        Template(Regex("You pay in your browser\\. The moment it's through, (.+) switches on here by itself\\.")) {
+            "تدفع في متصفحك. وما إن تتم العملية حتى تُفعَّل خطة ${it.groupValues[1]} هنا تلقائياً."
         },
     )
 

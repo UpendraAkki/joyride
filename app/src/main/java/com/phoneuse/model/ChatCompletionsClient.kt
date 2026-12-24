@@ -253,10 +253,8 @@ class ChatCompletionsClient(
                 if (!response.isSuccessful) {
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
                     val (code, message) = errorOf(response.code, text)
-                    // Out of tasks: the plans. Not on the Own key plan, which they already bought (they need their key).
-                    if (response.code == 402 && hosted && code != ModelException.HOSTED_BYOK && code != ModelException.HOSTED_SETUP_LIMIT) {
-                        com.phoneuse.app.HostedPlan.limitReached()
-                    }
+                    // Out of free tasks: the plans. Whoever has one already gets a word in the chat instead.
+                    if (response.code == 402 && code == ModelException.HOSTED_TRIAL_OVER) com.phoneuse.plans.Plans.open(com.phoneuse.stats.Why.USED_UP)
                     throw ModelException(response.code, message, retryAfterMs = retryAfterMs(response.header("Retry-After"), text), code = code)
                 }
                 val source = response.body?.source()

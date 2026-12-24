@@ -97,8 +97,11 @@ import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.chat.EFFORT_OPTIONS
 import com.phoneuse.ui.chat.FAST_MODE_LABEL
 import com.phoneuse.ui.chat.REASONING_EFFORT_LABEL
+import com.phoneuse.plans.PlanWords
+import com.phoneuse.plans.Plans
 import com.phoneuse.stats.Place
 import com.phoneuse.stats.Stats
+import com.phoneuse.stats.Why
 import com.phoneuse.ui.chat.modelDisplayName
 import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.theme.ButtonKind
@@ -257,11 +260,18 @@ fun SettingsScreen(
             SettingsPage.MAIN -> Page(tr("Settings", "설정"), onBack, mainScroll) {
                 AiCard(account, onOpenAi = { page = SettingsPage.AI }, onOpenUsage = onOpenUsage)
 
-                // Early access (no plans on sale yet): no Plans row at all.
-                if (HostedPlan.sales.collectAsState().value == true) {
+                // While no plans are on sale, only someone who has one sees this.
+                val plan by HostedPlan.bought.collectAsState()
+                val sales by HostedPlan.sales.collectAsState()
+                if (sales == true || plan != null) {
                     Section(tr("Plan", "요금제"))
                     Group {
-                        SubRow(tr("Plans", "요금제"), tr("Plus on your own key, Own it once, or Pro on our AI", "내 키로 플러스, 한 번 결제 평생 소장, 또는 우리 AI의 프로"), onClick = { HostedPlan.paywall.value = true }, first = true)
+                        SubRow(
+                            plan?.let { PlanWords.name(it.product) } ?: tr("Do more with a plan", "요금제로 더 많이"),
+                            plan?.let { PlanWords.goesOn(it) } ?: tr("As many shortcuts and routines as you like, or our AI with nothing to set up", "바로 하기와 루틴을 원하는 만큼, 또는 설정이 필요 없는 우리 AI"),
+                            onClick = { Plans.open(Why.SETTINGS) },
+                            first = true,
+                        )
                     }
                 }
 
@@ -1100,7 +1110,12 @@ private fun AiCard(account: AccountInfo, onOpenAi: () -> Unit, onOpenUsage: () -
     }
     // Nothing chosen yet: the first tasks run on ours by themselves.
     val fresh = !ready && com.phoneuse.app.AppGraph.settings.noAiChosen.collectAsState(false).value
+    val usage by HostedPlan.usage.collectAsState()
+    val pro = hosted && usage?.plan == "pro"
+    // Pro needs no key, until its month is used up.
+    val key = !ready || (hosted && (!pro || usage?.let { it.used >= it.limit } == true))
     val (title, sub) = when {
+        pro -> tr("Pro on our AI", "우리 AI로 프로") to tr("Nothing to set up. Just tell me what you need.", "설정할 건 없어요. 필요한 걸 말해 주세요.")
         fresh -> tr("Free tasks on our AI", "우리 AI로 무료 작업") to tr("Nothing to set up for the first ones. After that, your own free Gemini key keeps me going.", "처음 몇 번은 설정 없이 바로 돼요. 그다음은 내 무료 Gemini 키로 계속할 수 있어요.")
         !ready -> tr("No AI connected yet", "아직 연결한 AI가 없어요") to tr("I need one to think with. A free Gemini key does it.", "생각할 때 쓸 AI가 필요해요. 무료 Gemini 키면 충분해요.")
         hosted -> tr("Free tasks on our AI", "우리 AI로 무료 작업") to tr("With your own free Gemini key I can keep going.", "내 무료 Gemini 키를 넣으면 계속할 수 있어요.")
@@ -1118,9 +1133,9 @@ private fun AiCard(account: AccountInfo, onOpenAi: () -> Unit, onOpenUsage: () -
             Text(sub, fontSize = 13.5.sp, lineHeight = 19.sp, color = c.textSub)
         }
         if (ready || fresh) UsageSummary(onOpenUsage)
-        if (hosted || !ready) com.phoneuse.ui.setup.KeySetupButton()
+        if (key) com.phoneuse.ui.setup.KeySetupButton()
         TextLink(
-            if (hosted || !ready) tr("Use ChatGPT, Claude or another AI", "ChatGPT, Claude 등 다른 AI 쓰기") else tr("Change my AI", "AI 바꾸기"),
+            if (key) tr("Use ChatGPT, Claude or another AI", "ChatGPT, Claude 등 다른 AI 쓰기") else tr("Change my AI", "AI 바꾸기"),
             onOpenAi, Modifier.align(Alignment.CenterHorizontally),
         )
     }

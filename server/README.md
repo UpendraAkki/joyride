@@ -120,7 +120,7 @@ Auth: send the install token as `Authorization: Bearer <token>`. `x-goog-api-key
 | GET  | `/v1/usage` | `{plan, used, limit, resets_at, sales, expires_at?, bought?}`; `resets_at` is ISO time or null. `bought`: `{product, shop, code?, goes_on, at?}`, where `goes_on` is `renews` or `ends` (`at`), `for_good`, or `unpaid` (a renewal didn't go through) |
 | POST | `/v1/purchase` | body `{purchaseToken, productId}` after a Play purchase (renewals are re-checked by the server itself). Returns what `/v1/usage` does. Moves the subscription to this install (with its month's count); the previous install drops to trial. |
 | POST | `/v1/checkout` | body `{productId}`. Opens a web checkout: `{id, url}`. 403 `not_on_sale`, 409 `already_bought` |
-| POST | `/v1/checkout/check` | body `{id}`. Asks the web shop about that checkout and returns what `/v1/usage` does |
+| POST | `/v1/checkout/check` | body `{id}`. Asks the web shop about that checkout and returns what `/v1/usage` does, with `done`: whether it is paid |
 | POST | `/v1/restore` | body `{code}`: the ID of a payment (on the receipt) or subscription. Moves the plan to this install, like `/v1/purchase`. 404 `unknown_code`, 402 `purchase_inactive`; 10 per hour |
 | POST | `/v1/manage` | body `{}`. `{url}`: the web shop's page for this plan, signed in (receipts, card, cancel). 404 `nothing_bought` |
 | POST | `/v1/webhooks/dodo` | the web shop's messages, signed |

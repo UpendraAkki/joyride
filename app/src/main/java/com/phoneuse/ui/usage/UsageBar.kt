@@ -48,6 +48,9 @@ import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
 import com.phoneuse.app.HostedPlan
 import com.phoneuse.i18n.tr
+import com.phoneuse.plans.Plans
+import com.phoneuse.stats.Why
+import com.phoneuse.ui.paywall.SkipKeyButton
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.pu
@@ -177,8 +180,14 @@ fun UsageCard(meter: UsageMeter, modifier: Modifier = Modifier, onAddKey: (() ->
         UsageWords.sub(meter, System.currentTimeMillis(), ZoneId.systemDefault())?.let {
             Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
         }
-        if (onAddKey != null && meter.plan == UsageMeter.Plan.FREE_TASKS && (meter.low || meter.out)) {
-            PuButton(tr("Get my free key", "내 무료 키 받기"), onAddKey, Modifier.fillMaxWidth(), height = 50.dp, radius = 25.dp)
+        if (onAddKey != null && meter.plan != UsageMeter.Plan.OWN_KEY && (meter.low || meter.out)) {
+            PuButton(tr("Get my free key", "내 무료 키 받기"), onAddKey, Modifier.fillMaxWidth(), height = 52.dp, radius = 26.dp, fontSize = 16)
+            SkipKeyButton()
+        }
+        // The key's free amount is used up for today: Pro goes on at once.
+        val sales by HostedPlan.sales.collectAsState()
+        if (sales == true && meter.plan == UsageMeter.Plan.OWN_KEY && meter.out) {
+            PuButton(tr("Keep going with Pro", "프로로 계속하기"), { Plans.open(Why.DAY_USED_UP) }, Modifier.fillMaxWidth(), height = 52.dp, radius = 26.dp, fontSize = 16)
         }
     }
 }

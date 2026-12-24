@@ -89,7 +89,10 @@ object UsageWords {
         UsageMeter.Plan.FREE_TASKS ->
             if (m.out) tr("Add your own free key and I keep going.", "내 무료 키를 넣으면 계속할 수 있어요.")
             else tr("After these, your own free key keeps me going.", "그다음은 내 무료 키로 계속할 수 있어요.")
-        UsageMeter.Plan.PRO -> m.resetsAt?.let { tr("Starts over on ${day(it, zone)}", "${day(it, zone)}에 새로 시작해요") }
+        UsageMeter.Plan.PRO -> m.resetsAt?.let {
+            if (m.out) tr("Starts over on ${day(it, zone)}. Until then your own free key keeps me going.", "${day(it, zone)}에 새로 시작해요. 그때까지는 내 무료 키로 계속할 수 있어요.")
+            else tr("Starts over on ${day(it, zone)}", "${day(it, zone)}에 새로 시작해요")
+        }
         UsageMeter.Plan.OWN_KEY ->
             if (m.out && m.resetsAt != null) startsOver(m.resetsAt, now, zone)
             else tr("You're using your own AI, so there's no limit from us.", "내 AI를 쓰고 있어서 저희 쪽 제한은 없어요.")

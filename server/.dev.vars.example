@@ -3,3 +3,6 @@ GEMINI_API_KEY=your-gemini-key-for-local-testing
 TOKEN_SECRET=any-long-random-string-for-local-testing
 # One line of JSON, optional locally (purchase verification answers 503 without it).
 PLAY_SERVICE_ACCOUNT=
+# The web checkout, optional locally (its routes answer 503 without them). Test keys only.
+DODO_API_KEY=
+DODO_WEBHOOK_SECRET=

@@ -196,6 +196,7 @@ fun StorageScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         IconBtn(PuIcons.Close, tr("Delete this shortcut", "이 바로 하기 삭제"), {
                             scope.launch {
                                 AppGraph.memories.deleteRoute(r.id)
+                                com.phoneuse.app.HostedPlan.shortcutDeleted(context, r.task)
                                 tick++
                             }
                         })

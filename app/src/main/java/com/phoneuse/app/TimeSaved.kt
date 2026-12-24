@@ -1,14 +1,15 @@
 package com.phoneuse.app
 
 import android.content.Context
+import com.phoneuse.i18n.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * How much of the person's own time the bot has saved: each finished task that worked the phone counts what doing
- * it by hand would roughly take. The paywall leads with it ("DoThis has saved you 1h 12m"), so the ask is about
- * value already proven, not usage. Kept in preferences; an estimate, never shown as exact.
+ * it by hand would roughly take. The plans say it when the free tasks are used up ("I've saved you about 14 minutes so far"),
+ * so the ask is about value already proven, not usage. Kept in preferences; an estimate, never shown as exact.
  */
 object TimeSaved {
     /** Finding the app, getting started, checking the result: the part of any task by hand that is not the steps. */
@@ -44,16 +45,16 @@ object TimeSaved {
         }
     }
 
-    /** "1h 12m", "14m", or null under a minute (too little to lead with). */
+    /** "14 minutes", "1 h 12 min", or null under a minute (too little to speak of). */
     fun label(seconds: Long): String? {
         val minutes = seconds / 60
         if (minutes < 1) return null
         val h = minutes / 60
         val m = minutes % 60
         return when {
-            h == 0L -> "${m}m"
-            m == 0L -> "${h}h"
-            else -> "${h}h ${m}m"
+            h == 0L -> if (m == 1L) tr("a minute", "1분") else tr("$m minutes", "${m}분")
+            m == 0L -> if (h == 1L) tr("an hour", "1시간") else tr("$h hours", "${h}시간")
+            else -> tr("$h h $m min", "${h}시간 ${m}분")
         }
     }
 }

@@ -61,6 +61,9 @@ class UsageMeterTest {
         assertEquals("Starts over on January 1", UsageWords.sub(m, now, india))
         assertFalse(m.low)
         assertTrue(m.copy(used = 280).low)
+        // Used up, it also says what goes on until then.
+        val out = UsageMeter.of(true, HostedPlan.Usage("pro", 300, 300, reset), 0, 0L, now)!!
+        assertEquals("Starts over on January 1. Until then your own free key keeps me going.", UsageWords.sub(out, now, india))
     }
 
     @Test

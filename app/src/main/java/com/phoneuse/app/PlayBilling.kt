@@ -15,39 +15,39 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.phoneuse.i18n.tr
+import com.phoneuse.plans.Every
+import com.phoneuse.plans.Outcome
+import com.phoneuse.plans.Price
+import com.phoneuse.plans.Product
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
- * Google Play Billing for the plans (Plus and Pro subscriptions, and the one-time Own it), in one place for the paywall and the quiet check on app start
- * ([checkOnStart]). Each purchase goes to our server ([HostedPlan.confirmPurchase], which checks it with Google and
+ * Google Play Billing for the plans, in one place for buying ([com.phoneuse.plans.PlayShop]) and the quiet check on app
+ * start ([checkOnStart]). Each purchase goes to our server ([HostedPlan.confirmPurchase], which checks it with Google and
  * moves the plan), then is acknowledged: Google refunds a subscription not acknowledged within 3 days, and the server
  * extends a plan only when the app posts its purchase again after a renewal. Built on the application context so it
  * never holds an Activity; [close] it when done. [scope] runs the answers Play sends to the purchase listener.
  */
 class PlayBilling(context: Context, private val scope: CoroutineScope) {
-    /** How a purchase or a restore ended: [product] is active now; [message], when there is one, is for the person. */
-    data class Outcome(val product: String?, val message: String?)
-
     private val app = context.applicationContext
 
     @Volatile
     private var products: Map<String, ProductDetails> = emptyMap()
 
-    /** Play's own price for each loaded product, in the person's currency ("₹649.00"); empty until loaded. */
-    private val _prices = kotlinx.coroutines.flow.MutableStateFlow<Map<String, String>>(emptyMap())
-    val prices: kotlinx.coroutines.flow.StateFlow<Map<String, String>> = _prices
-
-    /** The purchase flow waiting for Play's answer. */
+    /** Google Play's purchase sheet is open, and waits here for how it ends. */
     @Volatile
-    private var done: ((Outcome) -> Unit)? = null
+    private var sheet: CompletableDeferred<Outcome>? = null
 
     private val connecting = Mutex()
 
@@ -57,11 +57,11 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         .enableAutoServiceReconnection()
         .build()
 
-    /** Connects and loads the plans' offers (subscriptions and the one-time Own it), which [buy] needs. */
-    suspend fun loadProducts() {
-        if (!ready()) return
+    /** Connects and loads the plans' offers, which [buy] needs. Google Play's own prices, in the person's currency. */
+    suspend fun loadProducts(): Map<Product, Price> {
+        if (!ready()) return emptyMap()
         products = query(SUBS, BillingClient.ProductType.SUBS) + query(ONE_TIME, BillingClient.ProductType.INAPP)
-        _prices.value = products.mapNotNull { (id, d) -> priceOf(d)?.let { id to it } }.toMap()
+        return Product.entries.mapNotNull { p -> products[p.id]?.let(::priceOf)?.let { p to it } }.toMap()
     }
 
     private suspend fun query(ids: List<String>, type: String): Map<String, ProductDetails> {
@@ -73,46 +73,64 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** The price Play shows: a one-time product's price, or a subscription's full (last) pricing phase. */
-    private fun priceOf(d: ProductDetails): String? =
-        d.oneTimePurchaseOfferDetails?.formattedPrice
-            ?: d.subscriptionOfferDetails?.firstOrNull()?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice
+    /** What is paid in the end: a one-time product's price, or a subscription's last pricing phase. */
+    private fun priceOf(d: ProductDetails): Price? =
+        d.oneTimePurchaseOfferDetails?.let { Price(it.priceAmountMicros, it.priceCurrencyCode) }
+            ?: d.subscriptionOfferDetails?.firstOrNull()?.pricingPhases?.pricingPhaseList?.lastOrNull()
+                ?.let { Price(it.priceAmountMicros, it.priceCurrencyCode) }
 
-    /** Opens Google Play's purchase sheet for [productId]; [onDone] is told how it ended. */
-    fun buy(activity: Activity, productId: String, onDone: (Outcome) -> Unit) {
-        val details = products[productId]
-        val oneTime = details?.productType == BillingClient.ProductType.INAPP
+    /** Opens Google Play's purchase sheet for [product] and waits for how it ends. */
+    suspend fun buy(activity: Activity, product: Product): Outcome {
+        if (products.isEmpty()) loadProducts()
+        val details = products[product.id]
+        val once = product.every == Every.ONCE
         val offer = details?.subscriptionOfferDetails?.firstOrNull()?.offerToken
-        if (details == null || (!oneTime && offer == null)) {
-            onDone(Outcome(null, tr("Plans aren't available in Google Play yet. Try again soon.", "아직 Google Play에서 요금제를 열 수 없어요. 잠시 뒤 다시 해 주세요.")))
-            return
+        if (details == null || (!once && offer == null)) {
+            return Outcome.None(tr("Google Play doesn't show the plans right now. Try again in a minute.", "지금 Google Play에서 요금제를 열 수 없어요. 잠시 뒤 다시 해 주세요."))
         }
-        done = onDone
-        val product = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
-            .apply { if (!oneTime) setOfferToken(offer!!) }.build()
-        val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(product)).build()
-        when (client.launchBillingFlow(activity, params).responseCode) {
-            BillingResponseCode.OK -> Unit
+        // A subscription they pay for already is changed, never paid beside the new one. Google counts what is left of it.
+        val mine = ownedOf(BillingClient.ProductType.SUBS).orEmpty().filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+        val item = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
+            .apply { if (!once) setOfferToken(offer!!) }.build()
+        val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(item)).apply {
+            val old = mine.firstOrNull { product.id !in it.products }
+            if (!once && old != null) {
+                setSubscriptionUpdateParams(
+                    BillingFlowParams.SubscriptionUpdateParams.newBuilder()
+                        .setOldPurchaseToken(old.purchaseToken)
+                        .setSubscriptionReplacementMode(BillingFlowParams.SubscriptionUpdateParams.ReplacementMode.WITH_TIME_PRORATION)
+                        .build(),
+                )
+            }
+        }.build()
+        val ends = CompletableDeferred<Outcome>()
+        sheet = ends
+        val outcome = when (withContext(Dispatchers.Main) { client.launchBillingFlow(activity, params) }.responseCode) {
+            BillingResponseCode.OK -> ends.await()
             // Bought before (on this Google account, maybe on another phone): bring that plan back instead.
-            BillingResponseCode.ITEM_ALREADY_OWNED -> {
-                done = null
-                restore(onDone)
-            }
-            else -> {
-                done = null
-                onDone(Outcome(null, tr("Google Play couldn't open the purchase.", "Google Play에서 결제를 열지 못했어요.")))
-            }
+            BillingResponseCode.ITEM_ALREADY_OWNED -> restore()
+            else -> Outcome.None(tr("Google Play couldn't open the purchase.", "Google Play에서 결제를 열지 못했어요."))
         }
+        sheet = null
+        // Nothing ends a subscription when a plan is bought for good: they have to do it, so they have to know.
+        return if (once && outcome is Outcome.Active) outcome.copy(otherRenews = mine.any { it.isAutoRenewing }) else outcome
     }
 
-    /** Brings back a plan this Google account already pays for; [onDone] always has something to say. */
-    fun restore(onDone: (Outcome) -> Unit) {
-        scope.launch { onDone(restored()) }
+    /** Brings back a plan this Google account already has. Always with something to say when there is none. */
+    suspend fun restore(): Outcome {
+        val owned = (if (ready()) owned() else null)
+            ?: return Outcome.None(tr("Couldn't reach Google Play. Try again in a minute.", "Google Play에 연결하지 못했어요. 잠시 뒤 다시 해 주세요."))
+        val outcome = settle(owned)
+        return if (outcome is Outcome.None && outcome.note == null) {
+            Outcome.None(tr("There is no plan on this Google account.", "이 Google 계정에는 요금제가 없어요."))
+        } else {
+            outcome
+        }
     }
 
     /**
      * The quiet check: every subscription this Google account owns goes to our server again (a renewal extends the
-     * plan there) and is acknowledged if it was not yet (a payment that went through after the paywall closed, or an
+     * plan there) and is acknowledged if it was not yet (a payment that went through after the plans were closed, or an
      * acknowledge that failed). Says nothing; without Play or offline it does nothing.
      */
     suspend fun syncOwned() {
@@ -120,56 +138,48 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         owned()?.let { settle(it) }
     }
 
-    fun close() = client.endConnection()
-
-    /** [restore]'s outcome, which always says something: restored, pending, not confirmed yet, none, or no Play. */
-    private suspend fun restored(): Outcome {
-        val owned = (if (ready()) owned() else null)
-            ?: return Outcome(null, tr("Couldn't reach Google Play. Try again in a minute.", "Google Play에 연결하지 못했어요. 잠시 뒤 다시 해 주세요."))
-        val outcome = settle(owned)
-        return when {
-            outcome.product != null -> outcome.copy(message = tr("Your plan is back.", "요금제를 복원했어요."))
-            outcome.message != null -> outcome
-            else -> Outcome(null, tr("No plan found on this Google account", "이 Google 계정에 요금제가 없어요"))
-        }
+    fun close() {
+        sheet?.complete(Outcome.None(null))
+        client.endConnection()
     }
 
-    /** Play's answer to the purchase flow, or a pending payment that went through while this client was open. */
+    /** Play's answer to the purchase sheet, or a pending payment that went through while this client was open. */
     private fun updated(result: BillingResult, purchases: List<Purchase>?) {
-        val finish = done
-        done = null
+        val waiting = sheet
         scope.launch {
             val outcome = when (result.responseCode) {
                 BillingResponseCode.OK -> settle(purchases.orEmpty())
-                BillingResponseCode.USER_CANCELED -> Outcome(null, null)
+                BillingResponseCode.USER_CANCELED -> Outcome.None(null)
                 // Already paying for it: confirm that purchase instead of doing nothing.
-                BillingResponseCode.ITEM_ALREADY_OWNED -> restored()
-                else -> Outcome(null, tr("Google Play couldn't finish the purchase. Try again.", "Google Play에서 결제를 마치지 못했어요. 다시 해 주세요."))
+                BillingResponseCode.ITEM_ALREADY_OWNED -> restore()
+                else -> Outcome.None(tr("Google Play couldn't finish the purchase. Try again.", "Google Play에서 결제를 마치지 못했어요. 다시 해 주세요."))
             }
-            finish?.invoke(outcome)
+            waiting?.complete(outcome)
         }
     }
 
     /**
-     * Confirms each paid subscription in [purchases] with our server, then acknowledges it. The first now active, or
-     * what to tell the person: the payment is still pending, or the server has not confirmed it yet.
+     * Confirms each paid plan in [purchases] with our server, then acknowledges it. The first now active, or what to
+     * tell the person: the payment is still pending, or the server has not confirmed it yet.
      */
     private suspend fun settle(purchases: List<Purchase>): Outcome {
         val paid = purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         if (paid.isEmpty()) {
             val pending = purchases.any { it.purchaseState == Purchase.PurchaseState.PENDING }
-            return Outcome(null, if (pending) tr("Your payment is pending. The plan starts once Google Play confirms it.", "결제가 대기 중이에요. Google Play에서 확인되면 요금제가 시작돼요.") else null)
+            return Outcome.None(if (pending) tr("Your payment is pending. The plan starts as soon as Google Play confirms it.", "결제가 대기 중이에요. Google Play에서 확인되면 요금제가 시작돼요.") else null)
         }
-        var active: String? = null
+        var active: Product? = null
         for (p in paid) {
-            val product = p.products.firstOrNull { it in PRODUCTS } ?: continue
+            val id = p.products.firstOrNull { it in SUBS || it in ONE_TIME } ?: continue
             // Acknowledged only once our server has it: rather a refund from Google than money kept for no plan.
             // Not acknowledged now, the next app start tries again.
-            if (!HostedPlan.confirmPurchase(app, p.purchaseToken, product)) continue
+            if (!HostedPlan.confirmPurchase(app, p.purchaseToken, id)) continue
             if (!p.isAcknowledged) acknowledge(p.purchaseToken)
-            if (active == null) active = product
+            if (active == null) active = Product.of(id)
         }
-        return Outcome(active, if (active == null) tr("We couldn't confirm the purchase yet. Tap Restore in a minute.", "아직 구매를 확인하지 못했어요. 잠시 뒤 복원을 눌러 주세요.") else null)
+        return active?.let { Outcome.Active(it) } ?: Outcome.None(
+            tr("Google Play has your purchase, but our server hasn't confirmed it yet. Tap \"Bring my plan back\" in a minute.", "Google Play에서 구매는 됐지만 서버에서 아직 확인하지 못했어요. 잠시 뒤 \"내 요금제 되찾기\"를 눌러 주세요."),
+        )
     }
 
     /** Waits for the answer, so [close] right after does not cut it off. */
@@ -181,8 +191,8 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
     }
 
     /**
-     * Every plan Play lists for this Google account (subscriptions and the one-time Own it), pending ones too; null
-     * when Play answered neither.
+     * Every plan Play lists for this Google account (subscriptions and the one for good), pending ones too; null when
+     * Play answered neither.
      */
     private suspend fun owned(): List<Purchase>? {
         val subs = ownedOf(BillingClient.ProductType.SUBS)
@@ -217,20 +227,16 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
 
     companion object {
         private const val TAG = "PlayBilling"
-        private val SUBS = listOf(
-            HostedPlan.PRODUCT_PLUS_MONTHLY, HostedPlan.PRODUCT_PLUS_YEARLY,
-            HostedPlan.PRODUCT_PRO, HostedPlan.PRODUCT_PRO_YEARLY, HostedPlan.PRODUCT_BYOK,
-        )
-        private val ONE_TIME = listOf(HostedPlan.PRODUCT_OWN_IT)
-        private val PRODUCTS = SUBS + ONE_TIME
+        private val SUBS = Product.entries.filter { it.every != Every.ONCE }.map { it.id } + Product.OLD_PLUS
+        private val ONE_TIME = Product.entries.filter { it.every == Every.ONCE }.map { it.id }
 
         /** Done in this process; a check cut off (the screen recreated) runs again. */
         @Volatile
         private var checked = false
 
-        /** [syncOwned] once per process, from the app's first screen. Quiet whatever happens. */
+        /** [syncOwned] once per process, from the app's first screen. Quiet whatever happens. Only in a copy from Google Play. */
         suspend fun checkOnStart(context: Context) {
-            if (checked) return
+            if (checked || !HostedPlan.IN_PLAY) return
             checked = coroutineScope { PlayBilling(context, this).syncQuietly() }
         }
     }

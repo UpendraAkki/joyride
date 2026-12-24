@@ -571,6 +571,10 @@ def first_run_small():
         early = [name for name, _ in counted()[before:]]
         if early:
             problem("counted before a yes: " + ", ".join(early))
+        # The question is below the fold here: its cut-off card shows that there is more.
+        sh("input swipe 360 850 360 250 400")
+        time.sleep(1)
+        shot("small-question")
         if tap("Yes"):
             time.sleep(5)
             shot("small-said-yes")
