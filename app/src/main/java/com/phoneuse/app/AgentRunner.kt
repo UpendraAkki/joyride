@@ -30,6 +30,7 @@ import com.phoneuse.cards.CardSpec
 import com.phoneuse.cards.ResultsCard
 import com.phoneuse.cards.SourceLink
 import com.phoneuse.chat.ReplyExtras
+import com.phoneuse.chat.RunEnd
 import com.phoneuse.usage.DailyQuota
 import com.phoneuse.usage.RequestKind
 import com.phoneuse.usage.UsageStore
@@ -122,7 +123,10 @@ enum class Source {
     /** The history taint a run from this source carries, given the conversation's third-party flag. */
     fun historyTainted(conversationFlag: Boolean): Boolean = usesHistory() && conversationFlag
 
-    /** Whether the model's user_authorized may skip the SEND confirmation in a run from this source. */
+    /**
+     * Whether a run from this source started with the user's own words: only then may what they asked to delete, call or
+     * enter go without a card. For a routine: whether its saved message may (see FixedSend).
+     */
     fun trustsUserAuthorized(routine: RoutineRun?): Boolean = when (this) {
         CARD -> false
         ROUTINE -> routine?.trustSend == true
@@ -221,6 +225,12 @@ class AgentRunner(
                 Log.w(TAG, "reading quiet hours failed", e)
             }
         }
+        // Who has answers read aloud hears the questions too. Not a routine's: it may ask into an empty room.
+        AskAloud.say = { words ->
+            if (runSource != Source.ROUTINE && settings.readAloud.first() && SoundManners.mayAsk(SoundManners.phone(context))) {
+                ReadAloud.speak(context, words, settings.voiceLanguage.first().tag, unasked = true)
+            }
+        }
         // A card left from a previous process can no longer be answered.
         guarded("needs-ok cleanup") { Notifier.cancelNeedsOk(context) }
         scope.launch { announceCards() }
@@ -313,7 +323,8 @@ class AgentRunner(
             _currentTask.value = text.trim()
             _lastRun.value = null
             runStartedAt = SystemClock.elapsedRealtime()
-            val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) })
+            wentDark = false
+            val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) }, onScreenOff = { stopInTheDark() })
             overlay = o
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
@@ -379,6 +390,21 @@ class AgentRunner(
         job?.cancel()
     }
 
+    /** The current run was stopped by its screen going off. */
+    @Volatile private var wentDark = false
+
+    /** The power button: there is nothing to work on in the dark, and it is a Stop everyone can find without looking. */
+    private fun stopInTheDark() {
+        if (!running.value || finishing) return
+        wentDark = true
+        stop()
+    }
+
+    /** What the chat says about a stopped task: that it is over, and why when the person may not know. */
+    private fun stoppedReply(): String =
+        if (wentDark) tr("Stopped, because the screen was turned off. Say “carry on” and I'll go on from here.", "화면이 꺼져서 멈췄어요. “계속해 줘”라고 하시면 이어서 할게요.")
+        else tr("Stopped. I won't do anything more until you ask.", "멈췄어요. 다시 말씀하실 때까지 아무것도 하지 않을게요.")
+
     /** Sends [next] once, whichever of the run's end and [steer] gets here first. */
     private fun sendNext(next: NextUp) {
         if (!nextUp.compareAndSet(next, null)) return
@@ -400,6 +426,8 @@ class AgentRunner(
         val queue = steering
         if (run.isActive && !finishing && queue != null && queue.post(text)) {
             com.phoneuse.voice.AlarmTicket.interrupt()
+            // What waited for an OK in the chat was chosen before these words: it isn't done, and they lead from here.
+            (chatGate.card.value as? ChatCard.Confirm)?.let { chatGate.answer(it.id, ChatUserGate.CONFIRM_NO) }
             steps?.append(tr("Me: $text", "나: $text"))
             session?.addLine(tr("Me: $text", "나: $text"))
             return true
@@ -855,7 +883,7 @@ class AgentRunner(
         e.overlay.releaseTouches()
         endProgress(e.progress)
         val id = e.conversation
-        val answer = e.reply
+        val answer = if (e.cancelled && !e.serviceLost) stoppedReply() else e.reply
         // Not on the "Stopped" reply of a Stop that came just after the failure.
         val usageLimit = !e.cancelled && e.failureCode == ModelException.PLAN_USAGE_LIMIT
         if (e.outcome == RunOutcome.FINISHED) liftPlanPause()
@@ -865,6 +893,7 @@ class AgentRunner(
                     usedMemories = e.usedMemories, remembered = e.remembered, forgotten = e.forgotten,
                     planUsageLimit = usageLimit,
                     needsAi = !e.cancelled && (e.needsAi || e.failureCode in NEEDS_KEY),
+                    ended = if (e.cancelled) RunEnd.STOPPED else if (e.outcome == RunOutcome.FINISHED) RunEnd.DONE else RunEnd.FAILED,
                 )
                 // A run that read third-party text flags the conversation in the same write as its reply.
                 chats.addMessage(
@@ -950,7 +979,7 @@ class AgentRunner(
         }
         if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
             guarded("read aloud") {
-                if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
+                if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag, unasked = true)
             }
         }
         if (id != null && shouldReturn) {
@@ -979,6 +1008,9 @@ class AgentRunner(
         } else if (summary != null && !returned && !uiVisible.value && !(e.cancelled && !e.serviceLost)) {
             // Not after the user's own Stop: they know, and a "Stopped" notification is noise.
             notifyResult(id, e.runTitle, summary, usageLimit)
+        } else if (e.cancelled && !returned && !uiVisible.value && !wentDark) {
+            // Stopped in someone else's app, where nothing else would say that it worked.
+            toast(CANCELLED)
         }
     }
 
@@ -1144,7 +1176,7 @@ class AgentRunner(
 
     private companion object {
         const val TAG = "PhoneUse"
-        /** Soon: the notification carries the run's Stop (there is none on the screen). */
+        /** Soon: the notification carries a Stop too, for whoever has the shade open or is on the lock screen. */
         const val PROGRESS_FIRST_MS = 600L
         const val PROGRESS_EVERY_MS = 1_000L
         const val RESULT_LINGER_MS = 2000L

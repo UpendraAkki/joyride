@@ -5,11 +5,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -53,17 +50,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -93,10 +90,8 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.ui.chat.CardHeader
 import com.phoneuse.ui.chat.ConfirmDetails
 import com.phoneuse.ui.chat.OptionButtons
-import com.phoneuse.ui.chat.VoiceBars
 import com.phoneuse.ui.chat.confirmCopy
 import com.phoneuse.ui.chat.look
-import com.phoneuse.ui.chat.rememberVoiceLevel
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.glass
 import com.phoneuse.ui.theme.ButtonPair
@@ -215,12 +210,10 @@ fun DockContent(
     onCollapse: (Boolean) -> Unit = {},
     atTop: Boolean = false,
     onMovePanel: () -> Unit = {},
-    /** Stop on the screen: only when notifications are off. Otherwise it is in the running notification. */
-    stopOnScreen: Boolean = false,
     /** After the run: the reply bar is folded into a small button (the user went on using the app). */
     replyFolded: Boolean = false,
     onUnfoldReply: () -> Unit = {},
-    /** Drags the folded dock: (true, 0, 0) when a drag starts, then the finger's travel on the screen since then. */
+    /** Drags the running controls: (true, 0, 0) when a drag starts, then the finger's travel on the screen since then. */
     onIslandDrag: (start: Boolean, dx: Float, dy: Float) -> Unit = { _, _, _ -> },
     /** After the person dragged the cursor onto something: a question about it, sent by one tap. */
     pointSuggestion: String? = null,
@@ -241,6 +234,8 @@ fun DockContent(
     }
 
     var wantKeyboard by remember { mutableStateOf(false) }
+    // They asked to type: the field takes the keyboard by itself instead of waiting for one more tap.
+    var typeNow by remember { mutableStateOf(false) }
     var sendRefused by remember(draft.text) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -316,12 +311,12 @@ fun DockContent(
     // A question or an approval: the cursor asks it in its pill; here are only the answers, floating.
     var typing by remember(card?.id) { mutableStateOf(false) }
     if ((card is DockCard.Confirm || card is DockCard.Ask) && !typing && !sendRefused) {
-        AnswerSheet(card, onResult = { onCardResult(card.id, it) }, onType = { typing = true; wantKeyboard = true })
+        AnswerSheet(card, onResult = { onCardResult(card.id, it) }, onType = { typing = true; typeNow = true }, onStop = onStop)
         return
     }
 
     if (compactDock(collapsed, card, sendRefused)) {
-        CompactDock(state, onExpand = { onCollapse(false) }, onStop = onStop.takeIf { stopOnScreen }, onDrag = onIslandDrag)
+        RunControls(state, onType = { typeNow = true; onCollapse(false) }, onStop = onStop, onDrag = onIslandDrag)
         return
     }
 
@@ -357,24 +352,28 @@ fun DockContent(
                     draft = draft,
                     onText = onDraftChange,
                     placeholder = placeholder,
-                    stopInPill = stopInPill && stopOnScreen,
+                    stopInPill = stopInPill,
+                    focusNow = typeNow,
                     onSend = { send() },
                     onStop = onStop,
                     onVoice = onVoice,
                     onFocus = { focused ->
                         onInputFocus(focused)
-                        if (focused) wantKeyboard = true
+                        if (focused) {
+                            wantKeyboard = true
+                            typeNow = false
+                        }
                     },
                 )
             }
             if (card == null) {
-                StatusHeader(state.phase, onStop.takeIf { stopOnScreen }, onCollapse = { onCollapse(true) })
+                StatusHeader(state.phase, onStop, onCollapse = { onCollapse(true) })
                 LogLines(state)
                 input(tr("Add instruction…", "지시 추가…"), false)
             } else {
                 CardBody(card) { result -> onCardResult(card.id, result) }
-                // An approval is two buttons and nothing else. A question also takes a typed answer.
                 if (card is DockCard.Ask) input(tr("Or type your answer", "직접 답을 써도 돼요"), true)
+                else input(tr("What should be different?", "어떻게 바꿀까요?"), true)
             }
             if (sendRefused) {
                 Text(
@@ -386,136 +385,6 @@ fun DockContent(
         }
     }
 }
-
-private fun phaseLabel(phase: AgentPhase): String = when (phase) {
-    AgentPhase.THINKING -> tr("Thinking", "생각 중")
-    AgentPhase.ACTING -> tr("Operating the phone", "폰 조작 중")
-    AgentPhase.WAITING_USER -> tr("Waiting for your answer", "답을 기다리는 중")
-    AgentPhase.IDLE -> tr("Wrapping up", "정리 중")
-}
-
-/**
- * The folded dock (#18): one line with the status (and Stop only when notifications are off: otherwise Stop is in
- * the running notification), so the app underneath stays visible, in landscape above all. Tapping the line opens the
- * full panel again.
- */
-@Composable
-private fun CompactDock(
-    state: AgentUiState,
-    onExpand: () -> Unit,
-    onStop: (() -> Unit)?,
-    onDrag: (start: Boolean, dx: Float, dy: Float) -> Unit = { _, _, _ -> },
-) {
-    // Always dark, whatever the theme: it floats over other apps.
-    val shape = RoundedCornerShape(28.dp)
-    val context = LocalContext.current
-    val liveOn by com.phoneuse.live.LiveVoice.on.collectAsState()
-    val listening by com.phoneuse.live.LiveVoice.listening.collectAsState()
-    val heard by com.phoneuse.live.LiveVoice.heard.collectAsState()
-    val notice by com.phoneuse.live.LiveVoice.notice.collectAsState()
-    val working = state.phase == AgentPhase.THINKING || state.phase == AgentPhase.ACTING
-    val step = state.lines.lastOrNull()?.takeIf { it.isNotBlank() } ?: phaseLabel(state.phase)
-    // What the user said wins over what the agent is doing: they see they were heard.
-    val speaking = liveOn && heard.isNotBlank()
-    val handsOn by UserHands.waiting.collectAsState()
-    val label = when {
-        handsOn -> tr("Your turn. I'll wait, then carry on", "직접 쓰시는 중이에요. 기다렸다가 이어 할게요")
-        liveOn && notice.isNotBlank() -> notice
-        speaking -> heard
-        else -> step
-    }
-    // Most of a run the bar is just a small orb, out of the way: tap it for the controls (voice, type, stop), which
-    // fold back after a few seconds. It opens by itself only when there is something to read: what Live heard, or
-    // that the agent is waiting for the person's hands.
-    var open by remember { mutableStateOf(false) }
-    LaunchedEffect(open) {
-        if (open) {
-            delay(BAR_OPEN_MS)
-            open = false
-        }
-    }
-    if (!(open || speaking || handsOn || (liveOn && notice.isNotBlank()))) {
-        Orb(working, liveOn, onTap = { open = true }, onDrag = onDrag)
-        return
-    }
-    // Slides up once when the run starts.
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    val rise by animateFloatAsState(if (entered) 0f else 1f, Motion.Card, label = "barRise")
-    Box(
-        Modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp)
-            .graphicsLayer {
-                translationY = rise * 40.dp.toPx()
-                alpha = (1f - rise).coerceIn(0f, 1f)
-            },
-    ) {
-        Row(
-            Modifier
-                .height(52.dp)
-                .widthIn(min = 236.dp, max = 340.dp)
-                .glass(shape)
-                .clip(shape)
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Microphone: tap to talk hands-free; lit, with a moving waveform, while it listens.
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (liveOn) androidx.compose.ui.graphics.SolidColor(Color(0xFF347AFF)) else androidx.compose.ui.graphics.SolidColor(Color(0x1FFFFFFF)))
-                    .clickable(role = Role.Button) { com.phoneuse.live.LiveVoice.toggle(context) }
-                    .semantics { contentDescription = if (liveOn) tr("Turn off live voice", "라이브 음성 끄기") else tr("Turn on live voice", "라이브 음성 켜기") },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (liveOn) VoiceBars(rememberVoiceLevel(true), listening, Color.White, Modifier.fillMaxSize(), bar = 3.dp, gap = 2.5.dp)
-                else Icon(PuIcons.Mic, null, tint = Color(0xFFFFFFFF), modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f, fill = false).widthIn(min = 96.dp), contentAlignment = Alignment.CenterStart) {
-                Crossfade(label, animationSpec = tween(180), label = "barText") { text ->
-                    Text(
-                        text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (speaking) Color(0xFF67B3FF) else Color(0xFFF2F2F2),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            // No mascot here: the cursor on screen is the character and already shows the mood.
-            Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onExpand)
-                    .semantics { contentDescription = tr("Type an instruction", "지시 입력") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(PuIcons.ChevronUp, null, tint = Color(0xB3FFFFFF), modifier = Modifier.size(20.dp))
-            }
-            if (onStop != null) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x33FF6B5E))
-                        .clickable(role = Role.Button, onClick = onStop)
-                        .semantics { contentDescription = tr("Stop", "중단") },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFFF6B5E)))
-                }
-            }
-        }
-    }
-}
-
-private const val BAR_OPEN_MS = 6_000L
 
 /**
  * After the run, while the cursor's card asks the bot's follow-up question: a small dark bar at the bottom to answer
@@ -641,61 +510,6 @@ private fun ReplyBar(
     }
 }
 
-/** The room a round button keeps in its window for the shadow (see [glass]); no more, since it takes touches from the app. */
-private fun Modifier.orbRoom() = padding(start = 7.dp, end = 7.dp, top = 5.dp, bottom = 12.dp)
-
-private const val RIPPLE_MS = 1_000
-private const val RIPPLE_REST_MS = 700L
-
-/**
- * The folded bar: a 48 dp dark orb at the bottom. While the agent works, three blue dots ripple inside it; with Live
- * on, a blue ring shows it is listening. One tap opens the full bar.
- */
-@Composable
-private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit, onDrag: (Boolean, Float, Float) -> Unit) {
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    val pop = animateFloatAsState(if (entered) 1f else 0f, Motion.Card, label = "orb")
-    // One ripple, a rest, the next one; read while drawing only, and still when nothing is going on.
-    val ripple = remember { Animatable(0f) }
-    LaunchedEffect(working) {
-        ripple.snapTo(0f)
-        if (!working || motionOff()) return@LaunchedEffect
-        while (true) {
-            ripple.animateTo(1f, tween(RIPPLE_MS, easing = LinearEasing))
-            ripple.snapTo(0f)
-            delay(RIPPLE_REST_MS)
-        }
-    }
-    Box(
-        Modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .orbRoom()
-            .graphicsLayer {
-                scaleX = pop.value
-                scaleY = pop.value
-            }
-            .size(48.dp)
-            .glass(CircleShape)
-            .clip(CircleShape)
-            .then(if (live) Modifier.border(2.dp, Color(0xFF347AFF), CircleShape) else Modifier)
-            .tapOrDrag(onTap, onDrag)
-            .semantics { contentDescription = tr("Show controls: voice and typing. Drag to move", "조작 보기: 음성, 입력. 끌어서 옮기기") },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(width = 23.dp, height = 11.dp)) {
-            val r = 2.5.dp.toPx()
-            val step = 9.dp.toPx()
-            for (i in 0 until 3) {
-                // Each dot lifts and brightens a little after the one before it.
-                val part = (ripple.value * 1.6f - i * 0.3f).coerceIn(0f, 1f)
-                val lift = kotlin.math.sin(part * Math.PI).toFloat()
-                drawCircle(Color(0xFF67B3FF).copy(alpha = 0.45f + 0.55f * lift), r, Offset(r + i * step, center.y - lift * 3.dp.toPx()))
-            }
-        }
-    }
-}
-
 /**
  * After the run, the reply bar folded away because the user went on using the app: a small round button where it
  * covers none of the app's buttons. Tap to reply again; drag to move it.
@@ -706,7 +520,7 @@ private fun FoldedReply(onOpen: () -> Unit, onDrag: (Boolean, Float, Float) -> U
     LaunchedEffect(Unit) { pop.animateTo(1f, Motion.Card) }
     Box(
         Modifier
-            .orbRoom()
+            .glassRoom()
             .graphicsLayer {
                 scaleX = pop.value
                 scaleY = pop.value
@@ -720,41 +534,6 @@ private fun FoldedReply(onOpen: () -> Unit, onDrag: (Boolean, Float, Float) -> U
     ) {
         Icon(PuIcons.Bubble, null, tint = Color(0xFF67B3FF), modifier = Modifier.size(22.dp))
     }
-}
-
-/**
- * A tap calls [onTap]; moving past the touch slop drags instead: [onDrag] (true, 0, 0) once, then the finger's
- * travel on the screen since it went down. Screen coordinates, because the window itself moves under the finger.
- */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun Modifier.tapOrDrag(onTap: () -> Unit, onDrag: (Boolean, Float, Float) -> Unit): Modifier = composed {
-    val slop = androidx.compose.ui.platform.LocalViewConfiguration.current.touchSlop
-    val latestTap by rememberUpdatedState(onTap)
-    val latestDrag by rememberUpdatedState(onDrag)
-    val down = remember { FloatArray(2) }
-    var dragging by remember { mutableStateOf(false) }
-    this
-        .semantics { role = Role.Button; onClick { latestTap(); true } }
-        .pointerInteropFilter { e ->
-            when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    down[0] = e.rawX
-                    down[1] = e.rawY
-                    dragging = false
-                }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - down[0]
-                    val dy = e.rawY - down[1]
-                    if (!dragging && dx * dx + dy * dy > slop * slop) {
-                        dragging = true
-                        latestDrag(true, 0f, 0f)
-                    }
-                    if (dragging) latestDrag(false, dx, dy)
-                }
-                android.view.MotionEvent.ACTION_UP -> if (!dragging) latestTap()
-            }
-            true
-        }
 }
 
 /**
@@ -783,7 +562,7 @@ internal fun CursorGrab(onGrab: (Int, Float, Float) -> Unit) {
 }
 
 @Composable
-private fun StatusHeader(phase: AgentPhase, onStop: (() -> Unit)?, onCollapse: () -> Unit) {
+private fun StatusHeader(phase: AgentPhase, onStop: () -> Unit, onCollapse: () -> Unit) {
     val c = pu
     val live = phase == AgentPhase.THINKING || phase == AgentPhase.ACTING
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -806,28 +585,8 @@ private fun StatusHeader(phase: AgentPhase, onStop: (() -> Unit)?, onCollapse: (
         ) {
             Icon(PuIcons.ChevronDown, null, tint = c.textSub, modifier = Modifier.size(18.dp))
         }
-        if (onStop != null) {
-            Spacer(Modifier.width(4.dp))
-            StopChip(onStop)
-        }
-    }
-}
-
-@Composable
-private fun StopChip(onStop: () -> Unit) {
-    val c = pu
-    Row(
-        Modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.dangerSoft)
-            .clickable(role = Role.Button, onClick = onStop)
-            .padding(start = 12.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(c.danger))
-        Spacer(Modifier.width(6.dp))
-        Text(tr("Stop", "중단"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = c.danger)
+        Spacer(Modifier.width(4.dp))
+        StopButton(onStop, height = 44.dp)
     }
 }
 
@@ -871,6 +630,7 @@ private fun InputPill(
     onText: (TextFieldValue) -> Unit,
     placeholder: String,
     stopInPill: Boolean,
+    focusNow: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onFocus: (Boolean) -> Unit,
@@ -878,6 +638,8 @@ private fun InputPill(
 ) {
     val c = pu
     val text = draft.text
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focusNow) { if (focusNow) focus.requestFocus() }
     Row(
         Modifier
             .fillMaxWidth()
@@ -894,6 +656,7 @@ private fun InputPill(
                 onValueChange = onText,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(focus)
                     .onFocusChanged { onFocus(it.isFocused) }
                     .semantics { contentDescription = placeholder },
                 singleLine = true,
@@ -914,7 +677,7 @@ private fun InputPill(
                     .semantics { contentDescription = tr("Stop", "중단") },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.dp)).background(c.danger))
+                Icon(PuIcons.Stop, null, tint = c.danger, modifier = Modifier.size(18.dp))
             }
         } else {
             SendCircle(onSend, enabled = text.isNotBlank(), size = 40.dp)
@@ -939,7 +702,7 @@ private fun ColumnScope.CardBody(card: DockCard, onResult: (String) -> Unit) {
             ConfirmDetails(copy)
             copy.note?.let { Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub) }
             ButtonPair {
-                PuButton(tr("Deny", "거부"), { onResult(OverlayUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
+                PuButton(tr("Not now", "안 할래요"), { onResult(OverlayUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
                 PuButton(
                     copy.allowLabel,
                     { onResult(OverlayUserGate.CONFIRM_YES) },

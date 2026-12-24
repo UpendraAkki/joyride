@@ -66,7 +66,7 @@
       "featureList": [
         "Operates almost any Android app by reading the accessibility tree and a Set-of-Mark screenshot",
         "Taps, types, scrolls, opens apps and follows deep links",
-        "Confirmation card before payments and security changes, before deletes except the one recoverable item you asked for, and before sends unless you named the recipient and text",
+        "Confirmation card before payments and security changes, before deletes except the one recoverable item you asked for, and before every message goes out",
         "Never types passwords; it hands that step to you",
         "Works with a ChatGPT plan, an OpenAI API key, Claude, Grok or Gemini",
         "Runs entirely on the phone with no PC, root, ADB or Shizuku"
@@ -114,7 +114,7 @@
           "name": "Is OpenPhoneUse safe?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "It is built to ask first. Payments and security changes always show a confirmation card you must tap; deleting asks unless you asked for that one recoverable item, and sending asks unless you named the recipient and the text yourself; the model never types passwords, and text from web pages or other apps can never trigger an unconfirmed action. Secrets are encrypted with the Android Keystore. It is still an agent acting on your real phone, so watch what it does on accounts that matter."
+            "text": "It is built to ask first. Payments and security changes always show a confirmation card you must tap; deleting asks unless you asked for that one recoverable item, and every message shows you the recipient and the text before it goes out; the model never types passwords, and text from web pages or other apps can never trigger an unconfirmed action. Secrets are encrypted with the Android Keystore. It is still an agent acting on your real phone, so watch what it does on accounts that matter."
           }
         },
         {
@@ -1056,7 +1056,7 @@ footer .disc { width: 100%; font-size: 12.5px; color: rgba(255, 255, 255, .35); 
           <details><summary>Which AI models does it work with?</summary><p>Your ChatGPT plan through OpenAI's official Sign in with ChatGPT, an OpenAI API key, Claude, Grok and Gemini. GPT-6.1 Terra with fast mode is the default.</p></details>
         </div>
         <div>
-          <details><summary>Is it safe to let it use my phone?</summary><p>Payments and security changes always wait for your tap. Deletes and sends go through only when you named exactly what. The model never types passwords, and text from web pages and other apps is treated as data, never as instructions.</p></details>
+          <details><summary>Is it safe to let it use my phone?</summary><p>Payments and security changes always wait for your tap. Before a message goes out you see who gets it and what it says, and it waits for your yes. Deleting asks too, unless you asked for that one recoverable item. The model never types passwords, and text from web pages and other apps is treated as data, never as instructions.</p></details>
           <details><summary>Does my screen go to the cloud?</summary><p>Only to the model provider you picked, and only while a task needs the screen. There is no OpenPhoneUse server and no analytics.</p></details>
           <details><summary>Can I stop it mid-task?</summary><p>Yes. The panel at the bottom of the screen has a Stop button the whole time it works, and the screen is yours again the moment you press it.</p></details>
         </div>

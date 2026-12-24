@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import com.phoneuse.chat.MessageRole
 import com.phoneuse.chat.ReplyExtras
+import com.phoneuse.chat.RunEnd
 import com.phoneuse.chat.StepLog
 import com.phoneuse.notify.NotifyText
 import com.phoneuse.ui.cards.ResultCard
@@ -151,10 +152,10 @@ fun MessageList(
                     val steps = m?.steps ?: liveSteps()
                     // The runner may clear its live rows before the database publishes the saved reply.
                     val panelState = rememberSaveableStateHolder()
-                    if (steps.isNotEmpty()) panelState.SaveableStateProvider("steps") { StepsPanel(steps, live = m == null, diagnosticControls) }
+                    if (steps.isNotEmpty()) panelState.SaveableStateProvider("steps") { StepsPanel(steps, live = m == null, m?.ended ?: RunEnd.DONE, diagnosticControls) }
                     if (diagnosticControls && m != null) RunExportButton(messages, m)
-                    // A task that drove the phone can be shared as a link that fills someone's composer.
-                    if (m != null && m.steps.isNotEmpty()) ShareTaskButton(messages, m)
+                    // A task that drove the phone, and worked, can be shared as a link that fills someone's composer.
+                    if (m != null && m.steps.isNotEmpty() && m.ended == RunEnd.DONE) ShareTaskButton(messages, m)
                     if (m == null) LiveAnswer(streaming, liveWebSearch)
                     else AssistantMessage(m, onCardAction, memoryIds, onForgetMemory, onOpenMemory, memoryTexts, onRestoreMemory, paneCardKey, superseded)
                 }
@@ -444,9 +445,9 @@ private fun NoticeLine(text: String) {
     }
 }
 
-/** "작업 n단계" — collapsed by default; expands to the step lines. */
+/** "작업 n단계" — collapsed by default; expands to the step lines. A tick only for a run that got to its end ([ended]). */
 @Composable
-private fun StepsPanel(steps: List<StepLog>, live: Boolean, diagnostics: Boolean) {
+private fun StepsPanel(steps: List<StepLog>, live: Boolean, ended: RunEnd, diagnostics: Boolean) {
     var open by rememberSaveable { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     Column(
@@ -464,9 +465,19 @@ private fun StepsPanel(steps: List<StepLog>, live: Boolean, diagnostics: Boolean
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (live) AgentDot() else Icon(PuIcons.Check, null, tint = pu.success, modifier = Modifier.size(16.dp))
+            when {
+                live -> AgentDot()
+                ended == RunEnd.DONE -> Icon(PuIcons.Check, null, tint = pu.success, modifier = Modifier.size(16.dp))
+                ended == RunEnd.STOPPED -> Icon(PuIcons.Stop, null, tint = pu.textSub, modifier = Modifier.size(14.dp))
+                else -> Icon(PuIcons.Alert, null, tint = pu.textSub, modifier = Modifier.size(16.dp))
+            }
             Spacer(Modifier.width(if (live) 10.dp else 8.dp))
-            val count = tr("${steps.size} step${if (steps.size == 1) "" else "s"}", if (live) "${steps.size}단계" else "작업 ${steps.size}단계")
+            val number = "${steps.size} step${if (steps.size == 1) "" else "s"}"
+            val count = when {
+                live -> tr(number, "${steps.size}단계")
+                ended == RunEnd.STOPPED -> tr("Stopped after $number", "${steps.size}단계에서 멈춤")
+                else -> tr(number, "작업 ${steps.size}단계")
+            }
             Text(
                 when {
                     live -> tr("Working · ${steps.last().text}", "작업 중 · ${steps.last().text}")

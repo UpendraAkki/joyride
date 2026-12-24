@@ -13,6 +13,7 @@ import com.phoneuse.mcp.McpOAuth
 import com.phoneuse.mcp.McpRegistry
 import com.phoneuse.mcp.McpServer
 import com.phoneuse.model.ToolSpec
+import com.phoneuse.risk.RiskCategory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -161,7 +162,9 @@ class Connectors(
             tool.risk?.let { category ->
                 // Server-chosen names go through the same cleaning as tool names, so the card cannot be dressed up.
                 val toolName = McpRegistry.part(tool.tool.name, "tool").take(NAME_PREVIEW)
-                if (!gate.confirm(category, "${tool.server.name} · $toolName: ${argsPreview(args)}")) {
+                val summary = if (category == RiskCategory.SEND) connectorMessage(tool.server.name, toolName, args).summary()
+                    else "${tool.server.name} · $toolName: ${argsPreview(args)}"
+                if (!gate.confirm(category, summary)) {
                     return ToolResult("CANCELLED by user", null, null, null, fact = ActionFact.Declined)
                 }
             }

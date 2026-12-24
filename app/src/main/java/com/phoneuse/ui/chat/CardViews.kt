@@ -1,6 +1,7 @@
 package com.phoneuse.ui.chat
 
 import com.phoneuse.i18n.tr
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -95,17 +99,29 @@ fun CardHeader(icon: ImageVector, fg: Color, soft: Color, kicker: String?, quest
     }
 }
 
+/** Fades the last lines of a scrolled box into [color] while there is more below, so nobody takes a cut for the end. */
+internal fun Modifier.fadeWhileMore(scroll: ScrollState, color: Color): Modifier = drawWithCache {
+    val height = 40.dp.toPx()
+    val fade = Brush.verticalGradient(listOf(color.copy(alpha = 0f), color), startY = size.height - height, endY = size.height)
+    onDrawWithContent {
+        drawContent()
+        if (scroll.canScrollForward) drawRect(fade, topLeft = Offset(0f, size.height - height))
+    }
+}
+
 /** The grey box of details under a confirmation question. */
 @Composable
 fun ConfirmDetails(copy: ConfirmCopy) {
     if (copy.details.isEmpty()) return
+    val scroll = rememberScrollState()
     Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(max = 160.dp)
+            .heightIn(max = 200.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(pu.sunken)
-            .verticalScroll(rememberScrollState())
+            .fadeWhileMore(scroll, pu.sunken)
+            .verticalScroll(scroll)
             .padding(horizontal = 12.dp, vertical = if (copy.monoDetails) 8.dp else 10.dp),
     ) {
         for (line in copy.details) {
@@ -120,7 +136,7 @@ fun ConfirmDetails(copy: ConfirmCopy) {
                     modifier = Modifier.padding(vertical = 3.dp),
                 )
             } else {
-                Text(line, fontSize = 13.5.sp, lineHeight = 20.sp, color = pu.text2)
+                Text(line, fontSize = 15.sp, lineHeight = 22.sp, color = pu.text)
             }
         }
     }
@@ -144,8 +160,11 @@ fun ChatCardView(card: ChatCard, onAnswer: (Long, String) -> Unit, modifier: Mod
                 CardHeader(look.icon, look.fg, look.soft, copy.kicker, copy.question)
                 ConfirmDetails(copy)
                 copy.note?.let { Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub) }
+                if (card.category == RiskCategory.SEND) {
+                    Text(tr("Want it different? Say how below.", "바꾸고 싶으면 아래에 써 주세요."), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
+                }
                 ButtonPair {
-                    PuButton(tr("Deny", "거부"), { onAnswer(card.id, ChatUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
+                    PuButton(tr("Not now", "안 할래요"), { onAnswer(card.id, ChatUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
                     PuButton(
                         copy.allowLabel,
                         { onAnswer(card.id, ChatUserGate.CONFIRM_YES) },

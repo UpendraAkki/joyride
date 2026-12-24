@@ -243,7 +243,7 @@ class AgentLoop(
         }
         val failure = try {
             if (attached) executor.markThirdParty()
-            // The user's own words, which a send's user_authorized is checked against once the run read other text.
+            // The user's own words: what they asked to delete, call, set or enter is read from these, never from a screen.
             // A message with attachments may carry file text the user did not write, so it does not count.
             if (!attached) executor.userSaid(message)
             counted.loop(history, message, observeFirst, images, note)
@@ -331,7 +331,15 @@ class AgentLoop(
                 screenAt = input.size
                 shownScreen = screen
             }
-            input += item
+            // What the phone or a tool shows was written by others: it can't carry the marks of the person's own words.
+            input += when (item) {
+                is InputItem.FunctionOutput -> item.copy(output = OutsideText.unmark(item.output))
+                is InputItem.UserText -> {
+                    val own = if (item.text.startsWith(PILOT_NOTE)) PILOT_NOTE else ""
+                    item.copy(text = own + OutsideText.unmark(item.text.removePrefix(own)))
+                }
+                else -> item
+            }
         }
         // Where the run has been: a revisited screen says so, and the same step going round in a loop is named,
         // then refused (see ScreenJournal).
@@ -526,11 +534,16 @@ class AgentLoop(
         /**
          * The decision model's verdict on [landed], a page a step opened from [from] (by [tap]): off the task or unsafe,
          * the phone goes back and the model hears why. Null when the page stands (on the task, or the model is unsure).
+         * [vouched]: the main model says the user asked for this step. It may have that from a page, so a scam page is
+         * left all the same.
          */
-        suspend fun judgeLanding(landed: CompressedScreen, late: Boolean, from: CompressedScreen?, tap: Pair<String, String>?): ToolResult? {
+        suspend fun judgeLanding(
+            landed: CompressedScreen, late: Boolean, from: CompressedScreen?, tap: Pair<String, String>?, vouched: Boolean = false,
+        ): ToolResult? {
             landFrom = null
             landTap = null
-            val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions)) ?: return null
+            val verdict = PageGuard.verdict(decide(PageGuard.input(asked.toString(), trail, landed), PageGuard.questions))
+                ?.takeIf { !vouched || it == PageGuard.Verdict.SCAM } ?: return null
             TRACE.info("page guard step=$step ${PageGuard.page(landed)} -> $verdict${if (late) " (late)" else ""}")
             val where = PageGuard.address(landed)?.let(PageGuard::host) ?: landed.packageName ?: "the page"
             tap?.let { badTaps[it] = where }
@@ -579,12 +592,8 @@ class AgentLoop(
                 }
                 return result
             }
-            // The user asked for exactly this tap ("post it", "open that link").
-            if (PageGuard.userAuthorized(call)) {
-                landFrom = null
-                landTap = null
-                return result
-            }
+            // The user asked for exactly this tap ("post it", "open that link"), says the model.
+            val vouched = PageGuard.userAuthorized(call)
             // Read mid-switch (no app in front): read once more, a moment later, to see where the step went.
             val seen = if (landed != null && landed.packageName == null && !landed.captureBlocked) {
                 delay(MID_SWITCH_READ_MS)
@@ -594,11 +603,11 @@ class AgentLoop(
             }
             if (seen == null || !PageGuard.landed(before, seen)) {
                 // Nothing new in the step's own read: a page it opens late is judged before the bot touches it.
-                landFrom = before
-                landTap = PageGuard.tapKey(call, before)
+                landFrom = before.takeIf { !vouched }
+                landTap = if (vouched) null else PageGuard.tapKey(call, before)
                 return result
             }
-            return judgeLanding(seen, late = false, before, PageGuard.tapKey(call, before)) ?: result
+            return judgeLanding(seen, late = false, before, PageGuard.tapKey(call, before), vouched) ?: result
         }
         /** Before [call] touches or moves the phone: the page the last tap opened a moment late, judged first (see landFrom). */
         suspend fun lateLanding(call: InputItem.FunctionCall): ToolResult? {
@@ -760,7 +769,7 @@ class AgentLoop(
                     pilotStreak++
                     stepStarts += input.size
                     if (call.name in WORK_TOOLS) worked = true
-                    val actionId = if (call.name !in QUIET_TOOLS) progress.start(pilotAction, call) else null
+                    val actionId = if (call.name !in QUIET_TOOLS) progress.start(StepWords.of(call, pilotScreen, pilotAction), call) else null
                     // The page the last tap opened a moment late: judged before this step touches it, which then does not run.
                     val result = lateLanding(call) ?: run {
                         val executed = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
@@ -779,7 +788,7 @@ class AgentLoop(
                     val from = pilotScreen.takeIf { call.name in LOOP_GUARDED }
                     val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
                     if (UserDeclined.inOutput(result.output)) declined = true
-                    val pilotOutput = if (declined) UserDeclined.withNote(result.output) else result.output
+                    val pilotOutput = if (declined) UserDeclined.withNote(result.output, changed = steering.pending()) else result.output
                     val annotated = annotate(pilotOutput, step, pilotAction, result.screen, from, circling)
                     addOutput(InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotated), result.screen)
                     result.screenshot?.let { addImage(input, it) }
@@ -962,7 +971,7 @@ class AgentLoop(
                     continue
                 }
                 // A refused call did nothing, so it gets no row.
-                val actionId = if (call.name !in QUIET_TOOLS) progress.start(description, call) else null
+                val actionId = if (call.name !in QUIET_TOOLS) progress.start(StepWords.of(call, current, description), call) else null
 
                 val screenBefore = current
                 val before = current?.packageName
@@ -983,7 +992,7 @@ class AgentLoop(
                     val r = runHelper(helper, call, step, progress, observations)
                     recorder.step(call, screenBefore, Helper.output(r))
                     if (!r.ok && r.report == Helper.USER_CANCELLED) declined = true
-                    val helperOutput = if (declined) UserDeclined.withNote(Helper.output(r)) else Helper.output(r)
+                    val helperOutput = if (declined) UserDeclined.withNote(Helper.output(r), changed = steering.pending()) else Helper.output(r)
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(helperOutput, step, description, r.screen)), r.screen)
                     r.screen?.let { current = it }
                     continue
@@ -1024,7 +1033,7 @@ class AgentLoop(
                     languageRecheck -> ReplyLanguage.NOTE
                     recheck != null -> recheck
                     overridden -> NOT_FINISHED
-                    declinedNow -> UserDeclined.withNote(result.output)
+                    declinedNow -> UserDeclined.withNote(result.output, changed = steering.pending())
                     else -> result.output
                 }
                 val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
@@ -1137,7 +1146,7 @@ class AgentLoop(
         val helperObservations = StepObservations(describePreviousStep, fromHelper = true)
         val result = helper.run(
             task, doneWhen, steps,
-            onAction = { c, screen -> progress.start("⚡ " + describe(c, screen), c) },
+            onAction = { c, screen -> progress.start("⚡ " + StepWords.of(c, screen, describe(c, screen)), c) },
             progress = progress, observations = helperObservations,
             onUsage = { u -> emit(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0, helper = true)) },
             interrupted = { steering.pending() },
@@ -1160,9 +1169,9 @@ class AgentLoop(
     /** [item] with [screen]'s tree replaced by its one-line digest; the result line before it stays. */
     private fun elideScreen(item: InputItem, screen: CompressedScreen): InputItem {
         val text = screenText(item) ?: return item
-        val tree = screen.text
+        val tree = OutsideText.unmark(screen.text)
         if (tree.isEmpty() || !text.endsWith(tree)) return item
-        val cut = text.dropLast(tree.length) + ScreenJournal.digest(screen)
+        val cut = text.dropLast(tree.length) + OutsideText.unmark(ScreenJournal.digest(screen))
         return when (item) {
             is InputItem.FunctionOutput -> item.copy(output = cut)
             is InputItem.UserText -> item.copy(text = cut)
@@ -1394,7 +1403,10 @@ class AgentLoop(
         }
     }
 
-    /** [chatLabel] false names a link by its URI, as the model wrote it, instead of by the row's label and host. */
+    /**
+     * The step in its short form ("Tap: Display"), for the journal, the loop checks and the tips; what people read is
+     * [StepWords]. [chatLabel] false names a link by its URI, as the model wrote it, instead of by the row's label and host.
+     */
     private fun describe(
         call: InputItem.FunctionCall, current: CompressedScreen?, korean: Boolean = Lang.korean, chatLabel: Boolean = true,
     ): String {

@@ -9,7 +9,7 @@ import java.time.ZoneId
 /**
  * How AgentRunner runs a routine's agent step. [trustSend]: the user switched on "확인 없이 보내기" for this
  * routine and the run was not started by text someone else wrote (a notification or a calendar event's title),
- * so a send the model marks user_authorized skips the confirm card. MONEY and SECURITY always ask regardless.
+ * so sending exactly [fixedSend] shows no confirm card. Every other message, MONEY and SECURITY ask regardless.
  * [thirdParty]: the prompt carries such text, so the run counts as having read third-party text from the start.
  * [onDone] gets the reply (null when none was stored).
  */

@@ -2,6 +2,7 @@ package com.phoneuse.connectors
 
 import com.phoneuse.i18n.tr
 import com.phoneuse.agent.ActionFact
+import com.phoneuse.agent.SendCard
 import com.phoneuse.agent.ToolResult
 import com.phoneuse.agent.UserGate
 import com.phoneuse.cards.DraftCard
@@ -123,14 +124,10 @@ class GoogleTools(private val api: GoogleApi) {
     }
 
     private suspend fun send(to: String, subject: String, body: String, gate: UserGate): ToolResult {
-        // The whole body: the user approves exactly what is sent (an injected mail could hide a payload past a cut).
-        val flat = body.replace(Regex("\\s+"), " ").trim()
-        val preview = if (flat.length <= BODY_PREVIEW_CHARS) {
-            flat
-        } else {
-            flat.take(BODY_PREVIEW_CHARS) + tr("… (${flat.length - BODY_PREVIEW_CHARS} more characters)", "… (${flat.length - BODY_PREVIEW_CHARS}자 더 있음)")
-        }
-        if (!gate.confirm(RiskCategory.SEND, tr("Send mail: $to · \"${subject.take(PREVIEW_CHARS)}\" — \"$preview\"", "메일 보내기: $to · \"${subject.take(PREVIEW_CHARS)}\" — \"$preview\""))) {
+        // The whole subject and body: the user approves exactly what is sent (an injected mail could hide a payload past a cut).
+        val title = subject.replace(Regex("\\s+"), " ").trim()
+        val words = listOf(if (title.isEmpty()) "" else tr("Subject: $title", "제목: $title"), body.trim()).filter { it.isNotEmpty() }
+        if (!gate.confirm(RiskCategory.SEND, SendCard(to, words.joinToString("\n\n")).summary())) {
             return ToolResult("CANCELLED by user", null, null, null, fact = ActionFact.Declined)
         }
         val key = Triple(to, subject, body)
@@ -153,10 +150,6 @@ class GoogleTools(private val api: GoogleApi) {
 
     private companion object {
         const val MAX_DRAFTS = 20
-        const val PREVIEW_CHARS = 60
-
-        /** A mail body longer than this is shown cut, with the count of characters left out. */
-        const val BODY_PREVIEW_CHARS = 4_000
 
         fun spec(name: String, description: String, vararg props: Pair<String, String>) = ToolSpec(
             name,

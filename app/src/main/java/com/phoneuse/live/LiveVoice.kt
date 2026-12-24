@@ -1,6 +1,7 @@
 package com.phoneuse.live
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,13 +19,18 @@ import android.widget.TextView
 import android.widget.Toast
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.ChatCard
+import com.phoneuse.app.ChatUserGate
 import com.phoneuse.app.ReadAloud
 import com.phoneuse.app.said
+import com.phoneuse.app.tell
 import com.phoneuse.assist.AssistSender
 import com.phoneuse.assist.AssistSession
 import com.phoneuse.assist.SubmitResult
 import com.phoneuse.i18n.tr
 import com.phoneuse.overlay.DockCard
+import com.phoneuse.overlay.OverlayUserGate
+import com.phoneuse.overlay.UserHands
+import com.phoneuse.risk.RiskCategory
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.voice.VoiceError
 import com.phoneuse.voice.VoicePhase
@@ -45,9 +51,10 @@ import java.util.Locale
  * costs nothing and works with every AI provider. It never talks back: what it heard and what it is doing are
  * shown on the control bar.
  *
- * The microphone is closed while the phone itself plays sound (a video the agent opened), so nothing the phone
- * plays can turn into an instruction. A confirmation card is never answered by voice: approving a payment, a
- * send or a delete stays a tap.
+ * The microphone is closed while the phone itself plays sound (a video the agent opened), during a call and behind the
+ * lock screen, so nothing the phone plays, no one on the phone and nobody near a phone left on a table can give it an
+ * instruction. "Stop" and "wait" act at once, before anything else said. A message shown with its text and recipient
+ * can be sent with a spoken "yes"; everything else that needs an OK (paying, security, deleting) stays a tap.
  */
 object LiveVoice {
     private const val TAG = "LiveVoice"
@@ -55,6 +62,13 @@ object LiveVoice {
     private const val AFTER_SOUND_MS = 700L
     private const val WAIT_SECONDS = 30
     private const val NOTICE_MS = 2500L
+
+    /** How long the task holds still for someone who began with "stop", "wait" or "no", while they finish. */
+    private const val HOLD_STILL_MS = 2_500L
+
+    /** A "yes" sooner than this after a card came up was not about it. */
+    private const val CARD_SEEN_MS = 1_200L
+    private const val LOCK_EVERY_MS = 1_000L
 
     /** After "stop", how long the next words still go on in the stopped task's chat, without a "yes" first. */
     private const val AFTER_STOP_MS = 15_000L
@@ -75,7 +89,7 @@ object LiveVoice {
     private val _listening = MutableStateFlow(false)
     val listening: StateFlow<Boolean> = _listening.asStateFlow()
 
-    /** A short line for the user ("Stopped", "Tap Allow or Deny"); empty when there is none. */
+    /** A short line for the user ("Stopped", "Say yes or no"); empty when there is none. */
     private val _notice = MutableStateFlow("")
     val notice: StateFlow<String> = _notice.asStateFlow()
 
@@ -124,6 +138,13 @@ object LiveVoice {
     private var stoppedChat: Long? = null
     private var stoppedUntil = 0L
     private var pillText = ""
+
+    private var locked = false
+    private var lockReadAt = 0L
+
+    /** The approval last seen on screen and since when, so a word said just before it is no answer to it. */
+    private var cardKey: String? = null
+    private var cardAt = 0L
 
     /**
      * Reads the app names Live should expect. It opens every installed app's label, so it runs in the background, and
@@ -202,15 +223,34 @@ object LiveVoice {
                 return
             }
             runCatching { step(service, r) }.onFailure { Log.w(TAG, "live step failed", it) }
-            main.postDelayed(this, TICK_MS)
+            main.postDelayed(this, if (locked) LOCK_EVERY_MS else TICK_MS)
         }
     }
 
     private fun step(service: PhoneUseAccessibilityService, r: VoiceRecognizer) {
         val now = SystemClock.uptimeMillis()
-        val audio = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val sound = ReadAloud.speaking.value || audio.isMusicActive
         val state = r.state.value
+        if (behindLock(service, now)) {
+            if (state.active) r.cancel()
+            utterance.clear()
+            quietUntil = now + AFTER_SOUND_MS
+            _heard.value = ""
+            _level.value = 0f
+            _listening.value = false
+            _pending.value = false
+            hidePill()
+            return
+        }
+        val card = approval(service)
+        if (card?.key != cardKey) {
+            cardKey = card?.key
+            cardAt = now
+        }
+        val audio = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        // Some recognizers switch to the communication mode themselves: only a call that was there first counts.
+        val inCall = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_RINGTONE ||
+            audio.mode == AudioManager.MODE_IN_COMMUNICATION && !state.active
+        val sound = ReadAloud.speaking.value || audio.isMusicActive || inCall
         if (sound) {
             if (state.active) r.cancel()
             quietUntil = now + AFTER_SOUND_MS
@@ -239,6 +279,7 @@ object LiveVoice {
         val speaking = now2.partial.isNotBlank()
         // They are talking again: a notice ("go ahead…", "stopped…") gives way to their words.
         if (speaking) _notice.value = ""
+        if (speaking && AppGraph.runner.running.value && LiveRouter.holdsBack(now2.partial)) UserHands.hold(HOLD_STILL_MS)
         if (utterance.shouldPrompt(now, speaking)) {
             val line = tr("Go ahead, I'm still listening…", "계속 말씀하세요, 듣고 있어요…")
             note(line, Utterance.HOLD_MS - Utterance.PROMPT_MS)
@@ -257,6 +298,7 @@ object LiveVoice {
             text = when {
                 _notice.value.isNotEmpty() && !speaking -> _notice.value
                 saying.isNotBlank() -> saying
+                inCall -> tr("Paused during your call", "통화 중에는 멈춤")
                 sound -> tr("Paused while sound plays", "소리가 나는 동안 멈춤")
                 else -> tr("Listening… say what to do", "듣는 중… 할 일을 말해 주세요")
             },
@@ -275,15 +317,77 @@ object LiveVoice {
             .map { it.loadLabel(context.packageManager).toString().trim() }
             .filter { it.length in 2..30 }
             .distinct()
-        listOf("stop", "cancel", "stop listening", "open", "search for", "scroll down", "go back") + apps
+        listOf("stop", "wait", "carry on", "cancel", "stop listening", "yes", "no", "send it", "open", "search for", "scroll down", "go back") + apps
     }.getOrDefault(emptyList())
 
-    /** One piece of speech, ended by a pause: "stop" and "stop listening" act at once; anything else is gathered. */
+    /** The phone is locked: whoever is near it may not be its owner, and nobody sees what it hears. */
+    private fun behindLock(service: Context, now: Long): Boolean {
+        if (now - lockReadAt >= LOCK_EVERY_MS) {
+            lockReadAt = now
+            locked = service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        }
+        return locked
+    }
+
+    /** The approval waiting on the screen, over an app or in the chat, and how to answer it. */
+    private class Approval(val key: String, val category: RiskCategory, val timed: Boolean, val answer: (Boolean) -> Unit)
+
+    private fun approval(service: PhoneUseAccessibilityService): Approval? {
+        val overlay = service.overlay
+        (overlay?.state?.value?.card as? DockCard.Confirm)?.let { c ->
+            return Approval("dock ${c.id}", c.category, c.alarm != null) { yes ->
+                overlay?.onCardResult?.invoke(c.id, if (yes) OverlayUserGate.CONFIRM_YES else OverlayUserGate.CONFIRM_NO)
+            }
+        }
+        val gate = AppGraph.runner.chatGate
+        return (gate.card.value as? ChatCard.Confirm)?.let { c ->
+            Approval("chat ${c.id}", c.category, c.alarm != null) { yes ->
+                gate.answer(c.id, if (yes) ChatUserGate.CONFIRM_YES else ChatUserGate.CONFIRM_NO)
+            }
+        }
+    }
+
+    /**
+     * Whether [text] answered the approval on screen. "No" always does. "Yes" does for a message only, which the card
+     * shows with its recipient, and only when it was clearly heard and the card had been there to read.
+     */
+    private fun answered(card: Approval, text: String): Boolean {
+        val yes = LiveRouter.sendIt(text) ?: return false
+        utterance.clear()
+        UserHands.handBack()
+        val confidence = recognizer?.lastConfidence ?: 0f
+        when {
+            !yes -> card.answer(false)
+            card.category != RiskCategory.SEND || card.timed ->
+                note(tr("This one needs your finger. Tap the button if you want it", "이건 직접 눌러 주셔야 해요. 원하시면 버튼을 눌러 주세요"))
+            SystemClock.uptimeMillis() - cardAt < CARD_SEEN_MS || confidence > 0f && confidence < LiveRouter.MIN_CONFIDENCE ->
+                note(tr("Say “yes” to send it, or “no”", "보내려면 “네”, 아니면 “아니요”라고 해 주세요"))
+            else -> card.answer(true)
+        }
+        return true
+    }
+
+    /** One piece of speech, ended by a pause: "stop", "wait" and "stop listening" act at once; anything else is gathered. */
     private fun onText(text: String) {
-        PhoneUseAccessibilityService.instance ?: return
+        val service = PhoneUseAccessibilityService.instance ?: return
         val runner = AppGraph.runner
-        when (LiveRouter.route(text)) {
+        val heard = LiveRouter.route(text)
+        val card = approval(service)
+        if (card != null && heard != LiveRouter.Heard.Stop && heard != LiveRouter.Heard.Off && answered(card, text)) return
+        when (heard) {
             null -> Unit
+            LiveRouter.Heard.Wait, LiveRouter.Heard.GoOn -> when {
+                // "No" and "go ahead" are answers to a question, and words like any others when nothing is going on.
+                !runner.running.value || asking(service) -> utterance.add(text, SystemClock.uptimeMillis())
+                heard == LiveRouter.Heard.Wait -> {
+                    utterance.clear()
+                    UserHands.hold(UserHands.WAIT_MS, show = true)
+                }
+                else -> {
+                    utterance.clear()
+                    UserHands.handBack()
+                }
+            }
             LiveRouter.Heard.Off -> {
                 utterance.clear()
                 turnOff()
@@ -314,23 +418,29 @@ object LiveVoice {
     private fun dispatch(service: PhoneUseAccessibilityService, text: String) {
         if (text.isBlank()) return
         val runner = AppGraph.runner
-        // An open question can be answered with one word ("Blue").
-        val asked = runner.chatGate.card.value is ChatCard.Ask || service.overlay?.state?.value?.card is DockCard.Ask
-        if (!asked && !LiveRouter.clear(text, null)) {
+        // Whatever they wanted to say is said: the task goes on with it.
+        UserHands.handBack()
+        val shown = shownChat()
+        val stopped = stoppedChat?.takeIf { SystemClock.uptimeMillis() < stoppedUntil }
+        // "Continue" is enough where there is something to go on with: the chat on screen, or a task just stopped.
+        val goesOn = (shown != null || stopped != null) && LiveRouter.route(text) == LiveRouter.Heard.GoOn
+        if (!goesOn && !asking(service) && !LiveRouter.clear(text, null)) {
             // One stray word is never a task, but silence would look broken to someone who meant it.
             note(tr("Say a little more, like “open YouTube”", "조금 더 말해 주세요. 예: “유튜브 열어 줘”"))
             return
         }
-        val shown = shownChat()
         if (runner.running.value) {
-            // The chat on screen knows whether this answers its question or steers its run.
-            if (shown?.invoke(text) == true) return
-            val overlay = service.overlay
-            when (val card = overlay?.state?.value?.card) {
-                is DockCard.Confirm -> note(tr("Tap Allow or Deny", "허용 또는 거부를 눌러 주세요"))
-                is DockCard.Ask -> overlay?.onCardResult?.invoke(card.id, text)
-                else -> if (!runner.steer(text)) note(tr("Couldn't take that right now", "지금은 받을 수 없어요"))
+            // While something waits for an OK, only words about it count ("no, to Anna"): talk in the room is neither
+            // an answer nor an instruction.
+            approval(service)?.takeUnless { LiveRouter.corrects(text) }?.let { open ->
+                note(
+                    if (open.category == RiskCategory.SEND) tr("Say “yes” to send it, or “no”", "보내려면 “네”, 아니면 “아니요”라고 해 주세요")
+                    else tr("Tap a button to answer, or say “no”", "버튼을 누르거나 “아니요”라고 해 주세요"),
+                )
+                return
             }
+            // The chat on screen knows whether this answers its question or steers its run.
+            if (shown?.invoke(text) != true && !runner.tell(text)) note(tr("Couldn't take that right now", "지금은 받을 수 없어요"))
             return
         }
         if (shown != null) {
@@ -338,11 +448,14 @@ object LiveVoice {
             if (!shown(text)) note(AssistSender.BUSY)
             return
         }
-        val stopped = stoppedChat?.takeIf { SystemClock.uptimeMillis() < stoppedUntil }
         stoppedChat = null
         val result = AssistSession.sender.submit(text, stopped) {}
         if (result is SubmitResult.Blocked) note(result.reason)
     }
+
+    /** A question is open, which one word can answer ("Blue"). */
+    private fun asking(service: PhoneUseAccessibilityService): Boolean =
+        AppGraph.runner.chatGate.card.value is ChatCard.Ask || service.overlay?.state?.value?.card is DockCard.Ask
 
     /** Start: sends what was said without waiting for the pause to end. */
     fun startNow(): Unit = onMain {

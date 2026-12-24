@@ -25,4 +25,15 @@ internal object AppLabels {
                 AppInfo(activity.packageName, names.getOrPut(key) { info.loadLabel(pm).toString() })
             }
     }
+
+    /** What [packageName] is called on this phone; null when it isn't installed or this app can't see it. */
+    fun name(pm: PackageManager, packageName: String, locale: String): String? {
+        val kept = names.entries.firstOrNull { it.key.locale == locale && it.key.component.startsWith("$packageName/") }
+        if (kept != null) return kept.value
+        return try {
+            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+    }
 }

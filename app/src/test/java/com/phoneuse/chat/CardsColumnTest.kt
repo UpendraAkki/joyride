@@ -87,4 +87,20 @@ class CardsColumnTest {
         assertTrue(!withForgot.isEmpty)
         assertEquals(emptyList<Any>() to withForgot, CardsColumn.decode(CardsColumn.encode(emptyList(), withForgot)!!))
     }
+
+    @Test fun howARunEndedIsKeptAndADoneOneStoresNothing() {
+        for (end in listOf(RunEnd.STOPPED, RunEnd.FAILED)) {
+            val stopped = ReplyExtras(ended = end)
+            assertEquals(stopped, CardsColumn.decode(CardsColumn.encode(emptyList(), stopped)).second)
+        }
+        assertEquals(true, ReplyExtras(ended = RunEnd.DONE).isEmpty)
+    }
+
+    @Test fun aStoppedReplyFromBeforeIsKnownByItsWords() {
+        fun reply(text: String, extras: ReplyExtras = ReplyExtras.NONE) = ChatMessage(1, 1, MessageRole.ASSISTANT, text, emptyList(), 0, extras = extras)
+        assertEquals(RunEnd.STOPPED, reply("Stopped").ended)
+        assertEquals(RunEnd.STOPPED, reply("중단됨").ended)
+        assertEquals(RunEnd.DONE, reply("Stopped the music.").ended)
+        assertEquals(RunEnd.FAILED, reply("Something went wrong", ReplyExtras(ended = RunEnd.FAILED)).ended)
+    }
 }

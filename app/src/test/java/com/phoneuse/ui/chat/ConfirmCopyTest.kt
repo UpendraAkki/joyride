@@ -1,5 +1,6 @@
 package com.phoneuse.ui.chat
 
+import com.phoneuse.agent.SendCard
 import com.phoneuse.i18n.Lang
 import com.phoneuse.phone.AlarmTool
 import com.phoneuse.phone.CallTool
@@ -86,6 +87,42 @@ class ConfirmCopyTest {
         assertEquals(listOf(body), copy.details)
         assertFalse(copy.monoDetails)
         assertEquals("보내기", copy.allowLabel)
+    }
+
+    @Test
+    fun aMessageAsksWithTheNameAndShowsTheText() {
+        val c = confirmCopy(RiskCategory.SEND, SendCard("김민수", "곧 가\n기다려").summary("메시지 보내기"))
+        assertEquals("김민수에게 이대로 보낼까요?", c.question)
+        assertEquals("김민수", c.to)
+        assertEquals(listOf("곧 가\n기다려"), c.details)
+        assertNull(c.note)
+        assertEquals("보내기", c.allowLabel)
+        // The same one again says so.
+        val again = confirmCopy(RiskCategory.SEND, SendCard("김민수", "곧 가").summary(again = true))
+        assertEquals("김민수에게 또 보낼까요?", again.question)
+        assertEquals("이번 작업에서 이미 한 번 보냈어요.", again.note)
+        // Nobody named: what the model says the step does, else the plain question.
+        assertEquals("리뷰 올리기?", confirmCopy(RiskCategory.SEND, SendCard(null, "좋아요").summary("리뷰 올리기")).question)
+        assertEquals("이대로 보낼까요?", confirmCopy(RiskCategory.SEND, SendCard(null, "좋아요").summary()).question)
+        // The mark belongs to a send: anything else that carries it is the plain card.
+        assertNull(confirmCopy(RiskCategory.CHANGE, SendCard("김민수", "곧 가").summary()).to)
+    }
+
+    @Test
+    fun aMessageReadsNaturallyInEnglishToo() {
+        val saved = Lang.korean
+        Lang.korean = false
+        try {
+            val c = confirmCopy(RiskCategory.SEND, SendCard("Anna", "On my way").summary())
+            assertEquals("Send this to Anna?", c.question)
+            assertEquals("Send", c.allowLabel)
+            val again = confirmCopy(RiskCategory.SEND, SendCard("Anna", "On my way").summary(again = true))
+            assertEquals("Send this to Anna again?", again.question)
+            assertEquals("It already went out once in this task.", again.note)
+            assertEquals("Post the review?", confirmCopy(RiskCategory.SEND, SendCard(null, "Nice").summary("Post the review.")).question)
+        } finally {
+            Lang.korean = saved
+        }
     }
 
     @Test

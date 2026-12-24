@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.FontSize
 import com.phoneuse.app.ThemeMode
+import com.phoneuse.overlay.UserHands
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.voice.VoiceSheet
@@ -94,6 +95,8 @@ class AssistVoiceActivity : ComponentActivity() {
         done = true
         val id = bridgeId
         finish()
+        // A task that waited for these words goes on without them.
+        if (id == null && text.isNullOrBlank()) UserHands.letGo()
         if (id != null) {
             VoiceBridge.deliver(id, text)
         } else if (!text.isNullOrBlank()) {
@@ -115,7 +118,7 @@ class AssistVoiceActivity : ComponentActivity() {
     private fun interrupt() {
         if (done) return
         done = true
-        bridgeId?.let(VoiceBridge::interrupt)
+        bridgeId?.let(VoiceBridge::interrupt) ?: UserHands.letGo()
     }
 
     /** Home pressed while listening: the microphone must not stay open behind the launcher. */

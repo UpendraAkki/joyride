@@ -20,8 +20,8 @@ data class AppInfo(val packageName: String, val label: String)
 
 class ServiceUnavailableException : Exception("accessibility service unavailable")
 
-/** An action waited while the user used voice input, so the screen it was aimed at may be gone. */
-class ScreenInterruptedException : Exception("screen changed during voice input")
+/** An action waited while the user used voice input or the phone itself, so the screen it was aimed at may be gone. */
+class ScreenInterruptedException : Exception("the user used the phone meanwhile")
 
 interface DeviceController {
     suspend fun snapshot(): ScreenSnapshot
@@ -98,6 +98,6 @@ interface DeviceController {
     /** The app in front, from the window list only (no tree read), the way a screen read names it; null when unknown. */
     suspend fun frontPackage(): String? = null
 
-    /** Times the user took the screen over (dock voice input); a change means element indices are stale. */
+    /** Times the user took the screen over (dock voice input, their own touch); a change means element indices are stale. */
     fun interruptions(): Int = 0
 }

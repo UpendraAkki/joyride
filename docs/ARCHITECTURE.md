@@ -211,11 +211,12 @@ opens a place (`Taps` in `notify/NotifyRoutes`), through a signed intent (`Launc
   - A delete is confirmed unless the model declares `delete_scope=requested_one` (exactly the single, recoverable
     item the user's own message names) and the request and screen carry no bulk or permanent wording
     (`RiskGuard.irreversible`). Delete-all, empty trash, uninstall and reset always ask.
-  - Send and change actions can be relaxed in settings. A direct send whose recipient and content the user named
-    in their own message does not need confirming.
+  - Every message is confirmed once, on a card with its recipient and its whole text (`agent/SendCard`). Both are
+    read off the screen, never taken from the model. The yes counts for that text in that chat: anything else asks
+    again. A line the user gave for a list or a form, and a call they asked for, reach nobody unseen and need no card.
+    Settings "Confirmations" can ask for more (Strict) or less (Full Access).
 - **Taint.** A run becomes *tainted* once it has seen text from outside the user (web, notifications, other
   apps, attachments). In a tainted run:
-  - sends are always confirmed;
   - saves to calendars and albums go through card buttons;
   - new memories are stored only as guesses.
 - **Secrets.** `security/SecretBox` encrypts tokens with an Android Keystore key.

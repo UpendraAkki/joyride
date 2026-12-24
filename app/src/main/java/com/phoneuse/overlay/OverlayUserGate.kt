@@ -2,7 +2,7 @@ package com.phoneuse.overlay
 
 import com.phoneuse.agent.ServiceUnavailableException
 import com.phoneuse.agent.UserGate
-
+import com.phoneuse.app.AskAloud
 import com.phoneuse.risk.RiskCategory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
@@ -45,22 +45,22 @@ class OverlayUserGate(private val overlay: CardSink) : UserGate {
     override suspend fun confirm(category: RiskCategory, summary: String): Boolean {
         val alarm = kotlin.coroutines.coroutineContext[com.phoneuse.voice.AlarmTicket]
             ?.takeIf { category == RiskCategory.CHANGE && it.summary == summary }
-        return request { DockCard.Confirm(category, summary, it, alarm) } == CONFIRM_YES
+        return request(AskAloud.words(category, summary)) { DockCard.Confirm(category, summary, it, alarm) } == CONFIRM_YES
     }
 
     override suspend fun ask(question: String, options: List<String>): String =
-        request { DockCard.Ask(question, options, it) }
+        request(AskAloud.words(question, options)) { DockCard.Ask(question, options, it) }
 
     override suspend fun handToUser(reason: String) {
         overlay.setBlocking(false)
         try {
-            request { DockCard.HandOff(reason, it) }
+            request(reason) { DockCard.HandOff(reason, it) }
         } finally {
             overlay.setBlocking(true)
         }
     }
 
-    private suspend fun request(makeCard: (Long) -> DockCard): String = mutex.withLock {
+    private suspend fun request(aloud: String, makeCard: (Long) -> DockCard): String = mutex.withLock {
         if (overlay.isClosed) throw ServiceUnavailableException()
         val request = Pending(++nextId, CompletableDeferred())
         pending = request
@@ -69,7 +69,7 @@ class OverlayUserGate(private val overlay: CardSink) : UserGate {
         val previousPhase = overlay.state.value.phase
         overlay.state.update { it.copy(phase = AgentPhase.WAITING_USER, card = makeCard(request.id)) }
         try {
-            request.answer.await()
+            AskAloud.during(aloud) { request.answer.await() }
         } finally {
             if (pending?.id == request.id) pending = null
             overlay.state.update {

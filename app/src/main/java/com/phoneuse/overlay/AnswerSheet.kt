@@ -1,13 +1,10 @@
 package com.phoneuse.overlay
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,8 +26,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,13 +48,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.i18n.tr
+import com.phoneuse.ui.chat.ConfirmCopy
 import com.phoneuse.ui.chat.confirmCopy
+import com.phoneuse.ui.chat.fadeWhileMore
 import com.phoneuse.ui.theme.BubbleInk
 import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuIcons
@@ -77,7 +79,7 @@ fun DockCard.spoken(): String? = when (this) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AnswerSheet(card: DockCard, onResult: (String) -> Unit, onType: () -> Unit) {
+fun AnswerSheet(card: DockCard, onResult: (String) -> Unit, onType: () -> Unit, onStop: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     var picked by remember(card.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -93,6 +95,8 @@ fun AnswerSheet(card: DockCard, onResult: (String) -> Unit, onType: () -> Unit) 
     Column(
         Modifier
             .fillMaxWidth()
+            // A screen reader says what is asked as soon as the answers appear.
+            .semantics { card.spoken()?.let { paneTitle = it } }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(start = 16.dp, end = 16.dp, bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -106,9 +110,9 @@ fun AnswerSheet(card: DockCard, onResult: (String) -> Unit, onType: () -> Unit) 
                         answer(if (yes) OverlayUserGate.CONFIRM_YES else OverlayUserGate.CONFIRM_NO)
                     }
                 }
-                val facts = (copy.details + listOfNotNull(copy.note)).filter { it.isNotBlank() }.take(4)
-                if (facts.isNotEmpty()) {
-                    Rise(0) { Facts(copy.kicker, facts) }
+                if (copy.details.any { it.isNotBlank() } || copy.note != null) {
+                    // It gets the room the buttons leave: on a small or turned screen they stay whole and the text scrolls.
+                    Rise(0, Modifier.weight(1f, fill = false)) { Facts(copy) }
                 }
                 val danger = card.category.isDangerous()
                 Row(Modifier.widthIn(max = 420.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -123,6 +127,8 @@ fun AnswerSheet(card: DockCard, onResult: (String) -> Unit, onType: () -> Unit) 
                         }
                     }
                 }
+                // Not only yes or no: "to Anna instead", "add that I'm late".
+                Below(3, tr("Change it", "바꿀래요"), onType, onStop)
             }
             is DockCard.Ask -> {
                 val long = card.options.any { it.length > 22 } || card.options.size > 4
@@ -144,19 +150,7 @@ fun AnswerSheet(card: DockCard, onResult: (String) -> Unit, onType: () -> Unit) 
                         }
                     }
                 }
-                Rise(card.options.size) {
-                    Text(
-                        tr("Type something else", "직접 쓸게요"),
-                        Modifier
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = onType)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 14.sp,
-                        fontFamily = AppFont,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
+                Below(card.options.size, tr("Type something else", "직접 쓸게요"), onType, onStop)
             }
             is DockCard.HandOff -> Unit
         }
@@ -170,6 +164,28 @@ private enum class PillKind { LIGHT, DARK, DANGER }
 private fun com.phoneuse.risk.RiskCategory.isDangerous(): Boolean =
     this == com.phoneuse.risk.RiskCategory.MONEY || this == com.phoneuse.risk.RiskCategory.DELETE ||
         this == com.phoneuse.risk.RiskCategory.SECURITY
+
+/** Under every answer: typing instead, and Stop. "Not now" is a no to this one thing; Stop ends the task. */
+@Composable
+private fun Below(index: Int, typeLabel: String, onType: () -> Unit, onStop: () -> Unit) {
+    Rise(index) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(BubbleInk)
+                    .border(1.dp, Color(0x26FFFFFF), CircleShape)
+                    .clickable(role = Role.Button, onClick = onType)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(typeLabel, color = Color.White, fontSize = 15.sp, fontFamily = AppFont, fontWeight = FontWeight.Medium)
+            }
+            StopButton(onStop, height = 48.dp)
+        }
+    }
+}
 
 /** Springs its content up into place, [index] beats after the sheet opens. */
 @Composable
@@ -190,7 +206,10 @@ private fun Rise(index: Int, modifier: Modifier = Modifier, content: @Composable
     ) { content() }
 }
 
-/** Joyride's pills: white with black text for the main answer, near-black for the others, red for a risky yes. */
+/**
+ * White with black text for the main answer, near-black for the others. A risky yes is white too, with its words in
+ * red: a red button is Stop, here and everywhere else over other apps, and must never be the one that pays.
+ */
 @Composable
 private fun AnswerPill(
     text: String,
@@ -217,7 +236,7 @@ private fun AnswerPill(
     val (bg, fg) = when {
         chosen -> Color(0xFF347AFF) to Color.White
         kind == PillKind.LIGHT -> Color.White to Color.Black
-        kind == PillKind.DANGER -> Color(0xFFE5484D) to Color.White
+        kind == PillKind.DANGER -> Color.White to Color(0xFFB4232A)
         else -> BubbleInk to Color.White
     }
     val shape = RoundedCornerShape(30.dp)
@@ -232,7 +251,7 @@ private fun AnswerPill(
             .shadow(10.dp, shape, ambientColor = Color(0x55000000), spotColor = Color(0x55000000))
             .clip(shape)
             .background(bg)
-            .border(1.dp, if (kind == PillKind.LIGHT && !chosen) Color(0x14000000) else Color(0x26FFFFFF), shape)
+            .border(1.dp, if (kind != PillKind.DARK && !chosen) Color(0x14000000) else Color(0x26FFFFFF), shape)
             .clickable(interactionSource = source, indication = null, role = Role.Button, enabled = picked == null, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -262,25 +281,43 @@ private fun AnswerPill(
     }
 }
 
-/** What an approval is about, in one dark pill: the kicker, then the facts that matter. */
+/**
+ * What an approval is about, in one dark panel. A message is headed with who gets it and shown whole: a long one scrolls
+ * and fades out at the edge while there is more. Anything else is headed with its kind, then the facts that matter.
+ */
 @Composable
-private fun Facts(kicker: String, facts: List<String>) {
+private fun Facts(copy: ConfirmCopy) {
     val shape = RoundedCornerShape(20.dp)
+    val scroll = rememberScrollState()
+    val to = copy.to
     Column(
         Modifier
             .widthIn(max = 420.dp)
             .fillMaxWidth()
+            .heightIn(max = FACTS_MAX)
             .shadow(10.dp, shape, ambientColor = Color(0x55000000), spotColor = Color(0x55000000))
             .clip(shape)
             .background(BubbleInk)
             .border(1.dp, Color(0x26FFFFFF), shape)
+            .fadeWhileMore(scroll, BubbleInk)
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(kicker.uppercase(), color = Color(0xFF67B3FF), fontSize = 11.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold, fontFamily = AppFont)
-        facts.forEach { Text(it, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp, fontFamily = AppFont, maxLines = 3) }
+        if (to != null) {
+            Text(tr("To $to", "받는 사람: $to"), color = FactsBlue, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = AppFont)
+            copy.details.forEach { Text(it, color = Color.White, fontSize = 17.sp, lineHeight = 24.sp, fontFamily = AppFont) }
+            // A text message's note only names the person once more.
+            copy.note?.takeIf { to !in it }?.let { Text(it, color = Color(0xB3FFFFFF), fontSize = 14.sp, lineHeight = 19.sp, fontFamily = AppFont) }
+        } else {
+            Text(copy.kicker.uppercase(), color = FactsBlue, fontSize = 11.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold, fontFamily = AppFont)
+            (copy.details + listOfNotNull(copy.note)).filter { it.isNotBlank() }
+                .forEach { Text(it, color = Color.White, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = AppFont) }
+        }
     }
 }
 
-@Suppress("unused")
-private val unusedDp: Dp = 0.dp
+private val FactsBlue = Color(0xFF67B3FF)
+
+/** About eight lines of a message; more of it scrolls. */
+private val FACTS_MAX = 260.dp

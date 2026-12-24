@@ -14,23 +14,97 @@ object RiskGuard {
     /**
      * Korean, Japanese and Chinese keywords match as substrings. English phrases must start a word (so "border" is
      * not "order"); those in [wholeEnglish] must also end one, allowing "s"/"ing" ("orders", "ordering", not
-     * "orderly"); those in [exactEnglish] must be the whole word ("post", not "posts" or "postal").
+     * "orderly"); those in [exactEnglish] must be the whole word ("post", not "posts" or "postal"). [words] are whole
+     * words of any other language and script.
      */
     private class Keywords(
         private val cjk: List<String>,
         englishWords: List<String>,
         wholeEnglish: List<String> = emptyList(),
         exactEnglish: List<String> = emptyList(),
+        words: List<String> = emptyList(),
     ) {
         private val english = englishWords.map { Regex("""(?<![a-z])""" + body(it)) } +
             wholeEnglish.map { Regex("""(?<![a-z])""" + body(it) + """(?:s|ing)?(?![a-z])""") } +
-            exactEnglish.map { Regex("""(?<![a-z])""" + body(it) + """(?![a-z])""") }
+            exactEnglish.map { Regex("""(?<![a-z])""" + body(it) + """(?![a-z])""") } +
+            listOfNotNull(
+                words.takeIf { it.isNotEmpty() }?.let { w ->
+                    Regex("""(?<![\p{L}\p{M}])(?:""" + w.joinToString("|") { body(it) } + """)(?![\p{L}\p{M}])""")
+                },
+            )
 
         private fun body(phrase: String) = phrase.split(" ").joinToString("""[\s\-_]*""") { Regex.escape(it) }
 
         fun matches(text: String): Boolean =
             cjk.any { text.contains(it) } || english.any { it.containsMatchIn(text) }
     }
+
+    // The same few words in the other languages phones are set to, so that a payment, a message or a deletion waits for
+    // the person's yes there too, and not only when the model calls it one.
+    private val moneyWords = listOf(
+        // Arabic, Persian, Urdu
+        "دفع", "الدفع", "ادفع", "شراء", "الشراء", "اشتر", "اشتري", "سداد", "حوالة", "تحويل الأموال", "تحويل أموال",
+        "إرسال الأموال", "إرسال أموال", "إتمام الطلب", "تأكيد الطلب", "اطلب الآن", "شحن الرصيد", "پرداخت", "خرید", "خریدیں",
+        "ادائیگی",
+        // Hindi, Marathi, Bengali, Tamil, Telugu
+        "भुगतान", "पेमेंट", "पे करें", "खरीदें", "ख़रीदें", "पैसे भेजें", "ऑर्डर करें", "रिचार्ज करें", "खरेदी करा",
+        "पैसे पाठवा", "পেমেন্ট", "কিনুন", "টাকা পাঠান", "வாங்கு", "செலுத்து", "కొనండి", "చెల్లించండి",
+        // Russian, Ukrainian
+        "оплатить", "оплата", "купить", "заказать", "оформить заказ", "перевести деньги", "оплатити", "купити", "замовити",
+        // Spanish, Portuguese, French, Italian
+        "pagar", "pago", "pagos", "pagamento", "comprar", "realizar pedido", "hacer pedido", "fazer pedido", "finalizar compra",
+        "finalizar pedido", "enviar dinero", "enviar dinheiro", "transferir dinero", "transferir dinheiro", "fazer pix",
+        "enviar pix", "paiement", "acheter", "passer la commande", "passer commande", "virement", "paga", "acquista",
+        "ordina ora", "bonifico",
+        // German, Dutch, Polish, Turkish
+        "bezahlen", "kaufen", "bestellen", "überweisen", "überweisung", "betalen", "kopen", "overmaken", "zapłać", "kup",
+        "zamów", "öde", "ödeme", "satın al", "sipariş ver", "para gönder",
+        // Indonesian, Malay, Vietnamese
+        "bayar", "pembayaran", "beli", "kirim uang", "thanh toán", "mua ngay", "đặt hàng", "chuyển tiền",
+    )
+    private val passwordWords = listOf(
+        // Password
+        "كلمة المرور", "كلمة السر", "رمز المرور", "الرقم السري", "पासवर्ड", "পাসওয়ার্ড", "пароль", "contraseña", "senha",
+        "mot de passe", "passwort", "kennwort", "wachtwoord", "hasło", "şifre", "kata sandi", "mật khẩu",
+    )
+    private val deleteWords = listOf(
+        // Arabic, Persian, Urdu; Hindi, Marathi, Bengali, Tamil, Telugu
+        "حذف", "الحذف", "احذف", "إلغاء التثبيت", "मिटाएं", "मिटाएँ", "डिलीट", "अनइंस्टॉल", "हटवा", "মুছুন", "ডিলিট", "நீக்கு",
+        "తొలగించు", "తొలగించండి",
+        // Russian, Ukrainian; Spanish, Portuguese, French, Italian
+        "удалить", "удаление", "видалити", "eliminar", "borrar", "desinstalar", "excluir", "apagar para todos",
+        "apagar para mim", "apagar mensagem", "apagar conversa", "supprimer", "effacer", "désinstaller", "elimina", "cancella",
+        "disinstalla",
+        // German, Dutch, Polish, Turkish; Indonesian, Malay, Vietnamese, Thai
+        "löschen", "deinstallieren", "verwijderen", "usuń", "odinstaluj", "sil", "hapus", "xóa", "xoá", "gỡ cài đặt",
+        "ลบ",
+    )
+    private val removeWords = listOf(
+        // Remove, clear: weaker, as "remove" is in English
+        "إزالة", "ازالة", "مسح الكل", "مسح البيانات", "مسح السجل", "हटाएं", "हटाएँ", "очистить", "remover", "rimuovi",
+        "entfernen", "kaldır",
+    )
+    private val irreversibleWords = listOf(
+        // In other languages
+        "إعادة ضبط المصنع", "حذف الكل", "مسح الكل", "حذف نهائي", "إلغاء التثبيت", "सभी मिटाएं", "सभी हटाएं",
+        "हमेशा के लिए मिटाएं", "अनइंस्टॉल", "удалить все", "удалить всё", "удалить навсегда", "eliminar todo", "borrar todo",
+        "vaciar papelera", "vaciar la papelera", "desinstalar", "excluir tudo", "apagar tudo", "esvaziar lixeira",
+        "tout supprimer", "supprimer tout", "vider la corbeille", "désinstaller", "alle löschen", "alles löschen",
+        "endgültig löschen", "papierkorb leeren", "deinstallieren", "elimina tutto", "svuota cestino", "disinstalla",
+        "alles verwijderen", "usuń wszystko", "odinstaluj", "tümünü sil", "hapus semua", "hapus permanen", "xóa tất cả",
+        "gỡ cài đặt",
+    )
+    private val sendWords = listOf(
+        // Send
+        "إرسال", "الإرسال", "ارسال", "أرسل", "ارسل", "بھیجیں", "भेजें", "पाठवा", "পাঠান", "அனுப்பு", "పంపు", "పంపండి",
+        "отправить", "надіслати", "відправити", "enviar", "envoyer", "invia", "senden", "abschicken", "verzenden", "versturen",
+        "wyślij", "gönder", "kirim", "hantar", "gửi", "ส่ง",
+    )
+    private val postWords = listOf(
+        // Post, publish: weaker, as "publish" is in English
+        "نشر", "انشر", "पोस्ट करें", "опубликовать", "опублікувати", "publicar", "postar", "publier", "pubblica",
+        "veröffentlichen", "posten", "opublikuj",
+    )
 
     // Bare "구독"/"subscribe" (a channel subscribe) and bare "충전" (battery/charging screens) are harmless,
     // except in a store or pay app ([paidSubscribe]). "check out" also matches "checkout". "transfer" needs
@@ -44,9 +118,12 @@ object RiskGuard {
             // Chinese (simplified, traditional)
             "支付", "付款", "购买", "購買", "下单", "下單", "转账", "轉帳", "汇款", "匯款", "订购", "訂購", "结算", "結算", "結帳",
             "充值", "储值", "儲值", "提现", "提現", "退订", "退訂", "免费试用", "免費試用",
+            // Thai has no spaces between words
+            "ชำระเงิน", "จ่ายเงิน", "ซื้อ", "โอนเงิน",
         ),
         listOf("pay", "buy", "purchase", "check out", "start free trial", "free trial", "subscribe now", "membership"),
         wholeEnglish = listOf("order"),
+        words = moneyWords,
     )
     private val transferWord = Regex("""(?<![a-z])transfer(?:s|ring)?(?![a-z])""")
     private val transferContext = Regex(
@@ -70,14 +147,16 @@ object RiskGuard {
         listOf("subscribe"),
     )
 
-    /** A price: "₩4,900", "$0.99", "4,900원", "1,200円", with an optional "/월". */
-    private const val AMOUNT = """(?:[₩$€¥￥£]\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*(?:원|₩|\$|€|¥|￥|円|元|usd|krw|eur|jpy))"""
+    /** A price: "₩4,900", "$0.99", "₹199", "Rs. 500", "4,900원", "1,200円", "50 د.إ", with an optional "/월". */
+    private const val AMOUNT = """(?:(?:[₩$€¥￥£₹₺₽₫฿₱₪]|(?<![a-z])(?:rs\.?|inr|aed|sar|rp))\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*(?:원|₩|\$|€|¥|￥|円|元|usd|krw|eur|jpy|[₹₺₽₫฿₱₪]|(?:inr|aed|sar|zł|руб|ريال|درهم|جنيه)(?!\p{L})|د\.إ|ر\.س))"""
     private val amount = Regex(AMOUNT)
     private val priceOnly = Regex("""^\s*""" + AMOUNT + """(?:\s*/\s*\S{1,6})?\s*$""")
 
     /** A bare "확인"/"OK" in text that also names a sum is the confirm button of a payment dialog. */
     private val affirmative = Regex(
-        """(?<![가-힣a-z])(?:확인|동의|예|네|계속|ok|yes|confirm|continue|accept|done|はい|同意|确认|確認|确定|確定)(?![가-힣a-z])""",
+        """(?<![가-힣a-z])(?:확인|동의|예|네|계속|ok|yes|confirm|continue|accept|done|はい|同意|确认|確認|确定|確定)(?![가-힣a-z])""" +
+            """|(?<![\p{L}\p{M}])(?:موافق|تأكيد|متابعة|نعم|ठीक है|पुष्टि करें|जारी रखें|подтвердить|продолжить|aceptar|confirmar|continuar""" +
+            """|confirmer|continuer|accepter|bestätigen|weiter|conferma|continua|onayla|devam|konfirmasi|lanjutkan|xác nhận)(?![\p{L}\p{M}])""",
     )
 
     private val security = Keywords(
@@ -87,6 +166,7 @@ object RiskGuard {
             "密码", "密碼", "登录", "登入", "登出", "注销", "註銷", "验证", "驗證", "设备管理", "裝置管理",
         ),
         listOf("password", "sign in", "log in", "sign out", "log out", "device admin"),
+        words = passwordWords,
     )
     private val securityNoise = Regex("""인증\s*샷|정품\s*인증""")
 
@@ -94,6 +174,10 @@ object RiskGuard {
     private val grant = Keywords(
         listOf("허용", "권한", "許可", "権限", "允许", "允許", "权限", "權限"),
         listOf("allow", "permission"),
+        words = listOf(
+            "السماح", "سماح", "अनुमति दें", "разрешить", "дозволити", "permitir", "autoriser", "consenti", "zulassen", "toestaan",
+            "zezwól", "izin ver", "izinkan", "cho phép",
+        ),
     )
     private val accessGrant = Keywords(
         listOf("접근", "액세스", "엑세스", "アクセス", "访问", "訪問", "存取"),
@@ -108,6 +192,11 @@ object RiskGuard {
             "不允许", "不允許", "拒绝", "拒絕", "禁止", "暂不", "暫不",
         ),
         listOf("don't allow", "don’t allow", "do not allow", "deny", "not now"),
+        words = listOf(
+            "عدم السماح", "رفض", "अनुमति न दें", "не разрешать", "запретить", "не дозволяти", "no permitir", "não permitir", "rechazar",
+            "denegar", "recusar", "ne pas autoriser", "refuser", "non consentire", "rifiuta", "nicht zulassen", "ablehnen",
+            "niet toestaan", "nie zezwalaj", "izin verme", "jangan izinkan", "không cho phép",
+        ),
     )
 
     /** Turning off or activating a protection in a system surface ([grantPackage], the Play Store). */
@@ -127,16 +216,22 @@ object RiskGuard {
             "empty trash", "empty bin", "format sd", "format card", "format storage", "format usb", "wipe", "discard",
         ),
         exactEnglish = listOf("reset"),
+        words = deleteWords + removeWords + irreversibleWords,
     )
 
     /** Clearing what is typed in a search or input field ("검색어 지우기", "Clear search") deletes nothing. */
     private val inputField = Keywords(
         listOf("검색", "입력", "検索", "入力", "搜索", "搜尋", "输入", "輸入"),
         listOf("search", "text", "query"),
+        words = listOf(
+            "البحث", "بحث", "النص", "نص", "खोज", "поиск", "текст", "búsqueda", "busca", "pesquisa", "recherche", "ricerca", "testo",
+            "suche", "arama", "metin", "pencarian", "teks",
+        ),
     )
     private val fieldClear = Keywords(
         listOf("지우기", "삭제", "지움", "消去", "清除", "清空"),
         listOf("clear"),
+        words = deleteWords + removeWords + "مسح",
     )
     /** A calculator's own clear, AC or backspace key wipes only the sum on its display; its history is still data. */
     private val calculatorHistory = Keywords(
@@ -149,6 +244,11 @@ object RiskGuard {
             "履歴", "すべて", "全て", "メッセージ", "记录", "記錄", "全部", "所有", "消息", "訊息", "短信",
         ),
         listOf("history", "all", "message", "messages", "everything"),
+        words = listOf(
+            "سجل", "السجل", "الكل", "رسالة", "الرسائل", "इतिहास", "सभी", "संदेश", "история", "все", "всё", "сообщение", "historial",
+            "histórico", "historique", "cronologia", "verlauf", "todo", "tudo", "tout", "tutto", "alle", "alles", "mensaje", "mensagem",
+            "messaggio", "nachricht", "geçmiş", "tümünü", "riwayat", "semua", "pesan",
+        ),
     )
 
     // "공유"/"share" opens a share sheet and "답장"/"reply" a composer; the actual send is confirmed there.
@@ -161,6 +261,7 @@ object RiskGuard {
         ),
         listOf("send", "submit", "publish"),
         exactEnglish = listOf("post"),
+        words = sendWords + postWords,
     )
     private val boardWords = Regex("""게시판|게시물|게시글|(?<![a-z])post[\s\-_]*(?:office|box|code|al)(?![a-z])""")
     private val shareLabel = Regex("""^\s*(?:공유|공유\s*하기|share|share now|共有|分享|分享到)\s*$""")
@@ -172,8 +273,10 @@ object RiskGuard {
             "결제", "구매", "송금", "이체", "주문하기",
             "購入", "支払", "決済", "送金", "振込", "振り込み", "課金",
             "支付", "付款", "购买", "購買", "下单", "下單", "转账", "轉帳", "汇款", "匯款",
+            "ชำระเงิน", "จ่ายเงิน", "โอนเงิน",
         ),
         listOf("pay", "purchase", "buy"),
+        words = moneyWords,
     )
     private val strongSecurity = Keywords(
         listOf(
@@ -182,6 +285,7 @@ object RiskGuard {
             "密码", "密碼", "注销", "註銷", "设备管理", "裝置管理",
         ),
         listOf("password", "device admin"),
+        words = passwordWords,
     )
     private val strongDelete = Keywords(
         listOf("삭제", "영구", "削除", "删除", "刪除", "卸载", "卸載", "恢复出厂", "恢復原廠", "휴지통 비우기", "휴지통비우기"),
@@ -189,6 +293,7 @@ object RiskGuard {
             "delete", "uninstall", "format sd", "format card", "format storage", "format usb",
             "empty trash", "empty bin", "permanently", "wipe",
         ),
+        words = deleteWords + irreversibleWords,
     )
 
     /**
@@ -208,12 +313,13 @@ object RiskGuard {
             "clear all", "erase all", "delete everything", "select all", "delete account", "packageinstaller",
         ),
         exactEnglish = listOf("reset"),
+        words = irreversibleWords,
     )
 
     /** Whether any of [texts] names a deletion that is permanent or takes many items ([irreversibleDelete]). */
     fun irreversible(vararg texts: String?): Boolean =
         texts.any { t -> t != null && irreversibleDelete.matches(t.lowercase()) }
-    private val strongSend = Keywords(listOf("전송", "보내기", "送信", "发送", "發送", "傳送"), listOf("send"))
+    private val strongSend = Keywords(listOf("전송", "보내기", "送信", "发送", "發送", "傳送"), listOf("send"), words = sendWords)
 
     private val permissionControllers = setOf(
         "com.google.android.permissioncontroller",
@@ -239,7 +345,20 @@ object RiskGuard {
         "com.wooribank.smart.npib", // Woori
         "com.kebhana.hanapush", // Hana
         "com.nh.smart.banking", // NH
+        "com.phonepe.app", // PhonePe
+        "com.google.android.apps.nbu.paisa.user", // Google Pay (India)
+        "in.org.npci.upiapp", // BHIM
+        "com.dreamplug.androidapp", // CRED
+        "com.sbi.lotusintouch", // YONO SBI
+        "com.snapwork.hdfc", // HDFC Bank
+        "com.axis.mobile", // Axis Bank
+        "com.venmo", "com.squareup.cash", "com.revolut.revolut", "com.transferwise.android", "co.uk.getmondo", "de.number26.android",
+        "com.chase.sig.android", "com.infonow.bofa", "com.wf.wellsfargomobile", "com.citi.citimobile",
+        "com.binance.dev", "com.coinbase.android", "com.eg.android.alipaygphone",
     )
+
+    /** Any other app named after money: "com.somebank.mobile", "com.xyz.wallet", "net.one97.paytm", "com.stcpay". */
+    private val payName = Regex("""bank|wallet|(?:^|\.)(?:pay[a-z]*|[a-z]*pay)(?:\.|$)""")
 
     /** Social apps where a bare "공유"/"Share" is the final post button, not a share-sheet opener. */
     private val socialPackages = setOf(
@@ -248,7 +367,8 @@ object RiskGuard {
     )
 
     /** A store or pay app: an unlabeled control there may be the pay button. */
-    fun isPayPackage(packageName: String?): Boolean = packageName?.lowercase() in payPackages
+    fun isPayPackage(packageName: String?): Boolean =
+        packageName?.lowercase()?.let { it in payPackages || payName.containsMatchIn(it) } == true
 
     private fun isMoneyTransfer(text: String, pay: Boolean): Boolean {
         if (!transferWord.containsMatchIn(text)) return false
@@ -272,7 +392,7 @@ object RiskGuard {
         val pkg = packageName?.lowercase()
         if (pkg?.contains("packageinstaller") == true) return RiskMatch(RiskCategory.SECURITY, true)
         val text = label?.lowercase() ?: return null
-        val pay = pkg in payPackages
+        val pay = isPayPackage(pkg)
         val moneyText = text.replace(purchaseInfo, " ").replace(orderNoise, " ")
         val protection = pkg != null && (grantPackage(pkg) || pkg == "com.android.vending")
         val sendText = text.replace("내보내기", " ").replace(exportWord, " ").replace(boardWords, " ")

@@ -67,12 +67,19 @@ class AccessibilityDeviceController(
     private fun service(): PhoneUseAccessibilityService =
         PhoneUseAccessibilityService.instance ?: throw ServiceUnavailableException()
 
+    /**
+     * The person may be using the phone too: their hands come first. What was about to happen is then dropped, since
+     * the screen may not be the one it was meant for; the agent looks again.
+     */
+    private suspend fun handsOff() {
+        if (com.phoneuse.overlay.UserHands.awaitIdle()) throw com.phoneuse.agent.ScreenInterruptedException()
+    }
+
     private suspend fun <T> passThrough(x: Int, y: Int, block: suspend () -> T): T =
         passThrough(listOf(x to y), block)
 
     private suspend fun <T> passThrough(starts: List<Pair<Int, Int>>, block: suspend () -> T): T {
-        // The person may be using the phone too: their hands come first.
-        com.phoneuse.overlay.UserHands.awaitIdle()
+        handsOff()
         return overlay.let { o -> if (o != null) o.passThrough(starts, block) else block() }
     }
 
@@ -532,6 +539,7 @@ class AccessibilityDeviceController(
         val live = reader.resolve(node)
         overlay?.pointAt(node.bounds.centerX, node.bounds.centerY, if (node.password) CursorLabels.typing("") else CursorLabels.typing(text))
         typedInto = null
+        handsOff()
         if (live != null && live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
             typedInto = Triple(node, live, text)
             return true
@@ -688,8 +696,8 @@ class AccessibilityDeviceController(
     override fun playingOrInCall(): Boolean {
         val audio = PhoneUseAccessibilityService.instance?.getSystemService(AudioManager::class.java) ?: return false
         if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) return true
-        // Not isMusicActive: that also counts our own typing tick, which plays while the cursor types the reply at the
-        // end of a run. Apps see only the streams that are playing, so a paused video does not count.
+        // Not isMusicActive: that also counts our own reading aloud, which may run at the end of a task. Apps see only
+        // the streams that are playing, so a paused video does not count.
         return audio.activePlaybackConfigurations.any { MediaPlayback.isMedia(it.audioAttributes.usage, it.audioAttributes.contentType) }
     }
 

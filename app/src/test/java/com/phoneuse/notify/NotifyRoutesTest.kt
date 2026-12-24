@@ -1,5 +1,6 @@
 package com.phoneuse.notify
 
+import com.phoneuse.agent.SendCard
 import com.phoneuse.app.ChatCard
 import com.phoneuse.app.ChatUserGate
 import com.phoneuse.risk.RiskCategory
@@ -48,6 +49,18 @@ class NotifyRoutesTest {
             // Refusing is always allowed.
             assertEquals(ChatUserGate.CONFIRM_NO, NeedsOk.answer(card, NeedsOk.key(card), NeedsOk.Button.Deny))
         }
+    }
+
+    @Test
+    fun aMessageIsApprovedFromTheShadeOnlyWhenAllOfItFitsThere() {
+        val short = ChatCard.Confirm(RiskCategory.SEND, SendCard("엄마", "# 곧 가 *진짜*\n기다려").summary(), 5)
+        // Word for word, as it goes out, and without the marks the app reads the card by.
+        assertEquals("엄마에게 이대로 보낼까요?\n# 곧 가 *진짜*\n기다려", NeedsOk.words(short))
+        assertEquals(ChatUserGate.CONFIRM_YES, NeedsOk.answer(short, NeedsOk.key(short), NeedsOk.Button.Approve))
+        val long = ChatCard.Confirm(RiskCategory.SEND, SendCard("엄마", "가".repeat(NotifyText.BIG_CHARS)).summary(), 6)
+        assertFalse(NeedsOk.inlineApprove(long))
+        assertNull(NeedsOk.answer(long, NeedsOk.key(long), NeedsOk.Button.Approve))
+        assertEquals(ChatUserGate.CONFIRM_NO, NeedsOk.answer(long, NeedsOk.key(long), NeedsOk.Button.Deny))
     }
 
     @Test

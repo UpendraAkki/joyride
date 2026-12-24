@@ -42,12 +42,15 @@ data class ForgottenMemory(
     val origin: String? = null,
 )
 
+/** How the run behind a reply ended: only one that got to its end may look finished (a tick, "Share task"). */
+enum class RunEnd { DONE, STOPPED, FAILED }
+
 /**
  * What an assistant reply carries besides text, steps and cards: how many web searches it ran, the web [sources]
  * its text cites, what each search asked ([searchDetails]), a one-line [notice] from the app (e.g. fast mode was turned off), the
  * memories the prompt used for it (purple chips above the answer), the ones it saved ("기억했어요 · … [취소]"),
- * the ones it forgot ("잊었어요 · … [되돌리기]"), whether it is the ChatGPT plan's usage limit ("Manage usage") and
- * whether the task stopped for want of an AI ([needsAi]: "Get my free key").
+ * the ones it forgot ("잊었어요 · … [되돌리기]"), whether it is the ChatGPT plan's usage limit ("Manage usage"),
+ * whether the task stopped for want of an AI ([needsAi]: "Get my free key") and how the run ended ([ended]).
  */
 data class ReplyExtras(
     val webSearches: Int = 0,
@@ -59,10 +62,11 @@ data class ReplyExtras(
     val planUsageLimit: Boolean = false,
     val searchDetails: List<SearchDetail> = emptyList(),
     val needsAi: Boolean = false,
+    val ended: RunEnd = RunEnd.DONE,
 ) {
     val isEmpty: Boolean
         get() = webSearches <= 0 && sources.isEmpty() && searchDetails.isEmpty() && notice.isNullOrBlank() && usedMemories.isEmpty() &&
-            remembered.isEmpty() && forgotten.isEmpty() && !planUsageLimit && !needsAi
+            remembered.isEmpty() && forgotten.isEmpty() && !planUsageLimit && !needsAi && ended == RunEnd.DONE
 
     val usedMemoryIds: List<Long> get() = usedMemories.map { it.id }
 
@@ -86,6 +90,14 @@ data class ChatMessage(
 ) {
     /** Web citations of an assistant message. */
     val sources: List<SourceLink> get() = extras.sources
+
+    /** How the run ended; a reply stored before that was kept is known by its words. */
+    val ended: RunEnd get() = if (extras.ended == RunEnd.DONE && text in STOPPED_WORDS) RunEnd.STOPPED else extras.ended
+
+    private companion object {
+        /** The whole reply of a stopped run in the versions before [RunEnd], in each language of the app. */
+        val STOPPED_WORDS = setOf("Stopped", "중단됨", "تم الإيقاف")
+    }
 }
 
 data class Conversation(val id: Long, val title: String, val updatedAt: Long)

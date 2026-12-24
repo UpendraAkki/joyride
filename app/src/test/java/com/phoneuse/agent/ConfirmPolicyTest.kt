@@ -23,7 +23,7 @@ class ConfirmPolicyTest {
     @Test fun moneyAndSecurityAskInEveryModeWhateverTheFacts() {
         val all = listOf(
             ConfirmFacts(), asked, ConfirmFacts(userAsked = true, preApproved = true),
-            ConfirmFacts(userAsked = true, permanent = false, bulk = false, tainted = false),
+            ConfirmFacts(userAsked = true, noMessage = true),
         )
         for (mode in ConfirmMode.values()) for (cat in listOf(RiskCategory.MONEY, RiskCategory.SECURITY)) for (f in all) {
             assertTrue("$mode $cat $f", ConfirmPolicy.asks(cat, mode, f))
@@ -38,28 +38,27 @@ class ConfirmPolicyTest {
     }
 
     @Test fun fullAccessAsksOnlyForMoneyAndSecurity() {
-        val tainted = ConfirmFacts(tainted = true, permanent = true, bulk = true)
+        val worst = ConfirmFacts(permanent = true, bulk = true)
         for (cat in listOf(RiskCategory.SEND, RiskCategory.DELETE, RiskCategory.CHANGE)) {
             assertFalse("$cat", ConfirmPolicy.asks(cat, ConfirmMode.FULL_ACCESS))
-            assertFalse("$cat", ConfirmPolicy.asks(cat, ConfirmMode.FULL_ACCESS, tainted))
+            assertFalse("$cat", ConfirmPolicy.asks(cat, ConfirmMode.FULL_ACCESS, worst))
         }
     }
 
     @Test fun autoTable() {
         val auto = ConfirmMode.AUTO
-        // SEND: only what the user's own words cover, on an untainted claim.
+        // SEND: a message always asks, however clearly it was asked for; a call or a line in a list only when it wasn't.
         assertTrue(ConfirmPolicy.asks(RiskCategory.SEND, auto))
-        assertFalse(ConfirmPolicy.asks(RiskCategory.SEND, auto, asked))
-        assertTrue(ConfirmPolicy.asks(RiskCategory.SEND, auto, asked.copy(tainted = true)))
-        // DELETE: asked for, one item, recoverable and untainted; anything else asks.
+        assertTrue(ConfirmPolicy.asks(RiskCategory.SEND, auto, asked))
+        assertTrue(ConfirmPolicy.asks(RiskCategory.SEND, auto, ConfirmFacts(noMessage = true)))
+        assertFalse(ConfirmPolicy.asks(RiskCategory.SEND, auto, asked.copy(noMessage = true)))
+        // DELETE: asked for, one item and recoverable; anything else asks.
         assertTrue(ConfirmPolicy.asks(RiskCategory.DELETE, auto))
         assertFalse(ConfirmPolicy.asks(RiskCategory.DELETE, auto, asked))
         assertTrue(ConfirmPolicy.asks(RiskCategory.DELETE, auto, asked.copy(permanent = true)))
         assertTrue(ConfirmPolicy.asks(RiskCategory.DELETE, auto, asked.copy(bulk = true)))
-        assertTrue(ConfirmPolicy.asks(RiskCategory.DELETE, auto, asked.copy(tainted = true)))
         // CHANGE never asks.
         assertFalse(ConfirmPolicy.asks(RiskCategory.CHANGE, auto))
-        assertFalse(ConfirmPolicy.asks(RiskCategory.CHANGE, auto, ConfirmFacts(tainted = true)))
     }
 
     @Test fun aRoutinesSavedMessageNeverAsksButOnlyForASend() {
@@ -76,7 +75,7 @@ class ConfirmPolicyTest {
     @Test fun theGateAsksAsTheModeSaysAndReadsTheModeEachTime() = runTest {
         val inner = FakeUserGate()
         var mode = ConfirmMode.AUTO
-        val gate = ConfirmPolicyGate(inner, { mode })
+        val gate = ConfirmPolicyGate(inner) { mode }
         assertTrue(gate.confirm(RiskCategory.CHANGE, "c"))
         assertTrue(inner.confirms.isEmpty())
         // Nothing claimed: a send and a delete ask in AUTO.
@@ -97,23 +96,6 @@ class ConfirmPolicyTest {
         assertEquals("yes", gate.ask("q", listOf("yes", "no")))
         gate.handToUser("password")
         assertEquals(listOf("password"), inner.handoffs)
-    }
-
-    @Test fun aClaimSkipsASendOnlyOnACleanRunAndNeverADelete() = runTest {
-        val inner = FakeUserGate().apply { confirmResult = false }
-        var tainted = false
-        val gate = ConfirmPolicyGate(inner, { ConfirmMode.AUTO }, tainted = { tainted })
-        assertTrue(gate.forClaim(true).confirm(RiskCategory.SEND, "s"))
-        assertTrue(inner.confirms.isEmpty())
-        // A connector delete's scope is unknown: it asks even when claimed.
-        assertFalse(gate.forClaim(true).confirm(RiskCategory.DELETE, "d"))
-        // Unclaimed, or claimed after third-party text: asks.
-        assertFalse(gate.forClaim(false).confirm(RiskCategory.SEND, "s"))
-        tainted = true
-        assertFalse(gate.forClaim(true).confirm(RiskCategory.SEND, "s"))
-        assertEquals(listOf(RiskCategory.DELETE, RiskCategory.SEND, RiskCategory.SEND), inner.confirms.map { it.first })
-        // The same claim gives back the same gate.
-        assertTrue(gate.forClaim(false) === gate)
     }
 
     // ---- the decision model's answer -----------------------------------------------------------

@@ -53,7 +53,8 @@ sealed interface SubmitResult {
 /**
  * Sends a sheet message: checks [blocker] first (a reason the run cannot start, or null), then hides the sheet,
  * waits [settleMs] for the screen to return to the app underneath, and hands the text to [send]
- * (AgentRunner.send with Source.ASSIST). [scope] must outlive the session.
+ * (AgentRunner.send with Source.ASSIST). [scope] must outlive the session. While a task runs, the message is for that
+ * task ([toRunning]): "stop", or what to do instead.
  */
 class AssistSender(
     private val scope: CoroutineScope,
@@ -63,11 +64,17 @@ class AssistSender(
     private val wait: suspend (Long) -> Unit = { delay(it) },
     /** A tapped "이 화면으로 할 일" row: its text came from the model, never as the user's authorization to send. */
     private val sendSuggested: (conversationId: Long?, text: String) -> Boolean = send,
+    /** Gives the words to the task that is running; false when there is none, or it takes no more. */
+    private val toRunning: (text: String) -> Boolean = { false },
 ) {
     /** [suggested]: [text] is a suggestion the user tapped, not words they wrote (see [sendSuggested]). */
     fun submit(text: String, conversationId: Long?, suggested: Boolean = false, hide: () -> Unit): SubmitResult {
         val message = text.trim()
         if (message.isEmpty()) return SubmitResult.Empty
+        if (!suggested && toRunning(message)) {
+            hide()
+            return SubmitResult.Sent
+        }
         blocker()?.let { return SubmitResult.Blocked(it) }
         hide()
         scope.launch {

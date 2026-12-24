@@ -90,6 +90,31 @@ class AssistSendTest {
     }
 
     @Test
+    fun wordsSaidWhileATaskRunsGoToThatTask() {
+        val scope = TestScope()
+        val told = mutableListOf<String>()
+        var takes = true
+        val sender = AssistSender(
+            scope,
+            send = { _, _ -> error("must not start a second task") },
+            blocker = { AssistSender.BUSY },
+            toRunning = { told += it; takes },
+        )
+        var hidden = 0
+        assertEquals(SubmitResult.Sent, sender.submit(" 아니, 안나한테 ", 5L) { hidden++ })
+        assertEquals(listOf("아니, 안나한테"), told)
+        assertEquals(1, hidden)
+        // A suggestion is a task of its own, never words to the running one.
+        assertEquals(SubmitResult.Blocked(AssistSender.BUSY), sender.submit("리뷰 요약해 줘", null, suggested = true) { hidden++ })
+        // The task takes no more: the sheet stays, with the words.
+        takes = false
+        assertEquals(SubmitResult.Blocked(AssistSender.BUSY), sender.submit("멈춰", null) { hidden++ })
+        scope.advanceTimeBy(1000)
+        scope.runCurrent()
+        assertEquals(1, hidden)
+    }
+
+    @Test
     fun sendReturningFalseAfterTheWaitIsTolerated() {
         val scope = TestScope()
         val attempts = mutableListOf<String>()

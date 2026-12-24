@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * the screenshot and the whole task, so no second model call runs before the action). [RiskCombine] merges that with
  * RiskGuard's keywords: the declaration can add risk (a Toss "보내기", an amount dialog's "확인", a button in a
  * language the keywords miss) and clear a weak keyword hit ("Your Orders", 게시판), never a strong one, and it never
- * authorizes a send (user_authorized is checked as before). Leaving risk out declares the step harmless.
+ * authorizes a send (every message shows its card, see ConfirmPolicy). Leaving risk out declares the step harmless.
  */
 object RiskJudge {
     /**
@@ -53,8 +53,9 @@ object RiskJudge {
     fun fromArgs(args: JsonObject): Judgment {
         fun str(name: String) = (args[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.lowercase()
         val category = str("risk")?.let { CATEGORIES[it] }
+        // Private-use characters mark the app's own cards (a text message, a call): a phrase never passes for one.
         val effect = (args["effect"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?.replace(Regex("\\s+"), " ")?.trim()?.take(EFFECT_CHARS)?.ifBlank { null }
+            ?.replace(Regex("[\\s\uE000-\uF8FF]+"), " ")?.trim()?.take(EFFECT_CHARS)?.ifBlank { null }
         val scope = str("delete_scope")
         return Judgment(
             category, effect?.takeIf { category != null },
