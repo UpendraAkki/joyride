@@ -37,7 +37,7 @@ internal fun ShareTaskButton(messages: List<ChatMessage>, reply: ChatMessage) {
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(PuIcons.Send, null, tint = pu.textSub, modifier = Modifier.size(15.dp))
+        Icon(PuIcons.Share, null, tint = pu.textSub, modifier = Modifier.size(15.dp))
         androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
         Text(tr("Share task", "작업 공유"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = pu.textSub)
     }

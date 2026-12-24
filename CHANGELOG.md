@@ -9,6 +9,7 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 - Three free tasks work with nothing to set up, also for someone who skips the first run. When they are used up, the chat offers **Get my free key** right there.
 - A usage bar on the home, in Settings and in Usage shows how much is used and moves after every task.
 - Settings is one short page. **Your AI** and **More settings** hold the rest, and **Privacy** shows what the app reads, what it sends and what stays on the phone, with your install ID.
+- New icons, one soft family everywhere: solid rounded shapes for what you press, matching round lines for small signs. The widgets and notifications use the same ones.
 - New motion throughout, and far less work while nothing moves: the glow, the cursor and the button only draw when something changes.
 - The app counts which steps people get to, such as "first task done", with Google Analytics, so we can see where they get stuck. Never the screen, the words or the apps used, no advertising ID, and one switch in **Settings › Privacy** turns it off. In the European Economic Area, the United Kingdom and Switzerland it asks first. Only builds made with the owner's Analytics key count: a debug build, or one you make yourself, doesn't.
 - If the app stopped by accident, the next start offers to send a short report by email. It holds the phone's model and the place in the code, never your chats or your screen, and you see it before it goes.
