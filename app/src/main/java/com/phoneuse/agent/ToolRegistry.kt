@@ -27,7 +27,7 @@ internal object ToolRegistry {
             RoutineModule(d.routines),
             // show_card measures a places card from this run's get_location fix; its pins need a tool result.
             ReplyModule(lastLocation = { phone.lastLocation }, sawCoordinates = d.sawCoordinates),
-            MessagingModule(d.messaging, d.confirming, d.userFixedSend, d.userAskedDelete),
+            MessagingModule(d.messaging, d.confirming, d.userAskedDelete),
             PlanModule(),
             ControlsModule(d.phone?.controls),
             PeopleModule(d.phone?.callLog, d.phone?.contactAdder, d.confirming, d.userGaveContact),

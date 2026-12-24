@@ -2,8 +2,6 @@ package com.phoneuse.agent
 
 import com.phoneuse.model.ToolSpec
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 
 /**
  * Tools from connected services (MCP servers, Google) for one run. Their names never clash with the built-in
@@ -21,9 +19,8 @@ interface ConnectorTools {
 
 /**
  * The run's [connectors] as a module (none when null). They ask the user themselves before sending, deleting or
- * paying, on [gate], which applies Settings "Confirmations" ([ConfirmPolicy]). In Auto a send skips its card only
- * when the call claimed user_authorized on a run that has read no third-party text ([ConfirmPolicyGate.forClaim];
- * the gate checks the taint); the claim is taken out of the arguments before they reach the service.
+ * paying, on [gate], which applies Settings "Confirmations" ([ConfirmPolicy]). A call that claims user_authorized gets
+ * nothing for it; the claim is taken out of the arguments before they reach the service.
  */
 internal class ConnectorModule(private val connectors: ConnectorTools?, private val gate: UserGate) : ToolModule {
     override val specs: List<ToolSpec> get() = connectors?.specs.orEmpty()
@@ -32,9 +29,7 @@ internal class ConnectorModule(private val connectors: ConnectorTools?, private 
 
     override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {
         val c = connectors ?: return ToolResult("ERROR: unknown tool $name", null, null, null)
-        val claimed = (args[CLAIM] as? JsonPrimitive)?.booleanOrNull == true
-        val callGate = (gate as? ConfirmPolicyGate)?.forClaim(claimed) ?: gate
-        return c.call(name, if (CLAIM in args) JsonObject(args - CLAIM) else args, callGate)
+        return c.call(name, if (CLAIM in args) JsonObject(args - CLAIM) else args, gate)
     }
 
     private companion object {

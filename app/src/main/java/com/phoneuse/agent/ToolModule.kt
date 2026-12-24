@@ -73,8 +73,6 @@ class ToolDeps internal constructor(
     /** The app context for a module that reads the phone itself; null in unit tests. */
     val context: Context?,
     // The checks below are false whenever the confirmation mode asks even for what the user asked for (STRICT).
-    /** Whether the user's own words this run name both this recipient and exactly this text (see ToolExecutor.userFixedSend). */
-    val userFixedSend: (to: String, body: String) -> Boolean = { _, _ -> false },
     /** Whether the user's own words this run ask for a deletion (see ToolExecutor.userAskedDelete). */
     val userAskedDelete: () -> Boolean = { false },
     /** Whether the user's own words this run ask to call this recipient (see ToolExecutor.userAskedCall). */

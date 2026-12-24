@@ -15,15 +15,14 @@ import kotlinx.serialization.json.JsonPrimitive
 class MessagingAccess(val notifications: NotificationTool?, val sms: SmsTool?)
 
 /**
- * notifications_recent / dismiss_notifications / sms_search / send_sms. Sending is SEND-confirmed through [gate]
- * unless the user's own message fixed both the recipient and the exact text ([userFixed]); dismissing is
+ * notifications_recent / dismiss_notifications / sms_search / send_sms. Sending is SEND-confirmed through [gate], with
+ * who gets it and the whole text, even when the user dictated both (a name can be the wrong contact); dismissing is
  * DELETE-confirmed unless the user's own words asked to clear notifications ([userAskedDelete]) and at most
  * [UNCONFIRMED_DISMISS] are cleared. Their output is third-party text, so the executor marks the run.
  */
 internal class MessagingModule(
     private val access: MessagingAccess?,
     private val gate: UserGate,
-    private val userFixed: (to: String, body: String) -> Boolean = { _, _ -> false },
     private val userAskedDelete: () -> Boolean = { false },
 ) : ToolModule {
     override val specs: List<ToolSpec> get() = SPECS
@@ -55,9 +54,7 @@ internal class MessagingModule(
                 "send_sms" -> {
                     val to = args.requireStr("to")
                     val body = args.requireStr("body")
-                    a.sms!!.send(to, body) { who, summary ->
-                        listOfNotNull(who.number, who.name, who.asked).any { userFixed(it, body) } || gate.confirm(RiskCategory.SEND, summary)
-                    }
+                    a.sms!!.send(to, body) { _, summary -> gate.confirm(RiskCategory.SEND, summary) }
                 }
                 else -> return fail("unknown tool $name")
             }
