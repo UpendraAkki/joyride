@@ -3,11 +3,12 @@
 // statement the way parallel Worker requests do against D1 (each statement atomic, nothing more).
 import initial from "../migrations/0001_initial.sql?raw";
 import subscriptionUsage from "../migrations/0002_subscription_usage.sql?raw";
+import webPurchases from "../migrations/0003_web_purchases.sql?raw";
 
 // Vite does not know node:sqlite as a builtin; ask Node for it directly.
 const { DatabaseSync } = (globalThis as any).process.getBuiltinModule("node:sqlite");
 
-export const MIGRATIONS = [initial, subscriptionUsage];
+export const MIGRATIONS = [initial, subscriptionUsage, webPurchases];
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 

@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS installs (
   id              TEXT PRIMARY KEY,
   created_at      INTEGER NOT NULL,           -- unix ms
   plan            TEXT NOT NULL DEFAULT 'trial', -- trial | pro | plus (byok: plus's old name)
-  plan_expires_at INTEGER,                    -- unix ms; once passed, Play is asked again (renewal or the end)
+  plan_expires_at INTEGER,                    -- unix ms; once passed, the shop is asked again (renewal or the end)
   product_id      TEXT,
   purchase_token  TEXT,
   google_sub      TEXT
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 
 -- Counters per owner per period. owner = the install id for the trial ('trial' period, the lifetime demo
--- allowance), or 'sub:<sha256 of the Play purchase token>' for paid plans ('YYYY-MM'), so a subscription keeps its
+-- allowance), or 'sub:<sha256 of the purchase token>' for paid plans ('YYYY-MM'), so a subscription keeps its
 -- month's count when it moves to another install.
 CREATE TABLE IF NOT EXISTS usage (
   owner         TEXT NOT NULL,
@@ -39,15 +39,17 @@ CREATE TABLE IF NOT EXISTS usage (
   PRIMARY KEY (owner, period)
 );
 
--- Play purchase tokens; a token belongs to one install at a time (the latest that sent it).
+-- What people bought: Play purchase tokens, or 'dodo:<id>' for the web shop. A purchase belongs to one install at a
+-- time (the latest that sent it, or its code). An install can have several: its plan is the best of them.
 CREATE TABLE IF NOT EXISTS purchases (
   purchase_token TEXT PRIMARY KEY,
   install_id     TEXT NOT NULL,
   product_id     TEXT NOT NULL,
-  expires_at     INTEGER NOT NULL,              -- the expiry Play last reported
+  expires_at     INTEGER NOT NULL,              -- the expiry the shop last reported (0: off)
   state          TEXT NOT NULL,
-  updated_at     INTEGER NOT NULL               -- when Play was last asked
+  updated_at     INTEGER NOT NULL               -- when the shop was last asked
 );
+CREATE INDEX IF NOT EXISTS purchases_install ON purchases(install_id);
 
 -- Fixed-window counters for rate limits and caps. minute = the LAST minute (since the epoch) of the window.
 -- key = install id (per minute), 'ip:<hmac>' (registrations per minute), 'ipday:<hmac>' (registrations per UTC

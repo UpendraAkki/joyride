@@ -4,6 +4,9 @@ export interface Env {
   GEMINI_API_KEY: string;
   TOKEN_SECRET: string;
   PLAY_SERVICE_ACCOUNT?: string;
+  /** The web checkout (src/dodo.ts); it is off while one of these two, or DODO_PRODUCTS, is missing. */
+  DODO_API_KEY?: string;
+  DODO_WEBHOOK_SECRET?: string;
   // Vars (wrangler.toml)
   PLAY_PACKAGE_NAME: string;
   CHAT_MODELS: string;
@@ -17,8 +20,16 @@ export interface Env {
   TRIALS_PER_HOUR?: string;
   MAX_OUTPUT_TOKENS?: string;
   SETUP_TASKS?: string;
-  /** "open" once the Play products exist: the app shows the plans and their limits. Anything else: early access. */
+  /** Where plans are on sale: "web", "play", both ("open"), or nowhere yet: early access, without plans and limits. */
   SALES?: string;
+  /** Our product IDs and Dodo's: "dothis_plus_monthly=pdt_...,dothis_own_it=pdt_...". */
+  DODO_PRODUCTS?: string;
+  /** https://test.dodopayments.com while trying it out. */
+  DODO_API?: string;
+  /** Dodo's page where buyers sign in with their email and find the ID of their payment. */
+  DODO_PORTAL?: string;
+  /** Prices of the web shop that are not the usual ones in US dollars, by country (see README). */
+  WEB_PRICES?: string;
 }
 
 export function list(value: string | undefined): string[] {

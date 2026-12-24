@@ -21,10 +21,15 @@ MAX_CALLS_PER_TASK = "400"
 MAX_CALLS_PER_TRIAL_TASK = "150"
 # Setup runs per install, ever: the bot fetching the person's free Gemini key. They never use a demo task.
 SETUP_TASKS = "2"
-# "open" once the Play products exist (needs the Play payments profile): the app then shows the plans and the free
-# limits (3 shortcuts, no phone routines). Anything else is early access: no plans, no limits, own key free.
+# Where plans are on sale: "web" (the web checkout, for copies of the app from the website or other stores), "play"
+# (once the Play products exist, which needs the Play payments profile), or "web,play". The app then shows the plans and
+# the free limits (3 shortcuts, no phone routines). Anything else is early access: no plans, no limits, own key free.
 # The app reads it from GET /v1/config at start, so changing it needs a deploy, not an app update.
 SALES = "closed"
+# The web checkout (README, "Web shop"): our product IDs and the ones Dodo Payments gave them, and Dodo's page where
+# buyers sign in with their email. DODO_API = "https://test.dodopayments.com" while trying it out with test keys.
+DODO_PRODUCTS = ""
+DODO_PORTAL = ""
 # New installs per IP (IPv6: per /64) per UTC day; past it POST /v1/register answers 429.
 REGISTRATIONS_PER_IP_PER_DAY = "10"
 # New free trials per hour across everyone; past it new installs start with the trial used up (they can still subscribe).
@@ -48,3 +53,5 @@ crons = ["*/30 * * * *"]
 #   GEMINI_API_KEY        our Google AI Studio key
 #   TOKEN_SECRET          long random string that signs install tokens
 #   PLAY_SERVICE_ACCOUNT  the Play service-account JSON (whole file contents)
+#   DODO_API_KEY          the web shop's API key
+#   DODO_WEBHOOK_SECRET   signs the web shop's messages (whsec_...)

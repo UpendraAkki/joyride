@@ -11,11 +11,13 @@ import {
   productPlan,
   refusal,
   salesOpen,
+  shopOf,
   setupRefusal,
   taskKind,
   resetsAt,
   secondsUntil,
   validTaskId,
+  webPrices,
   windowEnd,
   type Limits,
 } from "../src/plans";
@@ -293,11 +295,34 @@ describe("play status", () => {
 });
 
 describe("sales switch", () => {
-  it("is open only when SALES says open", () => {
-    expect(salesOpen("open")).toBe(true);
-    expect(salesOpen(" Open ")).toBe(true);
-    expect(salesOpen("closed")).toBe(false);
-    expect(salesOpen("")).toBe(false);
-    expect(salesOpen(undefined)).toBe(false);
+  it("opens both shops with one word, or each by its name", () => {
+    for (const shop of ["play", "web"] as const) {
+      expect(salesOpen("open", shop)).toBe(true);
+      expect(salesOpen(" Open ", shop)).toBe(true);
+      expect(salesOpen("web, play", shop)).toBe(true);
+      expect(salesOpen("closed", shop)).toBe(false);
+      expect(salesOpen("", shop)).toBe(false);
+      expect(salesOpen(undefined, shop)).toBe(false);
+    }
+    expect(salesOpen("web", "web")).toBe(true);
+    expect(salesOpen("web", "play")).toBe(false);
+    expect(salesOpen("play", "web")).toBe(false);
+  });
+
+  it("takes a copy of the app that doesn't say where it sells for one from Play", () => {
+    expect(shopOf(null)).toBe("play");
+    expect(shopOf("Web")).toBe("web");
+    expect(shopOf("elsewhere")).toBe("play");
+  });
+});
+
+describe("prices of the web shop", () => {
+  const PRICES = '{"IN":{"currency":"INR","dothis_own_it":4999},"BR":{"currency":"BRL","dothis_own_it":0},"MX":{"currency":"MXN","typo":10}}';
+
+  it("differ only where the setting says so, and only when all of it makes sense", () => {
+    expect(webPrices(PRICES, "IN")).toEqual({ currency: "INR", dothis_own_it: 4999 });
+    for (const country of ["US", "BR", "MX", null]) expect(webPrices(PRICES, country)).toBeNull();
+    expect(webPrices("{oops", "IN")).toBeNull();
+    expect(webPrices(undefined, "IN")).toBeNull();
   });
 });
