@@ -17,6 +17,9 @@ android {
         targetSdk = 36
         versionCode = 10
         versionName = "0.0.10"
+        // Our server. Only the screen check (bench/screens) builds with another one: a stand-in on its own machine.
+        val hostedBase = providers.gradleProperty("hostedBase").getOrElse("https://api.thee.bot/v1/")
+        buildConfigField("String", "HOSTED_BASE", "\"$hostedBase\"")
     }
 
     // The release key stays outside the repository: in ~/.openphoneuse/keystore.properties on the maintainer's
@@ -55,12 +58,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
-        // What testers install: the debug build's key and code at the speed people will get. Android runs a debuggable
-        // app several times slower and skips its precompiled code, so a debug build is no way to judge smoothness.
+        // What testers install: the release build, signed with the public test key. Android runs a debug build several
+        // times slower and without its precompiled code, so that is no way to judge smoothness or what shrinking does.
         create("demo") {
-            initWith(getByName("debug"))
-            isDebuggable = false
-            matchingFallbacks += "debug"
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
 

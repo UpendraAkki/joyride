@@ -1,6 +1,7 @@
 package com.phoneuse.app
 
 import android.content.Context
+import com.phoneuse.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,7 @@ import java.util.concurrent.TimeUnit
  * [taskId] (X-Task-Id): the server counts tasks, not calls. A 402 opens the paywall.
  */
 object HostedPlan {
-    const val BASE = "https://api.thee.bot/v1/"
+    const val BASE = BuildConfig.HOSTED_BASE
     const val OPENAI_BASE = BASE + "openai/"
     const val MODEL = "gemini-flash-lite-latest"
     const val TRIAL_TASKS = 3

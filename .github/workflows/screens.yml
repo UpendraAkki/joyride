@@ -1,0 +1,86 @@
+name: Screens
+
+# Runs the app on an Android emulator like a new person would, against a scripted stand-in for our server
+# (bench/screens): pictures and videos of every page, start time, and what the app costs while nothing happens.
+# The build is the release build with the public test key, so shrinking is tested too. Nothing reaches the real server.
+on:
+  push:
+    branches: ['feat/**']
+    paths: ['app/**', 'gradle/**', 'bench/screens/**', '.github/workflows/screens.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: screens-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: system-images;android-35;google_apis;x86_64
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Starts now and boots while Gradle builds.
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          mkdir -p out
+          cat > /tmp/emulator.sh <<'EOS'
+          set -ex
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          $tools/sdkmanager --install emulator "$IMAGE" < /dev/null
+          echo no | $tools/avdmanager create avd -n t -k "$IMAGE" -d pixel_6 --force
+          # The Pixel 6's shape with fewer pixels: the emulator draws in software here.
+          cat >> ~/.android/avd/t.avd/config.ini <<'EOC'
+          hw.lcd.width=720
+          hw.lcd.height=1600
+          hw.lcd.density=280
+          hw.ramSize=4096
+          hw.cpu.ncore=4
+          disk.dataPartition.size=6G
+          EOC
+          exec $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none
+          EOS
+          nohup bash /tmp/emulator.sh > out/emulator.log 2>&1 &
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build
+        run: ./gradlew assembleDemo -PhostedBase=http://10.0.2.2:8787/v1/ --console=plain
+
+      - name: Wait for the emulator
+        timeout-minutes: 10
+        run: |
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+          adb root; sleep 3; adb wait-for-device
+          adb shell wm size; adb shell wm density
+
+      - name: Walk through the app
+        run: |
+          nohup python3 bench/screens/fake_ai.py > out/server.log 2>&1 &
+          sleep 1
+          python3 bench/screens/walk.py app/build/outputs/apk/demo/app-demo.apk out
+
+      - name: Upload what it saw
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 14

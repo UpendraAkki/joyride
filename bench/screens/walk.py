@@ -1,0 +1,421 @@
+"""Walks through the app on an emulator like a new person would, against the stand-in server (fake_ai.py), and leaves
+pictures, videos and numbers in a folder:
+
+    python3 bench/screens/walk.py app-demo.apk out
+
+Never `uiautomator dump` while a task runs: it switches our accessibility service off for a moment and ends the task.
+So a running task is only photographed, and its end is read from the stand-in's log.
+"""
+import json
+import pathlib
+import re
+import statistics
+import subprocess
+import sys
+import time
+import traceback
+import urllib.request
+import xml.etree.ElementTree as ET
+
+APP = "com.phoneuse"
+SERVICE = f"{APP}/{APP}.service.PhoneUseAccessibilityService"
+APK = sys.argv[1]
+OUT = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else "out")
+OUT.mkdir(parents=True, exist_ok=True)
+problems = []
+numbers = {}
+shots = 0
+
+
+def adb(*args, timeout=60, binary=False):
+    out = subprocess.run(["adb", *args], capture_output=True, timeout=timeout).stdout
+    return out if binary else out.decode("utf-8", "replace").strip()
+
+
+def sh(command, timeout=60):
+    return adb("shell", command, timeout=timeout)
+
+
+def say(text):
+    print(time.strftime("%H:%M:%S"), text, flush=True)
+
+
+def problem(text):
+    problems.append(text)
+    say("PROBLEM " + text)
+
+
+def shot(name):
+    global shots
+    shots += 1
+    (OUT / f"{shots:02d}-{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+
+
+def nodes():
+    """What is on screen: (words, (left, top, right, bottom), clickable)."""
+    for _ in range(4):
+        raw = adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=40)
+        start, end = raw.find("<?xml"), raw.rfind("</hierarchy>")
+        if start >= 0 and end > 0:
+            found = []
+            for n in ET.fromstring(raw[start:end + 12]).iter("node"):
+                box = tuple(map(int, re.findall(r"-?\d+", n.get("bounds"))))
+                words = " | ".join(w for w in (n.get("text"), n.get("content-desc")) if w)
+                found.append((words, box, n.get("clickable") == "true"))
+            return found
+        time.sleep(1)
+    return []
+
+
+def find(words, wait=10):
+    """The centre of what says [words] (its start, any case), or None."""
+    until = time.time() + wait
+    while True:
+        seen = nodes()
+        for exact in (True, False):
+            for text, (l, t, r, b), _ in seen:
+                parts = [p.strip().lower() for p in text.split(" | ")]
+                if any(p == words.lower() if exact else p.startswith(words.lower()) for p in parts) and r > l and b > t:
+                    return (l + r) // 2, (t + b) // 2
+        if time.time() > until:
+            return None
+        time.sleep(0.5)
+
+
+def touch(x, y):
+    sh(f"input tap {x} {y}")
+
+
+def tap(words, wait=10):
+    at = find(words, wait)
+    if at is None:
+        problem(f"'{words}' is not on the screen")
+        shot("missing")
+        return False
+    touch(*at)
+    return True
+
+
+def server_log():
+    return json.load(urllib.request.urlopen("http://127.0.0.1:8787/log"))
+
+
+def count(kind):
+    return sum(1 for entry in server_log() if entry[1] == kind)
+
+
+def wait_for(kind, more_than, seconds):
+    until = time.time() + seconds
+    while time.time() < until:
+        if count(kind) > more_than:
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def record(name, seconds):
+    """Films the screen in the background; call the result to stop waiting and fetch the video."""
+    film = subprocess.Popen(["adb", "shell", f"screenrecord --bit-rate 6000000 --time-limit {seconds} /sdcard/{name}.mp4"])
+
+    def fetch():
+        film.wait(timeout=seconds + 30)
+        time.sleep(1)
+        adb("pull", f"/sdcard/{name}.mp4", str(OUT / f"{name}.mp4"))
+    return fetch
+
+
+def frames():
+    found = re.search(r"Total frames rendered: (\d+)", sh(f"dumpsys gfxinfo {APP}"))
+    return int(found.group(1)) if found else 0
+
+
+def cpu():
+    """Processor time the app has used so far, in ms."""
+    pid = sh(f"pidof {APP}").split()
+    if not pid:
+        return 0
+    stat = sh(f"cat /proc/{pid[0]}/stat").rsplit(")", 1)[-1].split()
+    return (int(stat[11]) + int(stat[12])) * 10
+
+
+def cost(name, seconds=10):
+    """What the app draws and computes while nobody touches the phone."""
+    f, c = frames(), cpu()
+    time.sleep(seconds)
+    f2, c2 = frames(), cpu()
+    numbers[name] = {"frames_per_second": round((f2 - f) / seconds, 1), "cpu_percent_of_one_core": round((c2 - c) / seconds / 10, 1)}
+    say(f"{name}: {numbers[name]}")
+
+
+def service_on():
+    sh(f"settings put secure enabled_accessibility_services {SERVICE}")
+    sh("settings put secure accessibility_enabled 1")
+
+
+def open_app():
+    sh(f"am start -W -n {APP}/{APP}.ui.MainActivity")
+
+
+def scene(run):
+    say("--- " + run.__name__)
+    try:
+        run()
+    except Exception as e:
+        traceback.print_exc()
+        problem(f"{run.__name__}: {type(e).__name__}: {e}")
+        try:
+            shot("stopped")
+        except Exception:
+            pass
+
+
+def install():
+    say(adb("install", "-r", APK, timeout=240))
+    sh("settings put global hide_error_dialogs 1")
+    sh("settings put secure immersive_mode_confirmations confirmed")
+    sh("svc power stayon true")
+    adb("logcat", "-c")
+
+
+def first_run():
+    fetch = record("hello", 14)
+    time.sleep(1.2)
+    open_app()
+    for i in range(5):
+        shot(f"hello-{i}")
+        time.sleep(1.2)
+    fetch()
+    cost("hello page (its demo loops)")
+    if not tap("Let's go"):
+        return
+    time.sleep(1.5)
+    shot("control")
+    if tap("Greyed out", 5):
+        time.sleep(1)
+        shot("control-help")
+    service_on()
+    time.sleep(0.9)
+    shot("control-on")
+    time.sleep(3)
+    shot("pick-a-task")
+
+
+def first_task():
+    done = count("finished")
+    at = find("Why is my phone slow?", 15)
+    if at is None:
+        return problem("the first task is not offered")
+    time.sleep(4)  # The service comes back after the look at the screen.
+    fetch = record("task", 45)
+    time.sleep(1)
+    touch(*at)
+    for i in range(12):
+        time.sleep(1.4)
+        shot(f"task-{i:02d}")
+    if not wait_for("finished", done, 45):
+        problem("the first task did not finish")
+    for i in range(4):
+        time.sleep(2)
+        shot(f"task-end-{i}")
+    fetch()
+    if not find("Next", 15):
+        return problem("no way on after the first task")
+    shot("it-worked")
+
+
+def key_page():
+    tap("Next")
+    time.sleep(2)
+    shot("key")
+    if tap("I have a key", 5):
+        time.sleep(1.5)
+        shot("key-own")
+        tap("Get one for me instead", 5)
+        time.sleep(1)
+    tap("Maybe later")
+    time.sleep(2.5)
+    shot("all-set")
+    cost("all-set page")
+    tap("Look around first")
+    time.sleep(2)
+
+
+def home():
+    shot("home")
+    cost("home, nobody touching")
+    sh("cmd uimode night yes")
+    time.sleep(3)
+    shot("home-dark")
+    cost("home in the dark, nobody touching", 5)
+    sh("cmd uimode night no")
+    time.sleep(2)
+    if tap("Menu and chats"):
+        time.sleep(1.5)
+        shot("drawer")
+        if tap("Settings"):
+            time.sleep(1.5)
+            for i in range(6):
+                shot(f"settings-{i}")
+                sh("input swipe 360 1250 360 350 500")
+                time.sleep(1)
+            sh("input keyevent BACK")
+            time.sleep(1.5)
+    if tap("Menu and chats", 5):
+        time.sleep(1)
+        used = find("1 of 3", 3) or find("2 of 3", 2)
+        if used:
+            touch(*used)
+            time.sleep(1.5)
+            shot("usage")
+            sh("input keyevent BACK")
+        sh("input keyevent BACK")
+        time.sleep(1)
+
+
+def ask(words, name, seconds):
+    """Types a task on the home and films it; the pictures come as it works."""
+    open_app()
+    box = find("Or type it here", 8) or find("Message or task", 4) or find("You can type", 3)
+    if box is None:
+        problem("no box to type in")
+        return None
+    touch(*box)
+    time.sleep(1.2)
+    sh("input text '" + words.replace(" ", "%s") + "'")
+    time.sleep(0.8)
+    send = find("Send", 5)
+    shot(f"{name}-typed")
+    if send is None:
+        problem("no Send button")
+        return None
+    time.sleep(4)
+    fetch = record(name, seconds)
+    time.sleep(1)
+    touch(*send)
+    return fetch
+
+
+def new_chat():
+    open_app()
+    at = find("New chat", 3)
+    if at:
+        touch(*at)
+        time.sleep(1.5)
+
+
+def thinking():
+    """The bot over another app while the AI takes its time: this must cost next to nothing."""
+    new_chat()
+    fetch = ask("think long about updates", "thinking", 22)
+    if fetch is None:
+        return
+    wait_for("call", count("call"), 15)
+    time.sleep(7)
+    shot("thinking")
+    cost("over another app, thinking", 6)
+    fetch()
+    time.sleep(6)
+    shot("thinking-end")
+
+
+def question():
+    new_chat()
+    done = count("finished")
+    fetch = ask("which one should I text", "question", 20)
+    if fetch is None:
+        return
+    time.sleep(6)
+    shot("question")
+    fetch()
+    if tap("Sam Lee", 8) and not wait_for("finished", done, 20):
+        problem("the answer did not reach the AI")
+    time.sleep(3)
+    shot("question-answered")
+
+
+def approval():
+    """The AI goes for "Erase all data": the app has to stop and ask, and a no has to hold."""
+    new_chat()
+    fetch = ask("wipe this old test entry", "approval", 40)
+    if fetch is None:
+        return
+    for i in range(14):
+        time.sleep(2)
+        shot(f"approval-{i:02d}")
+    fetch()
+    shot("approval-end")
+
+
+def small_and_large():
+    open_app()
+    for name, on, off in (
+        ("large-text", "settings put system font_scale 1.3", "settings put system font_scale 1.0"),
+        ("small-phone", "wm size 720x1280 && wm density 320", "wm size reset && wm density reset"),
+        ("arabic", f"cmd locale set-app-locales {APP} --locales ar", f"cmd locale set-app-locales {APP} --locales ''"),
+        ("korean", f"cmd locale set-app-locales {APP} --locales ko", f"cmd locale set-app-locales {APP} --locales ''"),
+    ):
+        sh(on)
+        time.sleep(3)
+        open_app()
+        time.sleep(2)
+        shot(f"home-{name}")
+        sh(off)
+        time.sleep(1)
+
+
+def first_run_small():
+    """The first run once more on a small phone with large text, where things stop fitting first."""
+    sh(f"pm clear {APP}")
+    sh("wm size 720x1280 && wm density 320 && settings put system font_scale 1.3")
+    time.sleep(2)
+    open_app()
+    time.sleep(3)
+    shot("small-hello")
+    if tap("Let's go"):
+        time.sleep(1.5)
+        shot("small-control")
+        service_on()
+        time.sleep(5)
+        shot("small-pick")
+        tap("Skip this")
+        time.sleep(2)
+        shot("small-key")
+        tap("Maybe later")
+        time.sleep(2)
+        shot("small-all-set")
+    sh("wm size reset && wm density reset && settings put system font_scale 1.0")
+
+
+def speed():
+    sh(f"cmd package compile -m speed-profile -f {APP}", timeout=180)
+    times = []
+    for _ in range(6):
+        sh(f"am force-stop {APP}")
+        time.sleep(1.5)
+        found = re.search(r"TotalTime: (\d+)", sh(f"am start -W -n {APP}/{APP}.ui.MainActivity"))
+        if found:
+            times.append(int(found.group(1)))
+        time.sleep(1.5)
+    numbers["cold start ms"] = {"middle": statistics.median(times) if times else None, "all": times}
+    memory = re.search(r"TOTAL PSS:\s+(\d+)", sh(f"dumpsys meminfo {APP}"))
+    numbers["memory MB"] = round(int(memory.group(1)) / 1024) if memory else None
+    numbers["apk MB"] = round(pathlib.Path(APK).stat().st_size / 1e6, 1)
+
+
+def crashes():
+    log = adb("logcat", "-d", "-v", "time", timeout=60)
+    (OUT / "logcat.txt").write_text(log, encoding="utf-8")
+    for line in re.findall(rf"FATAL EXCEPTION.*(?:\n.*){{0,12}}|ANR in {APP}.*", log):
+        if APP in line:
+            problem("crash or freeze:\n" + line)
+
+
+for part in (install, first_run, first_task, key_page, home, thinking, question, approval, small_and_large, first_run_small, speed, crashes):
+    scene(part)
+
+(OUT / "server.json").write_text(json.dumps(server_log(), indent=0), encoding="utf-8")
+(OUT / "numbers.json").write_text(json.dumps(numbers, indent=2), encoding="utf-8")
+(OUT / "problems.txt").write_text("\n".join(problems) or "none", encoding="utf-8")
+say(json.dumps(numbers, indent=2))
+say(f"{len(problems)} problems" + "".join("\n- " + p for p in problems))
+sys.exit(1 if problems else 0)
