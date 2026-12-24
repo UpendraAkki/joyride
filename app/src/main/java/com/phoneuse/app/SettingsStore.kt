@@ -204,10 +204,19 @@ class SettingsStore internal constructor(
      */
     val riskJudge: Flow<Boolean> = store.data.map { it[RISK_JUDGE] ?: true }
 
-    /** Settings "알림 내용 분석": notification text goes to the model to sort payments, parcels and replies (on by default). */
-    val understandNotifications: Flow<Boolean> = store.data.map { it[UNDERSTAND_NOTIFICATIONS] ?: true }
+    /**
+     * Settings "알림 내용 분석": notification text goes to the model to sort payments, parcels and replies. Off until the
+     * person turns it on: the app says notification text goes to the AI only when they ask, and that has to be true.
+     */
+    val understandNotifications: Flow<Boolean> = store.data.map { it[UNDERSTAND_NOTIFICATIONS] ?: false }
 
     val assistAction: Flow<AssistAction> = store.data.map { prefs -> enumOf(prefs[ASSIST_ACTION], DEFAULT_ASSIST_ACTION) }
+
+    /**
+     * The person picked "Ideas for this screen" themselves, in Settings, where it says that the screen's text goes to
+     * the model. Only then does opening the sheet send it. As long as it is merely the default, the sheet asks first.
+     */
+    val assistIdeasChosen: Flow<Boolean> = store.data.map { it[ASSIST_ACTION] == AssistAction.SUGGEST.name }
     val controlSpeed: Flow<ControlSpeed> = store.data.map { prefs -> enumOf(prefs[CONTROL_SPEED], ControlSpeed.NORMAL) }
 
     /** Settings "오늘 요약 받기": minute of the day for the daily digest notification; -1 = off. */

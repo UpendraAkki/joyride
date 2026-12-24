@@ -47,7 +47,7 @@ object Permissions {
         )
         PermissionKey.NOTIFICATION_ACCESS -> PermissionStatus(
             key, tr("Notification access", "알림 읽기"), tr("Groups incoming notifications into replies, money and parcels", "받은 알림을 답장·돈·택배로 묶어 요약해요"), PhoneUseNotificationListener.enabled(context),
-            tr("Notification text stays on your phone for 7 days and goes to the model only when you ask for a summary.", "알림 내용은 폰 안에만 7일 동안 두고, 요약을 부탁할 때만 모델에 보내요."),
+            tr("Notification text stays on your phone for 7 days. It goes to your AI only when you ask about your notifications, or after you turn on ‘Analyze notification content’ in Settings.", "알림 내용은 폰 안에만 7일 동안 둬요. 알림에 대해 물어볼 때, 또는 설정에서 ‘알림 내용 분석’을 켠 뒤에만 내 AI로 보내요."),
         )
         PermissionKey.ASSISTANT -> PermissionStatus(
             key, tr("Default digital assistant", "기본 디지털 어시스턴트"), tr("Call it with the side button", "측면 버튼으로 바로 불러요"), assistantHeld(context),

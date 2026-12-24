@@ -128,7 +128,7 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
             emptyList()
         }
     }
-    val analysisOn by AppGraph.settings.understandNotifications.collectAsState(initial = true)
+    val analysisOn by AppGraph.settings.understandNotifications.collectAsState(initial = false)
     val understood = remember { UnderstoodData.of(context) }
     val facts by produceState(emptyMap<String, NoticeFact>(), list) {
         value = withContext(Dispatchers.IO) { runCatching { understood.facts(list.orEmpty().map { it.key }) }.getOrDefault(emptyMap()) }

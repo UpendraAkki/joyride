@@ -12,8 +12,8 @@ internal val arabicPermissions: Map<String, String> = mapOf(
     "Tells you the result even when the app is closed" to "يُخبرك بنتيجة المهمة حتى لو كان التطبيق مغلقاً",
     "Notification access" to "قراءة الإشعارات",
     "Groups incoming notifications into replies, money and parcels" to "يجمع الإشعارات الواردة في ردود وأموال وطرود ويلخّصها",
-    "Notification text stays on your phone for 7 days and goes to the model only when you ask for a summary." to
-        "يبقى نص الإشعارات على هاتفك 7 أيام، ولا يُرسل إلى النموذج إلا عندما تطلب ملخصاً.",
+    "Notification text stays on your phone for 7 days. It goes to your AI only when you ask about your notifications, or after you turn on ‘Analyze notification content’ in Settings." to
+        "يبقى نص الإشعارات على هاتفك 7 أيام. ولا يُرسل إلى الذكاء الاصطناعي الذي اخترته إلا عندما تسأل عن إشعاراتك، أو بعد أن تفعّل «تحليل محتوى الإشعارات» من الإعدادات.",
     "Default digital assistant" to "المساعد الرقمي الافتراضي",
     "Call it with the side button" to "استدعِه بالزر الجانبي",
     "Galaxy: Settings › Advanced features › Side key › Press and hold › choose Wake digital assistant to call it with the side button." to

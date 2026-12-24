@@ -59,6 +59,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -111,6 +112,7 @@ import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
 import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.service.AccessibilityTreeReader
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -363,6 +365,9 @@ private fun AssistSheet(
     // Keep the editor usable while reading the saved mode or starting recognition.
     var suggestions by remember { mutableStateOf<AssistSuggestions?>(null) }
     var loadingIdeas by remember { mutableStateOf(false) }
+    // Ideas need the screen's text at the model. Nobody asked for them yet: they are offered, and a tap sends it.
+    var offerIdeas by remember { mutableStateOf(false) }
+    val sheetScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         val action = try {
@@ -372,10 +377,21 @@ private fun AssistSheet(
         } catch (e: Exception) {
             null
         }
-        if (action == AssistAction.SUGGEST && !working) {
+        val chosen = try {
+            AppGraph.settings.assistIdeasChosen.first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+        if (action == AssistAction.SUGGEST && !working && chosen) {
             loadingIdeas = true
             suggestions = loadSuggestions()
             loadingIdeas = false
+        } else if (action == AssistAction.SUGGEST && !working) {
+            // Opening the sheet sends nothing. The keyboard stays down so the offer is not covered.
+            offerIdeas = PhoneUseAccessibilityService.instance != null && !AppGraph.runner.running.value
+            if (!offerIdeas) suggestions = AssistSuggestions.NONE
         } else {
             val mayListen = { canListenOnOpen(action, voice.engine != VoiceEngine.Dialog) }
             if (mayListen()) {
@@ -469,6 +485,19 @@ private fun AssistSheet(
             var disclose by remember { mutableStateOf(false) }
             if (!serviceOn) ServiceBanner { disclose = true }
             if (disclose) com.phoneuse.ui.setup.AccessibilityDisclosure(onAgree = { disclose = false; onOpenAccessibility() }, onDecline = { disclose = false })
+            if (offerIdeas && !loadingIdeas && suggestions == null) {
+                IdeasOffer {
+                    offerIdeas = false
+                    sheetScope.launch {
+                        loadingIdeas = true
+                        try {
+                            suggestions = loadSuggestions()
+                        } finally {
+                            loadingIdeas = false
+                        }
+                    }
+                }
+            }
             if (loadingIdeas) SuggestionSkeleton()
             AnimatedVisibility(
                 visible = shown.isNotEmpty(),
@@ -710,6 +739,27 @@ private suspend fun loadSuggestions(): AssistSuggestions {
         throw e
     } catch (e: Exception) {
         none
+    }
+}
+
+/** Ideas for the screen underneath, offered and not yet asked for: the tap is what sends the screen's text. */
+@Composable
+private fun IdeasOffer(onClick: () -> Unit) {
+    val c = pu
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(tr("Ideas for this screen", "이 화면으로 할 일"), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = c.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            tr("Tap, and this screen's text goes to your AI, which suggests three things to do. Nothing is sent before.", "누르면 이 화면의 글자를 내 AI에 보내 할 만한 일 세 가지를 골라 줘요. 누르기 전에는 아무것도 보내지 않아요."),
+            fontSize = 13.sp, lineHeight = 18.sp, color = c.textSub,
+        )
     }
 }
 

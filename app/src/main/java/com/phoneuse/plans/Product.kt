@@ -32,11 +32,16 @@ enum class Product(val id: String, val pro: Boolean, val every: Every, usdCents:
 
         fun of(id: String?): Product? = entries.firstOrNull { it.id == id } ?: PLUS_MONTHLY.takeIf { id == OLD_PLUS }
 
-        /** The ways to pay for one of the two plans, the one that costs least a month first. */
-        fun offers(pro: Boolean): List<Product> = entries.filter { it.pro == pro }
+        /**
+         * The ways to pay for one of the two plans, the one that costs least a month first. [has]: what they hold
+         * already. Whoever has Plus for good is shown no other way to pay for Plus: there is nothing left to sell them.
+         */
+        fun offers(pro: Boolean, has: Product? = null): List<Product> =
+            if (has == OWN_IT && !pro) listOf(OWN_IT) else entries.filter { it.pro == pro }
 
-        /** The same way to pay for the other plan, or the first one it has. */
-        fun like(product: Product, pro: Boolean): Product = offers(pro).let { all -> all.firstOrNull { it.every == product.every } ?: all.first() }
+        /** The same way to pay for the other plan, or the first one it has (of [offers], so never Plus again for [has]). */
+        fun like(product: Product, pro: Boolean, has: Product? = null): Product =
+            offers(pro, has).let { all -> all.firstOrNull { it.every == product.every } ?: all.first() }
     }
 }
 

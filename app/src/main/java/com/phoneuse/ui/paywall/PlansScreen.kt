@@ -357,7 +357,7 @@ private fun ChoosePage(state: Plans.State) {
         // Where it is tight, the plans and what they cost come first.
         if (!tight) Sub(line)
         val at = animateFloatAsState(if (pick.pro) 0f else 1f, Motion.Page, label = "planTab")
-        PlanTabs(pick.pro, at, state.ownAi, { Plans.pick(Product.like(pick, it)) }, Modifier.padding(top = if (tight) 14.dp else 18.dp))
+        PlanTabs(pick.pro, at, state.ownAi, { Plans.pick(Product.like(pick, it, has)) }, Modifier.padding(top = if (tight) 14.dp else 18.dp))
         // Both plans lie here on top of each other, as high as the taller one: looking at the other one moves nothing
         // around it, and lays out nothing either.
         val ahead = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
@@ -371,8 +371,7 @@ private fun ChoosePage(state: Plans.State) {
                     val month = price(if (pro) Product.PRO_MONTHLY else Product.PLUS_MONTHLY)
                     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         // Whoever has Plus for good needs no other way to pay for it.
-                        val offers = if (has == Product.OWN_IT && !pro) listOf(Product.OWN_IT) else Product.offers(pro)
-                        offers.forEach { p -> Offer(p, price(p), month, picked = p == pick, mine = p == has, enabled = seen) { Plans.pick(p) } }
+                        Product.offers(pro, has).forEach { p -> Offer(p, price(p), month, picked = p == pick, mine = p == has, enabled = seen) { Plans.pick(p) } }
                     }
                 }
             }

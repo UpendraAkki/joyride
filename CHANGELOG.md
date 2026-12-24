@@ -6,6 +6,10 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 - A new home: one question, three tasks that start with a tap, and one big **Live** button at the bottom that is easy to reach.
 - A new first run: see one real task done on your own phone first, then get your own free Gemini key with the app's help, then start.
+- Looking at another AI in **Settings › Your AI** changes nothing. The one you use stays until you save a key, sign in or tap **Use**. Before, a tap on another tab switched at once, and Pro or the free tasks stopped working.
+- Notification text goes to your AI only when you ask about your notifications. Sorting them into replies, money and parcels in the background is now off until you turn it on; the app asks once. Before, it was on from the start, while the app said otherwise.
+- The assistant sheet no longer sends the screen's text when it opens. **Ideas for this screen** is offered there, and a tap sends it. If you pick it yourself under **Press and hold side button**, the ideas come by themselves as before.
+- Whoever bought Plus **once, for good** is no longer offered Plus by the month or the year. Pro is still there to take.
 - Three free tasks work with nothing to set up, also for someone who skips the first run. When they are used up, the chat offers **Get my free key** right there.
 - A usage bar on the home, in Settings and in Usage shows how much is used and moves after every task.
 - Settings is one short page. **Your AI** and **More settings** hold the rest, and **Privacy** shows what the app reads, what it sends and what stays on the phone, with your install ID.

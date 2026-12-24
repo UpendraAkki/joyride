@@ -17,10 +17,10 @@ object UnderstandText {
     fun subtitle(mode: AuthMode): String =
         if (ModelProviders.lightModel(mode) == null) "$EXPLAIN " + tr("Uses your main model.", "기본 모델로 분석해요.") else EXPLAIN
 
-    val NOTICE_TITLE: String get() = tr("Notifications are sorted by AI", "알림을 AI가 정리해요")
-    val KEEP: String get() = tr("OK", "확인")
-    val TURN_OFF: String get() = tr("Turn off", "끄기")
+    val NOTICE_TITLE: String get() = tr("Sort your notifications with AI?", "알림을 AI로 정리할까요?")
+    val TURN_ON: String get() = tr("Turn on", "켜기")
+    val NOT_NOW: String get() = tr("Not now", "나중에")
 
-    /** The notice shows once, while notification access is on. */
+    /** The question is asked once, while notification access is on. Nothing is sent before a yes. */
     fun showNotice(accessOn: Boolean, shown: Boolean): Boolean = accessOn && !shown
 }

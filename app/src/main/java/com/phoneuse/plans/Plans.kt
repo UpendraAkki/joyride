@@ -120,6 +120,9 @@ object Plans {
     fun buy(activity: Activity) {
         val now = _state.value
         if (now.busy) return
+        // Plus is theirs for good: it is never sold to them a second time, whatever was picked before that was known.
+        val mine = HostedPlan.bought.value
+        if (!now.pick.pro && mine?.goesOn == Bought.GoesOn.FOR_GOOD && !mine.product.pro) return pick(mine.product)
         _state.update { it.copy(busy = true, note = null) }
         Stats.count(Step.BEGIN_CHECKOUT, Fact.plan(now.pick.counted), Fact.via(shop.via))
         scope.launch { end(activity.applicationContext, shop.buy(activity, now.pick), restored = false) }

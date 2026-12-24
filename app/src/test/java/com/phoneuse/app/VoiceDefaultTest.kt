@@ -45,6 +45,15 @@ class VoiceDefaultTest {
         assertEquals(AssistAction.SUGGEST, settings.assistAction.first())
     }
 
+    @Test fun ideasAreOnlySentForByThemselvesOnceThePersonPickedThem() = runBlocking {
+        // The default is not a choice: the sheet offers the ideas and sends nothing until they are tapped.
+        assertEquals(false, settings.assistIdeasChosen.first())
+        settings.setAssistAction(AssistAction.TYPE)
+        assertEquals(false, settings.assistIdeasChosen.first())
+        settings.setAssistAction(AssistAction.SUGGEST)
+        assertEquals(true, settings.assistIdeasChosen.first())
+    }
+
     @Test fun sideButtonHonorsExistingPreferences() = runBlocking {
         val key = stringPreferencesKey("assist_action")
         prefs.edit { it[key] = "SUGGEST" }

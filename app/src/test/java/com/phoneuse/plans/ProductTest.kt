@@ -19,6 +19,17 @@ class ProductTest {
     }
 
     @Test
+    fun whoeverHasPlusForGoodIsNeverOfferedPlusAgain() {
+        assertEquals(listOf(Product.OWN_IT), Product.offers(pro = false, has = Product.OWN_IT))
+        // Looking over from Pro lands on what is theirs, not on a Plus to buy.
+        assertEquals(Product.OWN_IT, Product.like(Product.PRO_YEARLY, pro = false, has = Product.OWN_IT))
+        assertEquals(Product.OWN_IT, Product.like(Product.PRO_MONTHLY, pro = false, has = Product.OWN_IT))
+        // Pro is still theirs to take, and a subscriber sees every way to pay.
+        assertEquals(listOf(Product.PRO_YEARLY, Product.PRO_MONTHLY), Product.offers(pro = true, has = Product.OWN_IT))
+        assertEquals(Product.PLUS_YEARLY, Product.like(Product.PRO_YEARLY, pro = false, has = Product.PLUS_MONTHLY))
+    }
+
+    @Test
     fun lookingAtTheOtherPlanKeepsTheWayToPay() {
         assertEquals(Product.PLUS_MONTHLY, Product.like(Product.PRO_MONTHLY, pro = false))
         assertEquals(Product.PRO_YEARLY, Product.like(Product.PLUS_YEARLY, pro = true))

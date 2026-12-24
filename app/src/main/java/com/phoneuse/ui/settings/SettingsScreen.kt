@@ -224,7 +224,7 @@ fun SettingsScreen(
     val confirmMode by settings.confirmMode.collectAsState(ConfirmMode.AUTO)
     var confirmDialog by rememberSaveable { mutableStateOf(false) }
     val riskJudge by settings.riskJudge.collectAsState(true)
-    val understand by settings.understandNotifications.collectAsState(true)
+    val understand by settings.understandNotifications.collectAsState(false)
     val assistAction by settings.assistAction.collectAsState(SettingsStore.DEFAULT_ASSIST_ACTION)
     val speed by settings.controlSpeed.collectAsState(ControlSpeed.NORMAL)
     val summaryMinute by settings.summaryMinute.collectAsState(SettingsStore.DEFAULT_SUMMARY_MINUTE)
@@ -739,8 +739,13 @@ private fun AccountCard(
     val context = LocalContext.current
     var loginJob by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var keyText by remember(account.mode) { mutableStateOf("") }
-    var keySaved by remember(account.mode) { mutableStateOf(false) }
+    // The AI being looked at. Looking changes nothing: the one in use ([account].mode) stays until a key is saved,
+    // a sign-in is done or "Use" is tapped, so a look at another one costs nobody their Pro or their free tasks.
+    var shown by rememberSaveable(account.mode) { mutableStateOf(account.mode) }
+    var keyText by remember(shown) { mutableStateOf("") }
+    var keySaved by remember(shown) { mutableStateOf(false) }
+    // What is kept for [shown], to tell a key that is there from one being typed.
+    var keptKey by remember(shown) { mutableStateOf("") }
     var signingOut by remember { mutableStateOf(false) }
     var planWelcome by rememberSaveable { mutableStateOf(false) }
     val planStore = remember(settings) { com.phoneuse.auth.SettingsPlanStore(settings) }
@@ -750,8 +755,9 @@ private fun AccountCard(
     }
     // Read again when the bot has just saved a key it fetched.
     val fetched by com.phoneuse.app.KeySetup.state.collectAsState()
-    LaunchedEffect(account.mode, fetched.phase == com.phoneuse.app.KeySetup.Phase.DONE) {
-        keyText = settings.providerKey(account.mode).first()
+    LaunchedEffect(shown, fetched.phase == com.phoneuse.app.KeySetup.Phase.DONE) {
+        keptKey = settings.providerKey(shown).first()
+        keyText = keptKey
         keySaved = false
     }
     val openUsage = {
@@ -775,6 +781,8 @@ private fun AccountCard(
                 }
                 // A run that started while the browser was up (a routine) doesn't go on under the new sign-in.
                 if (account.chatGptSignedIn) com.phoneuse.app.AppGraph.runner.stop()
+                // Signing in is the choice: now ChatGPT is the AI in use.
+                settings.setAuthMode(AuthMode.CHATGPT)
                 onAccountChanged()
                 if (signed.canUsePlan && settings.claimPlanWelcome()) planWelcome = true
                 Toast.makeText(context, tr("Signed in", "로그인했어요"), Toast.LENGTH_SHORT).show()
@@ -818,25 +826,36 @@ private fun AccountCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val choose: (AuthMode) -> Unit = { mode ->
+        val look: (AuthMode) -> Unit = { mode -> shown = mode }
+        val use: (AuthMode) -> Unit = { mode ->
             scope.launch {
+                // A run on the AI being left doesn't go on under the new one.
+                com.phoneuse.app.AppGraph.runner.stop()
                 settings.setAuthMode(mode)
                 onAccountChanged()
             }
         }
+        val looking = shown != account.mode
         // OpenAI on the first row, the other providers (each with its own API key) on the second.
         Segmented(
             listOf(AuthMode.CHATGPT to tr("ChatGPT subscription", "ChatGPT 구독"), AuthMode.API_KEY to tr("OpenAI API key", "OpenAI API 키")),
-            account.mode,
-            choose,
+            shown,
+            look,
         )
         Segmented(
             listOf(AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI).map { it to ModelProviders.label(it) } +
                 (AuthMode.COMPATIBLE to tr("Other", "기타")),
-            account.mode,
-            choose,
+            shown,
+            look,
         )
-        when (account.mode) {
+        if (looking) {
+            Text(
+                tr("Just looking: you're still on ", "둘러보는 중이에요. 지금 쓰는 AI: ") + ModelProviders.label(account.mode) +
+                    tr(". Nothing changes until you save a key, sign in or tap Use.", ". 키를 저장하거나 로그인하거나 '사용'을 누르기 전에는 바뀌지 않아요."),
+                fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub,
+            )
+        }
+        when (shown) {
             AuthMode.CHATGPT -> {
                 if (loginJob != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -920,12 +939,23 @@ private fun AccountCard(
                         fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub,
                     )
                 }
+                if (looking && account.chatGptSignedIn && account.planEnabled && loginJob == null) {
+                    PuButton(tr("Use my ChatGPT plan", "내 ChatGPT 요금제 사용"), { use(AuthMode.CHATGPT) }, Modifier.fillMaxWidth(), enabled = !signingOut)
+                }
                 error?.let { Text(it, fontSize = 12.5.sp, color = c.danger) }
             }
             AuthMode.COMPATIBLE -> {
                 // On our AI (the free tries): the way to free, unlimited tasks is the person's own key; the bot fetches it.
-                val hosted = HostedPlan.isHosted(account.compatibleBaseUrl)
+                val ours = HostedPlan.isHosted(account.compatibleBaseUrl)
+                val hosted = ours && !looking
                 var other by remember { mutableStateOf(false) }
+                if (looking && account.compatibleBaseUrl.isNotBlank()) {
+                    // What is kept here is not in use: one tap goes back to it, and nothing was lost by looking away.
+                    PuButton(
+                        if (ours) tr("Use our AI", "우리 AI 사용") else tr("Use ", "사용: ") + com.phoneuse.app.CompatibleEndpoints.displayHost(account.compatibleBaseUrl),
+                        { use(AuthMode.COMPATIBLE) }, Modifier.fillMaxWidth(),
+                    )
+                }
                 if (hosted) {
                     Text(
                         tr("You're on our AI. Tasks on your own free Gemini key are free, always.", "지금은 우리 AI를 쓰고 있어요. 내 무료 Gemini 키로 하는 작업은 언제나 무료예요."),
@@ -938,7 +968,7 @@ private fun AccountCard(
             }
             AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val title = if (account.mode == AuthMode.API_KEY) tr("OpenAI API key", "OpenAI API 키") else ModelProviders.label(account.mode) + tr(" API key", " API 키")
+                    val title = if (shown == AuthMode.API_KEY) tr("OpenAI API key", "OpenAI API 키") else ModelProviders.label(shown) + tr(" API key", " API 키")
                     Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
                     Text(tr("The key is stored encrypted on this device.", "키는 기기 안에 암호화해서 저장해요."), fontSize = 12.5.sp, color = c.textSub)
                 }
@@ -953,7 +983,7 @@ private fun AccountCard(
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        if (keyText.isEmpty()) Text(ModelProviders.keyHint(account.mode), fontSize = 15.sp, color = c.textSub)
+                        if (keyText.isEmpty()) Text(ModelProviders.keyHint(shown), fontSize = 15.sp, color = c.textSub)
                         BasicTextField(
                             keyText,
                             { keyText = it; keySaved = false },
@@ -968,8 +998,15 @@ private fun AccountCard(
                     PuButton(if (keySaved) tr("Saved", "저장됨") else tr("Save", "저장"), {
                         scope.launch {
                             val entered = keyText.trim()
-                            settings.setProviderKey(account.mode, entered)
-                            keySaved = settings.providerKey(account.mode).first() == entered && keyText.trim() == entered
+                            val mode = shown
+                            settings.setProviderKey(mode, entered)
+                            keptKey = settings.providerKey(mode).first()
+                            keySaved = keptKey == entered && keyText.trim() == entered
+                            // Saving a key is the choice. An emptied field only removes the key.
+                            if (keySaved && entered.isNotEmpty() && account.mode != mode) {
+                                com.phoneuse.app.AppGraph.runner.stop()
+                                settings.setAuthMode(mode)
+                            }
                             if (!keySaved) android.widget.Toast.makeText(context,
                                 tr("Could not verify the saved key", "저장한 키를 확인하지 못했어요"), android.widget.Toast.LENGTH_SHORT).show()
                             onAccountChanged()
@@ -977,7 +1014,10 @@ private fun AccountCard(
                     }, height = 44.dp, radius = 12.dp, fontSize = 14)
                 }
                 // No Gemini key yet: the bot can fetch one (the person signs in and taps Copy).
-                if (account.mode == AuthMode.GEMINI && keyText.isBlank()) com.phoneuse.ui.setup.KeySetupButton()
+                if (shown == AuthMode.GEMINI && keyText.isBlank()) com.phoneuse.ui.setup.KeySetupButton()
+                if (looking && keptKey.isNotBlank() && keyText.trim() == keptKey) {
+                    PuButton(tr("Use ", "사용: ") + ModelProviders.label(shown), { use(shown) }, Modifier.fillMaxWidth())
+                }
             }
         }
     }
@@ -1053,6 +1093,11 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
                 }
                 urlText = parsed.baseUrl
                 saved = true
+                // Saving a server is the choice (looking at this tab was not).
+                if (account.mode != AuthMode.COMPATIBLE) {
+                    com.phoneuse.app.AppGraph.runner.stop()
+                    settings.setAuthMode(AuthMode.COMPATIBLE)
+                }
                 onAccountChanged()
             }
             com.phoneuse.app.CompatibleEndpoints.Parsed.NeedsHttps -> urlError = tr(

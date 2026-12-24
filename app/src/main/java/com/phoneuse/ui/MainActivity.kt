@@ -683,17 +683,17 @@ private fun AppRoot(
         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    // Notification analysis is on by default; the first time notification access is on, say what it sends.
+    // Notification analysis is off until asked for; the first time notification access is on, offer it and say what it sends.
     var understandNotice by remember { mutableStateOf(false) }
     LaunchedEffect(resumeTick) {
         understandNotice = UnderstandText.showNotice(com.phoneuse.phone.PhoneUseNotificationListener.enabled(context), settings.understandNoticeShown.first())
     }
     if (understandNotice) {
-        val done = { off: Boolean ->
+        val done = { on: Boolean ->
             understandNotice = false
             scope.launch {
                 settings.markUnderstandNoticeShown()
-                if (off) UnderstandScheduler.setEnabled(context, false)
+                if (on) UnderstandScheduler.setEnabled(context, true)
             }
         }
         androidx.compose.material3.AlertDialog(
@@ -701,8 +701,8 @@ private fun AppRoot(
             containerColor = pu.surface,
             title = { androidx.compose.material3.Text(UnderstandText.NOTICE_TITLE, color = pu.text) },
             text = { androidx.compose.material3.Text(UnderstandText.subtitle(authMode ?: com.phoneuse.app.AuthMode.CHATGPT), color = pu.text2) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { done(false) }) { androidx.compose.material3.Text(UnderstandText.KEEP, color = pu.text) } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { done(true) }) { androidx.compose.material3.Text(UnderstandText.TURN_OFF, color = pu.textSub) } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { done(true) }) { androidx.compose.material3.Text(UnderstandText.TURN_ON, color = pu.text) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { done(false) }) { androidx.compose.material3.Text(UnderstandText.NOT_NOW, color = pu.textSub) } },
         )
     }
 
