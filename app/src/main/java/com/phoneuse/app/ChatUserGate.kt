@@ -62,22 +62,22 @@ class ChatUserGate(
     override suspend fun confirm(category: RiskCategory, summary: String): Boolean {
         val alarm = kotlin.coroutines.coroutineContext[com.phoneuse.voice.AlarmTicket]
             ?.takeIf { category == RiskCategory.CHANGE && it.summary == summary }
-        return request { ChatCard.Confirm(category, summary, it, conversationId(), alarm) } == CONFIRM_YES
+        return request(AskAloud.words(category, summary)) { ChatCard.Confirm(category, summary, it, conversationId(), alarm) } == CONFIRM_YES
     }
 
     override suspend fun ask(question: String, options: List<String>): String =
-        request { ChatCard.Ask(question, options, it, conversationId()) }
+        request(AskAloud.words(question, options)) { ChatCard.Ask(question, options, it, conversationId()) }
 
     override suspend fun handToUser(reason: String) {
-        request { ChatCard.HandOff(reason, it, conversationId()) }
+        request(reason) { ChatCard.HandOff(reason, it, conversationId()) }
     }
 
-    private suspend fun request(makeCard: (Long) -> ChatCard): String = mutex.withLock {
+    private suspend fun request(aloud: String, makeCard: (Long) -> ChatCard): String = mutex.withLock {
         val request = Pending(++nextId, CompletableDeferred())
         pending = request
         _card.value = makeCard(request.id)
         try {
-            request.answer.await()
+            AskAloud.during(aloud) { request.answer.await() }
         } finally {
             if (pending?.id == request.id) pending = null
             _card.update { if (it?.id == request.id) null else it }

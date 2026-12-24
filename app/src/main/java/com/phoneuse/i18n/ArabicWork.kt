@@ -78,6 +78,8 @@ internal val arabicWork: Map<String, String> = mapOf(
     "Taps" to "يضغط على",
     "Long-presses" to "يضغط مطوّلاً على",
     "Types in" to "يكتب في",
+    // AskAloud.kt
+    "The rest is on the screen." to "الباقي على الشاشة.",
     // CardViews.kt
     "Want it different? Say how below." to "تريده بشكل مختلف؟ اكتب كيف في الأسفل.",
     "You can also type another answer below" to "يمكنك أيضاً كتابة إجابة أخرى في الأسفل",

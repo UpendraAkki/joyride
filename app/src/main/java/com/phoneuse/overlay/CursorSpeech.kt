@@ -2,7 +2,6 @@ package com.phoneuse.overlay
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.SoundPool
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,8 +12,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.platform.LocalContext
 import com.phoneuse.R
+import com.phoneuse.app.SoundManners
 import com.phoneuse.ui.theme.EyeMood
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Something the agent said to the person. [id] grows, so the same words said twice still show twice. [whole] is the
@@ -279,8 +281,8 @@ fun moodOf(text: String): EyeMood? {
 }
 
 /**
- * Types [said] out letter by letter with a soft tick on the media volume (never when the phone is set to silent),
- * holds it long enough to read, then lets the card go. Null when there is nothing to say.
+ * Types [said] out letter by letter, its first letters with a soft tick where that is welcome ([TypeTicks]), holds it
+ * long enough to read, then lets the card go. Null when there is nothing to say.
  *
  * A question ([keep]) is typed whole and stays until it is answered. A final reply ([Said.whole]) is typed whole, one
  * card page after another, each held for reading ([showMs] is the total); with [stay] (the card is held for the
@@ -328,7 +330,8 @@ fun rememberSpeech(said: Said?, keep: Boolean = false, stay: Boolean = false): S
             val key = s.id * KEY_PAGES + p.coerceAtMost(KEY_PAGES.toInt() - 1)
             // Set once per page: the card types it in on its own (no state change per letter).
             speech = Speech(text, text, mood, key, p, pages.size, s.whole, keep)
-            typeAlong(text, tick = ticks::tick)
+            // The first page only: a long answer that rattles along gets on people's nerves.
+            typeAlong(text, tick = if (p == 0) ticks.line() else TypeTicks.NONE)
             if (keep) return@LaunchedEffect
             val lastPage = s.whole && p == pages.lastIndex
             if (lastPage && staying) return@LaunchedEffect
@@ -343,14 +346,17 @@ fun rememberSpeech(said: Said?, keep: Boolean = false, stay: Boolean = false): S
 /** Room in a [Speech.key] for a line's pages. */
 private const val KEY_PAGES = 1000L
 
-/** The typing tick: one tiny sample on a small sound pool, played quietly with a little pitch wobble. */
-internal class TypeTicks(context: Context) {
-    private val audio = context.getSystemService(AudioManager::class.java)
+/**
+ * The typing tick: one tiny sample on a small sound pool, played quietly with a little pitch wobble. A line ticks for
+ * its first letters and fades out: a sign that something is being said, not a machine running. It counts as a touch
+ * sound, so it follows the phone's own volume for those, and Live doesn't take it for music and close the microphone.
+ */
+internal class TypeTicks(private val context: Context) {
     private val pool = SoundPool.Builder()
         .setMaxStreams(2)
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build(),
         )
@@ -360,18 +366,26 @@ internal class TypeTicks(context: Context) {
         .load(context, R.raw.type_tick, 1)
     private var flip = false
 
-    /**
-     * Plays on the media stream, so it follows the media route: with Bluetooth audio connected it is heard there, not
-     * on the phone. Never when the phone is set to silent.
-     */
-    fun tick() {
-        if (!loaded || audio?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
-        flip = !flip
-        pool.play(sound, TICK_VOLUME, TICK_VOLUME, 0, 0, if (flip) 1.0f else 1.08f)
+    /** The ticks of one line; silent when a sound isn't welcome right now (see [SoundManners]). */
+    suspend fun line(): () -> Unit {
+        if (!loaded || !withContext(Dispatchers.Default) { SoundManners.mayTick(SoundManners.phone(context)) }) return NONE
+        var left = LINE_TICKS
+        return {
+            if (left > 0) {
+                val volume = TICK_VOLUME * left / LINE_TICKS
+                left--
+                flip = !flip
+                pool.play(sound, volume, volume, 0, 0, if (flip) 1.0f else 1.08f)
+            }
+        }
     }
 
     companion object {
-        private const val TICK_VOLUME = 0.5f
+        val NONE: () -> Unit = {}
+        private const val TICK_VOLUME = 0.4f
+
+        /** About half a second of ticks (one every [TICK_MS]). */
+        private const val LINE_TICKS = 12
         @Volatile private var instance: TypeTicks? = null
         fun get(context: Context): TypeTicks =
             instance ?: synchronized(this) { instance ?: TypeTicks(context.applicationContext).also { instance = it } }

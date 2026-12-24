@@ -175,7 +175,14 @@ internal class OverlaySession(
             overlayGate = null
             // No timer: the card stays until the user closes it or answers.
             guarded("holdForReply") {
-                manager.holdForReply(question, onAnswer = { onAnswer(it) }, onClose = { hideIfStillOurs() })
+                manager.holdForReply(
+                    question, onAnswer = { onAnswer(it) },
+                    // Closing the reply also ends its reading aloud.
+                    onClose = {
+                        ReadAloud.stop()
+                        hideIfStillOurs()
+                    },
+                )
             }
             last
         }

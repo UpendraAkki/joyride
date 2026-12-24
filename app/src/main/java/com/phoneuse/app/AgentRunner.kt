@@ -225,6 +225,12 @@ class AgentRunner(
                 Log.w(TAG, "reading quiet hours failed", e)
             }
         }
+        // Who has answers read aloud hears the questions too. Not a routine's: it may ask into an empty room.
+        AskAloud.say = { words ->
+            if (runSource != Source.ROUTINE && settings.readAloud.first() && SoundManners.mayAsk(SoundManners.phone(context))) {
+                ReadAloud.speak(context, words, settings.voiceLanguage.first().tag, unasked = true)
+            }
+        }
         // A card left from a previous process can no longer be answered.
         guarded("needs-ok cleanup") { Notifier.cancelNeedsOk(context) }
         scope.launch { announceCards() }
@@ -973,7 +979,7 @@ class AgentRunner(
         }
         if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
             guarded("read aloud") {
-                if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
+                if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag, unasked = true)
             }
         }
         if (id != null && shouldReturn) {

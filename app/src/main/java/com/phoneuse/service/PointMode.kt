@@ -813,8 +813,7 @@ object PointMode {
         val typedOut = remember(line, index) { booleanArrayOf(!typeIn) }
         LaunchedEffect(line, index, thinking) {
             if (!typedOut[0]) {
-                val ticks = TypeTicks.get(context)
-                typeAlong(line.text, tick = ticks::tick)
+                typeAlong(line.text, tick = TypeTicks.get(context).line())
                 typedOut[0] = true
             }
             if (live && !thinking && index < list.size - 1) {
