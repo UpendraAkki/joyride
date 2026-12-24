@@ -46,6 +46,16 @@ class AttachmentsColumnTest {
         assertEquals("메모.txt", Attachment.title("", listOf(Attachment.text("메모.txt", "x"))))
     }
 
+    @Test fun aTitleIsTheFirstSentenceInWholeWords() {
+        fun title(text: String) = Attachment.title(text, emptyList())
+        assertEquals("Why is my phone slow?", title("Why is my phone slow? Look at storage and battery in Settings, find the cause."))
+        assertEquals("Call Mum", title("  Call Mum.  "))
+        assertEquals("Book Dr. Lee at 3.30", title("Book Dr. Lee at 3.30"))
+        assertEquals("Find a well-rated café I can walk to that's open…", title("Find a well-rated café I can walk to that's open now, and compare a few of them for me."))
+        assertEquals("내일 아침 7시에 깨워줘", title("내일 아침 7시에 깨워줘\n그리고 날씨도 알려줘"))
+        assertEquals("", title(" "))
+    }
+
     @Test fun cardMessagesNeverCarryAttachments() {
         val list = listOf(Attachment.image("a.jpg"))
         assertEquals(emptyList<Attachment>(), Source.CARD.allowed(list))

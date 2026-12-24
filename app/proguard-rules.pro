@@ -1,11 +1,13 @@
-# Release builds are shrunk with R8 to keep the APK small. The app's own classes and osmdroid stay whole.
+# Release builds are shrunk and optimised with R8: a smaller download, a quicker start and less work per frame.
 
 # Claude: the Anthropic SDK ships its own rules for Jackson and Kotlin reflection (META-INF/proguard in the jar).
 -dontwarn com.fasterxml.jackson.**
 -dontwarn com.anthropic.**
 
-# Our own @Serializable classes and anything the accessibility/MCP layers look up by name.
--keep class com.phoneuse.** { *; }
+# Our own code may be shrunk and optimised, but keeps its names: WorkManager and the widgets store class names on the
+# phone, where they must still fit after an update, and a crash report stays readable. (Serialization, Glance and
+# WorkManager bring their own rules for what they look up.)
+-keep,allowshrinking,allowoptimization class com.phoneuse.** { *; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
 
 # A crash report names the line it happened on.

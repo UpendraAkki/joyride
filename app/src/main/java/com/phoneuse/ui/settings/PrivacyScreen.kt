@@ -38,7 +38,7 @@ internal fun PrivacyText() {
     val text by produceState<AnnotatedString?>(null, c) {
         value = withContext(Dispatchers.IO) {
             val page = context.assets.open("privacy.html").bufferedReader().use { it.readText() }
-            AnnotatedString.fromHtml(privacyBody(page), TextLinkStyles(SpanStyle(color = c.accentText)))
+            AnnotatedString.fromHtml(privacyBody(page).replace("<h2", "<br><h2"), TextLinkStyles(SpanStyle(color = c.accentText)))
         }
     }
     val id = remember { HostedPlan.installId(context) }

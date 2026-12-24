@@ -27,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,6 +79,7 @@ import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSwitch
+import com.phoneuse.ui.theme.TextLink
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -201,12 +203,49 @@ fun ControlSheet() {
 private const val DONE_SHOWN_MS = 1_100L
 
 /**
+ * Where a step's words and buttons go. A sheet stacks them ([Stacked]); a page of the first run keeps the buttons at the
+ * bottom, always in reach, while the words scroll above them.
+ */
+internal typealias StepFrame = @Composable (words: @Composable ColumnScope.() -> Unit, buttons: @Composable ColumnScope.() -> Unit) -> Unit
+
+/** Words, then buttons, in one column. */
+@Composable
+internal fun Stacked(modifier: Modifier, words: @Composable ColumnScope.() -> Unit, buttons: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        words()
+        Spacer(Modifier.height(20.dp))
+        buttons()
+    }
+}
+
+/** A part of a step that becomes the next: it fades over while its height glides along. */
+@Composable
+internal fun <T> Swap(state: T, label: String, content: @Composable ColumnScope.(T) -> Unit) {
+    AnimatedContent(
+        state,
+        Modifier.fillMaxWidth(),
+        transitionSpec = {
+            (fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fadeOut())) using
+                SizeTransform(clip = false) { _, _ -> Motion.card(IntSize.VisibilityThreshold) }
+        },
+        contentAlignment = Alignment.TopCenter,
+        label = label,
+    ) { shown ->
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { content(shown) }
+    }
+}
+
+/**
  * Turning control on, for the sheet and the first run: a picture of the switch to look for, what control is used for
  * (Google Play's prominent disclosure, with a clear yes), the way to the switch, and help when Android blocks it.
  */
 @Composable
-fun ControlSteps(connected: Boolean, modifier: Modifier = Modifier, onLater: (() -> Unit)? = null) {
-    val c = pu
+internal fun ControlSteps(
+    connected: Boolean,
+    modifier: Modifier = Modifier,
+    onLater: (() -> Unit)? = null,
+    frame: StepFrame = { words, buttons -> Stacked(modifier, words, buttons) },
+) {
     val context = LocalContext.current
     var tried by rememberSaveable { mutableStateOf(false) }
     val fromFile = remember { installedFromFile(context) }
@@ -215,23 +254,16 @@ fun ControlSteps(connected: Boolean, modifier: Modifier = Modifier, onLater: (()
         tried = true
         ControlGate.openSettings(context)
     }
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        SwitchDemo(done = connected, Modifier.padding(top = 10.dp))
-        Spacer(Modifier.height(18.dp))
-        AnimatedContent(
-            targetState = if (connected) ControlPhase.DONE else if (tried) ControlPhase.TRIED else ControlPhase.ASK,
-            transitionSpec = {
-                (fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fadeOut()))
-                    .using(SizeTransform(clip = false) { _, _ -> Motion.card(IntSize.VisibilityThreshold) })
-            },
-            label = "control",
-        ) { phase ->
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                when (phase) {
+    val phase = if (connected) ControlPhase.DONE else if (tried) ControlPhase.TRIED else ControlPhase.ASK
+    frame(
+        {
+            SwitchDemo(done = connected, Modifier.padding(top = 10.dp))
+            Spacer(Modifier.height(18.dp))
+            Swap(phase, "controlWords") { shown ->
+                when (shown) {
                     ControlPhase.DONE -> {
                         Headline(tr("That's it!", "다 됐어요!"))
                         Sub(tr("I can tap, type and scroll for you now.", "이제 대신 누르고, 입력하고, 스크롤할 수 있어요."))
-                        Spacer(Modifier.height(24.dp))
                     }
                     ControlPhase.ASK -> {
                         Headline(tr("Lend me your fingertips", "손끝을 잠깐 빌려주세요"))
@@ -241,9 +273,6 @@ fun ControlSteps(connected: Boolean, modifier: Modifier = Modifier, onLater: (()
                         ))
                         Spacer(Modifier.height(16.dp))
                         Disclosure()
-                        Spacer(Modifier.height(18.dp))
-                        BigButton(tr("Agree and open Settings", "동의하고 설정 열기"), ::open)
-                        if (onLater != null) Later(tr("Not now", "나중에"), onLater)
                     }
                     ControlPhase.TRIED -> {
                         Headline(tr("Almost there", "거의 다 됐어요"))
@@ -252,15 +281,19 @@ fun ControlSteps(connected: Boolean, modifier: Modifier = Modifier, onLater: (()
                             "목록에서 DoThis bot을 찾아(다운로드한 앱 또는 설치된 앱 안에 있을 수 있어요) 켜고 허용을 누르세요. 바로 여기로 다시 모셔 올게요.",
                         ))
                         Spacer(Modifier.height(18.dp))
-                        BigButton(tr("Open Settings", "설정 열기"), ::open)
-                        Spacer(Modifier.height(12.dp))
                         BlockedHelp(open = blocked || fromFile, onToggle = { blocked = !blocked }, fixed = fromFile)
-                        if (onLater != null) Later(tr("Not now", "나중에"), onLater)
                     }
                 }
             }
-        }
-    }
+        },
+        {
+            Swap(phase, "controlButtons") { shown ->
+                if (shown == ControlPhase.DONE) return@Swap
+                BigButton(if (shown == ControlPhase.ASK) tr("Agree and open Settings", "동의하고 설정 열기") else tr("Open Settings", "설정 열기"), ::open)
+                if (onLater != null) TextLink(tr("Not now", "나중에"), onLater, Modifier.padding(top = 4.dp))
+            }
+        },
+    )
 }
 
 private enum class ControlPhase { ASK, TRIED, DONE }
@@ -273,21 +306,6 @@ internal fun Headline(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun Sub(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier.padding(top = 8.dp), fontSize = 15.5.sp, lineHeight = 22.sp, color = pu.textSub, textAlign = TextAlign.Center)
-}
-
-@Composable
-internal fun Later(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .padding(top = 6.dp)
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = pu.textSub)
-    }
 }
 
 /** What control is used for: what is read, when, where it goes, and what always waits for the person. */

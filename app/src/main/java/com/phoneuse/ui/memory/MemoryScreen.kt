@@ -73,7 +73,7 @@ import com.phoneuse.memory.MemoryText
 import com.phoneuse.memory.NewMemory
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.CancellationException
@@ -341,7 +341,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, placeholder: 
             value,
             onChange,
             singleLine = true,
-            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, color = c.text),
+            textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, color = c.text),
             cursorBrush = SolidColor(c.accent),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -475,7 +475,7 @@ private fun MemoryEditDialog(
                     BasicTextField(
                         text,
                         { text = it.take(MemoryStore.MAX_TEXT) },
-                        textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, lineHeight = 22.sp, color = c.text),
+                        textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, lineHeight = 22.sp, color = c.text),
                         cursorBrush = SolidColor(c.accent),
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Memory text", "기억 내용") },
                     )

@@ -119,7 +119,7 @@ import com.phoneuse.chat.Conversation
 import com.phoneuse.overlay.OverlayLifecycleOwner
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.theme.PhoneUseTheme
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.theme.pu
@@ -485,7 +485,7 @@ private fun AssistSheet(
                         }
                         .focusRequester(focus)
                         .semantics { contentDescription = placeholder },
-                    textStyle = TextStyle(fontFamily = PlexSans, fontSize = 16.sp, lineHeight = 22.sp, color = c.text),
+                    textStyle = TextStyle(fontFamily = AppFont, fontSize = 16.sp, lineHeight = 22.sp, color = c.text),
                     cursorBrush = SolidColor(c.accent),
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(

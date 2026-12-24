@@ -18,8 +18,8 @@ import traceback
 import urllib.request
 import xml.etree.ElementTree as ET
 
-APP = "com.phoneuse"
-SERVICE = f"{APP}/{APP}.service.PhoneUseAccessibilityService"
+APP = "bot.thee.dothis"
+SERVICE = f"{APP}/com.phoneuse.service.PhoneUseAccessibilityService"
 APK = sys.argv[1]
 OUT = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else "out")
 PART = sys.argv[3] if len(sys.argv) > 3 else None
@@ -82,6 +82,30 @@ def find(words, wait=10):
         if time.time() > until:
             return None
         time.sleep(0.5)
+
+
+def window(title):
+    """Where one of the app's windows over other apps is, read without disturbing the running task, or None."""
+    for part in sh("dumpsys window windows").split("Window #")[1:]:
+        if title in part.split("\n", 1)[0]:
+            box = re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", part)
+            return tuple(map(int, box.groups())) if box else None
+    return None
+
+
+def colour(red, green, blue):
+    """The middle of what is drawn in exactly this colour, or None: for buttons on a screen that can't be read."""
+    raw = adb("exec-out", "screencap", binary=True)
+    width, height = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    pixels, wanted = raw[len(raw) - width * height * 4:], bytes((red, green, blue, 255))
+    found, at = [], pixels.find(wanted)
+    while at >= 0:
+        if at % 4 == 0:
+            found.append(divmod(at // 4, width))
+        at = pixels.find(wanted, at + 1)
+    if len(found) < 40:
+        return None
+    return statistics.median_low([x for _, x in found]), statistics.median_low([y for y, _ in found])
 
 
 def touch(x, y):
@@ -166,7 +190,7 @@ def service_on():
 
 
 def open_app():
-    sh(f"am start -W -n {APP}/{APP}.ui.MainActivity")
+    sh(f"am start -W -n {APP}/com.phoneuse.ui.MainActivity")
 
 
 def scene(run):
@@ -219,9 +243,16 @@ def first_run():
         return
     time.sleep(1.5)
     shot("control")
-    if tap("Greyed out", 5):
-        time.sleep(1)
-        shot("control-help")
+    # Once back from Android's settings without having switched it on, there is help for when Android blocks it.
+    if tap("Agree and open Settings"):
+        time.sleep(3)
+        shot("android-settings")
+        open_app()
+        time.sleep(1.5)
+        shot("control-again")
+        if tap("Greyed out", 5):
+            time.sleep(1)
+            shot("control-help")
     service_on()
     time.sleep(0.9)
     shot("control-on")
@@ -271,10 +302,12 @@ def key_page():
 
 def home():
     shot("home")
+    time.sleep(12)  # The face breathes twice after it appears; what counts is what the home costs afterwards.
     cost("home, nobody touching")
     sh("cmd uimode night yes")
     time.sleep(3)
     shot("home-dark")
+    time.sleep(10)
     cost("home in the dark, nobody touching", 5)
     sh("cmd uimode night no")
     time.sleep(2)
@@ -418,6 +451,36 @@ def approval():
     shot("approval-end")
 
 
+def stop():
+    """The small button over another app opens a bar, and its Stop ends the task at once."""
+    new_chat()
+    before = count("call")
+    fetch = ask("think long about updates", "stop", 14)
+    if fetch is None:
+        return
+    wait_for("call", before + 1, 15)
+    time.sleep(2)
+    button = window("PhoneUse dock")
+    if button is None:
+        fetch()
+        return problem("no button over the other app while a task runs")
+    touch((button[0] + button[2]) // 2, (button[1] + button[3]) // 2)
+    time.sleep(1)
+    shot("stop-bar")
+    at = colour(0xFF, 0x6B, 0x5E)
+    if at is None:
+        problem("no Stop on the running task's bar")
+    else:
+        touch(*at)
+        time.sleep(1)
+        shot("stopped-by-hand")
+    fetch()
+    open_app()
+    if not find("Stopped", 8):
+        problem("the chat doesn't say that the task was stopped")
+    shot("stopped-chat")
+
+
 def small_and_large():
     open_app()
     for name, on, off in (
@@ -464,7 +527,7 @@ def speed():
     for _ in range(6):
         sh(f"am force-stop {APP}")
         time.sleep(1.5)
-        found = re.search(r"TotalTime: (\d+)", sh(f"am start -W -n {APP}/{APP}.ui.MainActivity"))
+        found = re.search(r"TotalTime: (\d+)", sh(f"am start -W -n {APP}/com.phoneuse.ui.MainActivity"))
         if found:
             times.append(int(found.group(1)))
         time.sleep(1.5)
@@ -485,7 +548,7 @@ def crashes():
 PARTS = {
     "first": (first_run, first_task, key_page, home),
     "work": (quick_start, thinking, question, approval, used_up),
-    "looks": (quick_start, settings_pages, small_and_large, first_run_small, speed),
+    "looks": (quick_start, stop, settings_pages, small_and_large, first_run_small, speed),
 }
 for part in (install, *(PARTS[PART] if PART else sum(PARTS.values(), ())), crashes):
     scene(part)

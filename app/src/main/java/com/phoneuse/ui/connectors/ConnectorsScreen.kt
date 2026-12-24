@@ -75,7 +75,7 @@ import com.phoneuse.mcp.McpPreset
 import com.phoneuse.mcp.McpServer
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSwitch
@@ -520,7 +520,7 @@ private fun Field(
             value,
             onChange,
             singleLine = true,
-            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 14.5.sp, color = c.text),
+            textStyle = TextStyle(fontFamily = AppFont, fontSize = 14.5.sp, color = c.text),
             cursorBrush = SolidColor(c.accent),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard),

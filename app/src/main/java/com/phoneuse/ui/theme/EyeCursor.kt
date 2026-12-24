@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -81,8 +82,8 @@ private const val EYE_RX = 1.2f
 private const val EYE_RY = 1.9f
 
 /** Box units: the body spans about 24 units, with room around it for the shadow and the glow. */
-private const val BOX = 28f
-private const val PAD = 2f
+private const val BOX = 30f
+private const val PAD = 3f
 
 /** Where the tip sits as a share of the cursor's box, for placing it on a point. */
 const val EYE_CURSOR_TIP = (2.6f + PAD) / BOX
@@ -114,7 +115,7 @@ private val FACE = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.Stiffn
 private val GLANCE = spring<Float>(dampingRatio = 0.85f, stiffness = 260f, visibilityThreshold = 0.01f)
 
 /** Breaths after it appears or its mood changes. Then it holds still between blinks: a still picture costs no battery. */
-private const val BREATHS = 4
+private const val BREATHS = 2
 
 /**
  * DoThis bot's cursor with eyes. [mood] picks the expression; [look] (a direction, about -1..1 on each axis) adds where
@@ -225,14 +226,19 @@ private fun bodyPicture(u: Float): ImageBitmap {
     val picture = ImageBitmap(side, side)
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(picture), Size(side.toFloat(), side.toFloat())) {
         translate(PAD * u, PAD * u) {
-            scale(u, u, Offset.Zero) {
-                drawIntoCanvas { canvas ->
-                    val paint = Paint().apply {
-                        color = EyeInk
-                        asFrameworkPaint().setShadowLayer(2.2f, 0f, 1.1f, Color(0x701B1840).toArgb())
-                    }
-                    canvas.drawPath(BODY, paint)
+            // In pixels, since a blur's own size does not follow the canvas; small enough to end inside the picture.
+            drawIntoCanvas { canvas ->
+                val paint = Paint().apply {
+                    color = EyeInk
+                    asFrameworkPaint().setShadowLayer(1.5f * u, 0f, 0.8f * u, Color(0x701B1840).toArgb())
                 }
+                val shape = Path().apply {
+                    addPath(BODY)
+                    transform(Matrix().apply { scale(u, u) })
+                }
+                canvas.drawPath(shape, paint)
+            }
+            scale(u, u, Offset.Zero) {
                 drawPath(BODY, EyeInk.copy(alpha = 0.78f), style = Stroke(width = 1.5f, join = StrokeJoin.Round))
                 drawPath(BODY, Brush.radialGradient(listOf(Pearl0, Pearl1, Pearl2), Offset(6.7f, 6f), 18.2f))
                 drawOval(
@@ -305,7 +311,7 @@ fun CursorBubble(
     androidx.compose.material3.Text(
         text,
         modifier
-            .glass(shape, container.takeUnless { it == BubbleInk }, elevation = 12.dp)
+            .glass(shape, container.takeUnless { it == BubbleInk })
             .clip(shape)
             // After the surface, so it is drawn at the animated size; the words inside are clipped to it.
             .then(
@@ -333,7 +339,7 @@ fun CursorBubble(
         color = Color.White,
         fontSize = fontSize,
         lineHeight = fontSize * 1.18f,
-        fontFamily = PlexSans,
+        fontFamily = AppFont,
         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
         maxLines = maxLines,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

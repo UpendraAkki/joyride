@@ -102,7 +102,7 @@ import com.phoneuse.ui.theme.glass
 import com.phoneuse.ui.theme.ButtonPair
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.Motion
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.SendCircle
@@ -328,7 +328,6 @@ fun DockContent(
     val c = pu
     val border = when (card) {
         is DockCard.Confirm -> card.category.look(c).border
-        null -> if (c.dark) c.line else Color(0xFFF6DCD1)
         else -> c.line
     }
     val shape = RoundedCornerShape(26.dp)
@@ -446,7 +445,7 @@ private fun CompactDock(
     Box(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(bottom = 14.dp)
+            .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp)
             .graphicsLayer {
                 translationY = rise * 40.dp.toPx()
                 alpha = (1f - rise).coerceIn(0f, 1f)
@@ -563,7 +562,7 @@ private fun ReplyBar(
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (draft.text.isEmpty()) {
-                    Text(tr("Reply…", "답장…"), color = Color(0x99FFFFFF), fontSize = 15.sp, fontFamily = PlexSans, maxLines = 1)
+                    Text(tr("Reply…", "답장…"), color = Color(0x99FFFFFF), fontSize = 15.sp, fontFamily = AppFont, maxLines = 1)
                 }
                 BasicTextField(
                     value = draft,
@@ -573,7 +572,7 @@ private fun ReplyBar(
                         .onFocusChanged { onFocus(it.isFocused) }
                         .semantics { contentDescription = tr("Reply", "답장") },
                     singleLine = true,
-                    textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, color = Color.White),
+                    textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, color = Color.White),
                     cursorBrush = SolidColor(Color(0xFF67B3FF)),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { onSend() }),
@@ -599,7 +598,7 @@ private fun ReplyBar(
                     ) {
                         Text("✦", color = Color(0xFF67B3FF), fontSize = 13.sp)
                         Spacer(Modifier.width(6.dp))
-                        Text(shown.value, color = Color.White, fontSize = 14.sp, fontFamily = PlexSans, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shown.value, color = Color.White, fontSize = 14.sp, fontFamily = AppFont, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -633,7 +632,7 @@ private fun ReplyBar(
                     ) {
                         Text(
                             if (asks) tr("Not now", "나중에") else tr("OK", "확인"),
-                            color = Color.White, fontSize = 15.sp, fontFamily = PlexSans, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            color = Color.White, fontSize = 15.sp, fontFamily = AppFont, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         )
                     }
                 }
@@ -641,6 +640,9 @@ private fun ReplyBar(
         }
     }
 }
+
+/** The room a round button keeps in its window for the shadow (see [glass]); no more, since it takes touches from the app. */
+private fun Modifier.orbRoom() = padding(start = 7.dp, end = 7.dp, top = 5.dp, bottom = 12.dp)
 
 private const val RIPPLE_MS = 1_000
 private const val RIPPLE_REST_MS = 700L
@@ -668,15 +670,13 @@ private fun Orb(working: Boolean, live: Boolean, onTap: () -> Unit, onDrag: (Boo
     Box(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(bottom = 16.dp)
+            .orbRoom()
             .graphicsLayer {
-                val p = pop.value
-                scaleX = 0.6f + 0.4f * p
-                scaleY = 0.6f + 0.4f * p
-                alpha = p.coerceIn(0f, 1f)
+                scaleX = pop.value
+                scaleY = pop.value
             }
             .size(48.dp)
-            .glass(CircleShape, elevation = 10.dp)
+            .glass(CircleShape)
             .clip(CircleShape)
             .then(if (live) Modifier.border(2.dp, Color(0xFF347AFF), CircleShape) else Modifier)
             .tapOrDrag(onTap, onDrag)
@@ -706,15 +706,13 @@ private fun FoldedReply(onOpen: () -> Unit, onDrag: (Boolean, Float, Float) -> U
     LaunchedEffect(Unit) { pop.animateTo(1f, Motion.Card) }
     Box(
         Modifier
-            .padding(4.dp)
+            .orbRoom()
             .graphicsLayer {
-                val p = pop.value
-                scaleX = 0.6f + 0.4f * p
-                scaleY = 0.6f + 0.4f * p
-                alpha = p.coerceIn(0f, 1f)
+                scaleX = pop.value
+                scaleY = pop.value
             }
             .size(48.dp)
-            .glass(CircleShape, elevation = 10.dp)
+            .glass(CircleShape)
             .clip(CircleShape)
             .tapOrDrag(onOpen, onDrag)
             .semantics { contentDescription = tr("Reply. Drag to move", "답장. 끌어서 옮기기") },
@@ -899,7 +897,7 @@ private fun InputPill(
                     .onFocusChanged { onFocus(it.isFocused) }
                     .semantics { contentDescription = placeholder },
                 singleLine = true,
-                textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, color = c.text),
+                textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, color = c.text),
                 cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { onSend() }),

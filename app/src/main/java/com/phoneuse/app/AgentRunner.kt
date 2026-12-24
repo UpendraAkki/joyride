@@ -276,7 +276,7 @@ class AgentRunner(
     private val nextUp = java.util.concurrent.atomic.AtomicReference<NextUp?>(null)
 
     /**
-     * Sends [text] to [conversationId], or to a new conversation titled with its first 30 characters when null.
+     * Sends [text] to [conversationId], or to a new conversation titled with its first sentence when null.
      * Returns true only when a run was actually launched. [attachments] go with the user message (never for
      * [Source.CARD]). [suggested]: [text] is a side-button suggestion the model wrote from the screen, so it is
      * never taken as the user's authorization to send (like a card button).
@@ -440,7 +440,7 @@ class AgentRunner(
         }
 
         try {
-            val firstId = conversationId ?: chats.createConversation(Attachment.title(text, attachments, TITLE_CHARS))
+            val firstId = conversationId ?: chats.createConversation(Attachment.title(text, attachments))
             st.conversation = firstId
             _activeConversation.value = firstId
             // One image budget per request: this message's photos first, then the newest earlier ones
@@ -733,7 +733,7 @@ class AgentRunner(
     /** Stores the run's user message; a conversation gone meanwhile is replaced by a new one, which the run follows. */
     private suspend fun storeUserMessage(conversationId: Long, text: String, attachments: List<Attachment>, thirdParty: Boolean): Long {
         val stored = ConversationStart.storeUserMessage(
-            chats, conversationId, Attachment.title(text, attachments, TITLE_CHARS), text, attachments, thirdParty,
+            chats, conversationId, Attachment.title(text, attachments), text, attachments, thirdParty,
         )
         if (stored.movedToNew) {
             Log.w(TAG, "conversation gone; the run continues in a new one")
@@ -1111,7 +1111,6 @@ class AgentRunner(
         const val PROGRESS_FIRST_MS = 600L
         const val PROGRESS_EVERY_MS = 1_000L
         const val RESULT_LINGER_MS = 2000L
-        const val TITLE_CHARS = 30
         const val TIPS_PER_APP = 3
         val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")
         val NO_SERVICE: String get() = tr("Please turn on the accessibility service", "접근성 서비스를 켜주세요")

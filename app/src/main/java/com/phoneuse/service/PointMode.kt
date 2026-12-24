@@ -16,7 +16,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -90,7 +88,7 @@ import com.phoneuse.ui.theme.EYE_CURSOR_TIP
 import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
 import com.phoneuse.ui.theme.Motion
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -947,7 +945,7 @@ object PointMode {
                 }
             }
             Row(
-                Modifier.fillMaxWidth().height(56.dp).glass(shape, elevation = 10.dp).clip(shape)
+                Modifier.fillMaxWidth().height(56.dp).glass(shape).clip(shape)
                     .padding(start = 18.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -956,7 +954,7 @@ object PointMode {
                         Text(
                             if (thinking) tr("Thinking…", "생각 중…") else if (answered) tr("Ask more, or point elsewhere", "더 묻거나 다른 곳을 가리켜요")
                             else tr("Ask about what I'm pointing at", "가리킨 것에 대해 물어보세요"),
-                            color = Color(0x99FFFFFF), fontSize = 15.sp, fontFamily = PlexSans,
+                            color = Color(0x99FFFFFF), fontSize = 15.sp, fontFamily = AppFont,
                         )
                     }
                     BasicTextField(
@@ -965,7 +963,7 @@ object PointMode {
                             setBarFocusable(f.isFocused)
                             if (f.isFocused) wantKeyboard = true
                         },
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = PlexSans),
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = AppFont),
                         cursorBrush = SolidColor(Color(0xFF67B3FF)),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

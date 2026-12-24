@@ -8,7 +8,7 @@ workers_dev = true
 routes = [{ pattern = "api.thee.bot", custom_domain = true }]
 
 [vars]
-PLAY_PACKAGE_NAME = "com.phoneuse"
+PLAY_PACKAGE_NAME = "bot.thee.dothis"
 # Models the hosted plan may call. The decision model is used by POST /v1/decisions.
 CHAT_MODELS = "gemini-flash-lite-latest,gemini-flash-latest"
 DECISION_MODELS = "gemini-decision-2"

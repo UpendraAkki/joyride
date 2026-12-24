@@ -1289,7 +1289,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val TALK_SETTLE_MS = 180L
 
         /** Space between the folded dock and the screen's edges or the app's buttons. */
-        const val ISLAND_MARGIN_DP = 12f
+        const val ISLAND_MARGIN_DP = 8f
         /** A moved window reports its new place on screen after its next frames are laid out. */
         const val DOCK_READ_DELAY_MS = 80L
 

@@ -37,7 +37,7 @@ function env(): Env {
     GEMINI_API_KEY: "OUR_GEMINI_KEY",
     TOKEN_SECRET: "test-secret",
     PLAY_SERVICE_ACCOUNT: "{}",
-    PLAY_PACKAGE_NAME: "com.phoneuse",
+    PLAY_PACKAGE_NAME: "bot.thee.dothis",
     CHAT_MODELS: "gemini-flash-lite-latest,gemini-flash-latest",
     DECISION_MODELS: "gemini-decision-2",
     TRIAL_TASKS: "3",
@@ -434,7 +434,7 @@ describe("one-time Own it", () => {
     const res = await buyOwnIt(token, "once-1");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ plan: "plus", limit: 0 });
-    expect(verifyOnce).toHaveBeenCalledWith("{}", "com.phoneuse", "dothis_own_it", "once-1");
+    expect(verifyOnce).toHaveBeenCalledWith("{}", "bot.thee.dothis", "dothis_own_it", "once-1");
     expect(verify).not.toHaveBeenCalled();
     vi.setSystemTime(T0 + 29 * DAY);
     expect(await usageOf(token)).toMatchObject({ plan: "plus" });

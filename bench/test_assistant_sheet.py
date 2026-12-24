@@ -20,7 +20,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "com.phoneuse"
+PACKAGE = "bot.thee.dothis"
 
 
 def shell(*args, timeout=12):

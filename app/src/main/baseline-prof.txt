@@ -1,0 +1,23 @@
+# Our own code that Android should compile when the app is installed, instead of running it slowly the first times:
+# what the start, the screens, the button over other apps and a running task use. (Compose brings its own list.)
+# H = used often, S = used at the start, P = used right after it, L = load the class at the start.
+Lcom/phoneuse/PhoneUseApp;
+Lcom/phoneuse/app/**;
+Lcom/phoneuse/i18n/**;
+Lcom/phoneuse/ui/MainActivity;
+Lcom/phoneuse/ui/home/**;
+Lcom/phoneuse/ui/chat/**;
+Lcom/phoneuse/ui/setup/**;
+Lcom/phoneuse/ui/theme/**;
+Lcom/phoneuse/ui/usage/**;
+HSPLcom/phoneuse/PhoneUseApp;->**(**)**
+HSPLcom/phoneuse/app/**->**(**)**
+HSPLcom/phoneuse/chat/**->**(**)**
+HSPLcom/phoneuse/i18n/**->**(**)**
+HSPLcom/phoneuse/ui/**->**(**)**
+HSPLcom/phoneuse/usage/**->**(**)**
+HPLcom/phoneuse/agent/**->**(**)**
+HPLcom/phoneuse/model/**->**(**)**
+HPLcom/phoneuse/overlay/**->**(**)**
+HPLcom/phoneuse/screen/**->**(**)**
+HPLcom/phoneuse/service/**->**(**)**

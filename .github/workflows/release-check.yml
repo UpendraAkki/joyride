@@ -1,8 +1,7 @@
 name: Release check
 
 # Checks the files of a published release: the checksum file matches the APK, the APK is signed with the project's
-# key, and its version matches the tag. The APK is built and signed on the maintainer's machine, so this workflow
-# checks what was uploaded; it does not build it.
+# key, and its version matches the tag. It checks what was uploaded; it does not build it.
 
 on:
   release:
@@ -24,29 +23,30 @@ jobs:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
       # SHA-256 of the release signing certificate. See "Releasing" in CONTRIBUTING.md.
-      EXPECTED_CERT: 975d08ddf64b789916a15d1ee5aeb6088a8aa176640f90524e9bd16fa8bec8c6
+      EXPECTED_CERT: ${{ vars.RELEASE_CERT_SHA256 }}
     steps:
       - name: Download the release files
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern OpenPhoneUse.apk --pattern OpenPhoneUse.apk.sha256
+            --pattern DoThis-bot.apk --pattern DoThis-bot.apk.sha256
 
       - name: Checksum file matches the APK
-        run: sha256sum --check --strict OpenPhoneUse.apk.sha256
+        run: sha256sum --check --strict DoThis-bot.apk.sha256
 
       - name: APK is signed with the project's key
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           echo "BUILD_TOOLS=$tools" >> "$GITHUB_ENV"
-          "$tools/apksigner" verify --print-certs OpenPhoneUse.apk > certs.txt 2>&1
+          "$tools/apksigner" verify --print-certs DoThis-bot.apk > certs.txt 2>&1
           cat certs.txt
           cert="$(grep -m1 -oE 'certificate SHA-256 digest: [0-9a-f]{64}' certs.txt | grep -oE '[0-9a-f]{64}' || true)"
           echo "certificate: $cert"
+          test -n "$EXPECTED_CERT"
           test "$cert" = "$EXPECTED_CERT"
 
       - name: Version matches the tag
         run: |
-          version="$("$BUILD_TOOLS/aapt2" dump badging OpenPhoneUse.apk \
+          version="$("$BUILD_TOOLS/aapt2" dump badging DoThis-bot.apk \
             | sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p")"
           echo "versionName: $version, tag: $TAG"
           test "v$version" = "$TAG"

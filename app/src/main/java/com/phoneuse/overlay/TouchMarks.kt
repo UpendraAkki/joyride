@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 data class TouchMark(val id: Long, val x: Int, val y: Int, val x2: Int?, val y2: Int?, val long: Boolean)
 
 private val TouchCore = Color(0xFFFFFFFF)
-private val TouchRing = Color(0xFFE4572E)
+private val TouchRing = Color(0xFF347AFF)
 
 /**
  * Where the agent touches, drawn on the border layer (which never takes touches): a ripple for a tap, a ring that

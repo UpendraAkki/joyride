@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.phoneuse.ui.theme.PlexMono
+import com.phoneuse.ui.theme.CodeFont
 import com.phoneuse.ui.theme.PuColors
 import com.phoneuse.ui.theme.pu
 
@@ -42,7 +42,7 @@ fun List<MdSpan>.toAnnotated(c: PuColors): AnnotatedString = buildAnnotatedStrin
         val style = SpanStyle(
             fontWeight = if (s.bold) FontWeight.Bold else null,
             fontStyle = if (s.italic) FontStyle.Italic else null,
-            fontFamily = if (s.code) PlexMono else null,
+            fontFamily = if (s.code) CodeFont else null,
             fontSize = if (s.code) 0.9.em else androidx.compose.ui.unit.TextUnit.Unspecified,
             background = if (s.code) c.sunken else Color.Unspecified,
         )
@@ -90,7 +90,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, color: Color = pu.
                             Text(
                                 item.number.toString(),
                                 Modifier.width(22.dp),
-                                fontFamily = PlexMono,
+                                fontFamily = CodeFont,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.5.sp,
                                 lineHeight = 23.sp,
@@ -109,7 +109,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, color: Color = pu.
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
-                    Text(block.text, fontFamily = PlexMono, fontSize = 13.sp, lineHeight = 20.sp, color = c.text2, softWrap = false)
+                    Text(block.text, fontFamily = CodeFont, fontSize = 13.sp, lineHeight = 20.sp, color = c.text2, softWrap = false)
                 }
                 is MdBlock.Quote -> Row(
                     Modifier

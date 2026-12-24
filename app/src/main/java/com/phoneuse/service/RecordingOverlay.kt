@@ -44,7 +44,7 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.overlay.OverlayLifecycleOwner
 import com.phoneuse.ui.MainActivity
 import com.phoneuse.ui.theme.BubbleInk
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -135,7 +135,7 @@ private fun Pill(onDone: () -> Unit, onCancel: () -> Unit) {
         val n = steps.count { it.tool != "open_app" }
         Text(
             if (n == 0) tr("Show me. I'm watching", "보여 주세요. 보고 있어요") else tr("Watching · $n step${if (n == 1) "" else "s"}", "보는 중 · ${n}단계"),
-            color = Color.White, fontSize = 14.sp, fontFamily = PlexSans, fontWeight = FontWeight.Medium,
+            color = Color.White, fontSize = 14.sp, fontFamily = AppFont, fontWeight = FontWeight.Medium,
         )
         Spacer(Modifier.width(12.dp))
         Text(
@@ -146,7 +146,7 @@ private fun Pill(onDone: () -> Unit, onCancel: () -> Unit) {
         Text(
             tr("Done", "완료"),
             Modifier.clip(CircleShape).background(Color.White).clickable(role = Role.Button, onClick = onDone).padding(horizontal = 16.dp, vertical = 9.dp),
-            color = Color.Black, fontSize = 14.sp, fontFamily = PlexSans, fontWeight = FontWeight.SemiBold,
+            color = Color.Black, fontSize = 14.sp, fontFamily = AppFont, fontWeight = FontWeight.SemiBold,
         )
     }
 }

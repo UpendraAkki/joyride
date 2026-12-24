@@ -166,6 +166,8 @@ object ProactiveEngine {
         val parcels = UnderstoodData.parcelsToday(s.parcels, now).size
         val overnightFrom = ms(day.minusDays(1).atTime(settings.quietStart), now.zone)
         val replies = s.notifications.count { it.postedAt >= overnightFrom && s.needsReply(it) }
+        // A free day with nothing waiting is no news: no card, no notification.
+        if (todayEvents.isEmpty() && parcels == 0 && replies == 0) return emptyList()
         val body = BriefingText.body(todayEvents, parcels, replies, now.zone)
         val actions = buildList {
             add(NudgeAction.prompt(tr("Today at a glance", "오늘 한눈에"), BriefingText.TODAY_PROMPT))

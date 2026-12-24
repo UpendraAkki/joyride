@@ -41,8 +41,11 @@ object Glass {
 /**
  * Fills this element with [Glass] in [shape], or with [tint] when given, and draws its two-tone edge over the content.
  * Put it before any size animation in the chain so the surface follows the animated size.
+ *
+ * The shadow reaches about 13 dp below the element and 8 dp beside it. A window of its own has to leave that much
+ * room, or the shadow is cut off in a straight line.
  */
-fun Modifier.glass(shape: Shape, tint: Color? = null, elevation: Dp = 14.dp): Modifier = this
+fun Modifier.glass(shape: Shape, tint: Color? = null, elevation: Dp = 4.dp): Modifier = this
     .shadow(elevation, shape, clip = false, ambientColor = Glass.ShadowAmbient, spotColor = Glass.ShadowSpot)
     .drawWithCache {
         val edge = 1.dp.toPx()

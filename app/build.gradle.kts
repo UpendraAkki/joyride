@@ -12,7 +12,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.phoneuse"
+        // The ID every store and phone knows the app by. It can never change once a store has published it.
+        applicationId = "bot.thee.dothis"
         minSdk = 30
         targetSdk = 36
         versionCode = 11
@@ -79,10 +80,6 @@ android {
             it.systemProperty("user.country", "KR")
         }
     }
-    // Compressed dex keeps the download small enough to attach to an email (about 75MB uncompressed).
-    packaging {
-        dex { useLegacyPackaging = true }
-    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -94,7 +91,6 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
-    implementation(libs.compose.ui.text.google.fonts)
     implementation(libs.activity.compose)
     implementation(libs.fragment) // A library brings 1.1.0, too old for registerForActivityResult (release lint).
     implementation(libs.coroutines.android)

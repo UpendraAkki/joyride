@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to OpenPhoneUse are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The Android package id is `com.phoneuse`.
+All notable changes to OpenPhoneUse are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The Android package id is `bot.thee.dothis` (`com.phoneuse` up to 0.1.0).
 
 ## [Unreleased]
 
@@ -11,6 +11,7 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 - Settings is one short page. **Your AI** and **More settings** hold the rest, and **Privacy** shows what the app reads, what it sends and what stays on the phone, with your install ID.
 - New motion throughout, and far less work while nothing moves: the glow, the cursor and the button only draw when something changes.
 - If the app stopped by accident, the next start offers to send a short report by email. It holds the phone's model and the place in the code, never your chats or your screen, and you see it before it goes.
+- DoThis bot has its own app ID, `bot.thee.dothis`, so it installs beside an earlier test version and starts fresh. Remove the old one when you no longer need its chats.
 - The app you install asks for fewer permissions: all files, photos, the location while the app is closed and running in the background without limits are gone. Tasks with files and photos go through the Files and Photos apps instead. Routines for a place, or for one Wi-Fi by its name, need the developer build.
 - Reminders and timed routines ask for **Alarms & reminders** when the phone doesn't allow it yet, so they come right on time.
 

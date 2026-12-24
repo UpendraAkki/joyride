@@ -13,4 +13,21 @@ class ArabicTest {
         assertEquals("999999999999 seconds", ArabicStrings.translate("999999999999 seconds"))
         assertEquals("OpenPhoneUse", ArabicStrings.translate("OpenPhoneUse"))
     }
+
+    @Test fun textsWithNumbersAreTranslatedToo() {
+        assertEquals("استخدمت 1 من 3 مهام مجانية", ArabicStrings.translate("1 of 3 free tasks used"))
+        assertEquals("بقي 2 مجاناً", ArabicStrings.translate("2 free left"))
+        assertEquals("تمّت خلال 41 ثانية", ArabicStrings.translate("Done in 41 seconds"))
+        // Asked again, it comes back the same (the second time from what was kept).
+        assertEquals("تمّت خلال 41 ثانية", ArabicStrings.translate("Done in 41 seconds"))
+    }
+
+    @Test fun theConsentAndTheFirstRunAreInArabic() {
+        for (en in listOf(
+            "Lend me your fingertips",
+            "What I read goes to the AI you chose, to decide each step. It is never sold or used for ads.",
+            "I ask before I pay or change anything about security, and before I send or delete anything you didn't clearly ask for.",
+            "Agree and open Settings", "Pick one.\nWatch me do it.", "Get my free key",
+        )) assertNotEquals(en, ArabicStrings.translate(en))
+    }
 }

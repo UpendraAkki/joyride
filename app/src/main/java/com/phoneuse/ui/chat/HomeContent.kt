@@ -36,11 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.i18n.tr
@@ -76,6 +78,9 @@ data class QuickAction(
 
 /** From this width the home takes board UnfoldedHome's layout (the unfolded two-pane chat column). */
 private val WIDE_HOME = 520.dp
+
+/** About how tall the home is without the face: the question, its line and the three tasks. */
+private val HOME_WORDS = 392.dp
 
 /**
  * The home asks one thing: what should the bot do? A headline, three tasks that start with one tap, and below them
@@ -134,6 +139,8 @@ fun HomeContent(
         val initial = remember(wide) { TodayLayout.default(wide) }
         val layout = savedLayout ?: initial
         val scroll = rememberScrollState()
+        // On a short screen, or with large text, the tasks matter more than the face.
+        val face = (maxHeight - HOME_WORDS * LocalDensity.current.fontScale.coerceAtLeast(1f)).coerceAtMost(100.dp).let { if (it < 56.dp) 0.dp else it }
         if (picker && layoutReady) {
             TodayWidgetPicker(layout, onDismiss = { picker = false }) { kind, width ->
                 picker = false
@@ -156,7 +163,7 @@ fun HomeContent(
                     .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) content@{
-                if (!editing) HomeHello()
+                if (!editing) HomeHello(face)
                 val hasBoard = savedLayout != null && savedLayout.slots.isNotEmpty()
                 if (editing || hasBoard) {
                     TodayHomeHeader(
@@ -262,10 +269,10 @@ internal val TASK_COLORS = listOf(Color(0xFF347AFF), Color(0xFF5C4CDB), Color(0x
 
 /** The cursor says hi, and the one question the home asks. */
 @Composable
-private fun HomeHello() {
+private fun HomeHello(face: Dp) {
     val c = pu
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        EyeCursor(EyeMood.IDLE, Modifier.enter(0, rise = 28.dp).size(100.dp), glow = c.dark, label = tr("DoThis bot saying hi", "인사하는 DoThis bot"))
+        if (face > 0.dp) EyeCursor(EyeMood.IDLE, Modifier.enter(0, rise = 28.dp).size(face), glow = c.dark, label = tr("DoThis bot saying hi", "인사하는 DoThis bot"))
         Text(
             tr("What can I do for you?", "뭘 해 드릴까요?"),
             Modifier.enter(1).padding(top = 10.dp).semantics { heading() },

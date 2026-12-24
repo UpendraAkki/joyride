@@ -57,7 +57,7 @@ import com.phoneuse.live.LiveVoice
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.Motion
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.StopCircle
@@ -167,7 +167,7 @@ fun Composer(
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
                                 .semantics { contentDescription = placeholder },
-                            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 16.sp, lineHeight = 22.sp, color = c.text),
+                            textStyle = TextStyle(fontFamily = AppFont, fontSize = 16.sp, lineHeight = 22.sp, color = c.text),
                             cursorBrush = SolidColor(c.accent),
                             maxLines = 6,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

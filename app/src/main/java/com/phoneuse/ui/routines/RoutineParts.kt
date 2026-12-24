@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.phoneuse.routine.RoutineStep
 import com.phoneuse.ui.theme.MonoStyle
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.cards.OsmAttribution
 import com.phoneuse.ui.theme.pu
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -208,7 +208,7 @@ internal fun Field(
             value,
             onChange,
             singleLine = singleLine,
-            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 14.5.sp, color = c.text),
+            textStyle = TextStyle(fontFamily = AppFont, fontSize = 14.5.sp, color = c.text),
             cursorBrush = SolidColor(c.accent),
             keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
             modifier = Modifier.fillMaxWidth(),

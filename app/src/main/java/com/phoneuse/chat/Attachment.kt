@@ -34,12 +34,26 @@ data class Attachment(
 
         fun text(name: String, text: String) = Attachment(AttachmentKind.TEXT, name = name, text = text.take(MAX_TEXT_CHARS))
 
-        /** A new conversation's title: the text, or what was attached when the message is only that. */
-        fun title(text: String, attachments: List<Attachment>, maxChars: Int = 30): String = when {
-            text.isNotBlank() || attachments.isEmpty() -> text.take(maxChars)
+        /** A new conversation's title: the message's first sentence, or what was attached when the message is only that. */
+        fun title(text: String, attachments: List<Attachment>, maxChars: Int = TITLE_CHARS): String = when {
+            text.isNotBlank() || attachments.isEmpty() -> firstWords(text, maxChars)
             attachments.all { it.kind == AttachmentKind.IMAGE && it.name == null } -> tr("Photo", "사진")
             else -> (attachments.firstNotNullOfOrNull { it.name } ?: tr("File", "파일")).take(maxChars)
         }
+
+        /** The first sentence of [text], cut between words when it is longer than [maxChars]. */
+        internal fun firstWords(text: String, maxChars: Int): String {
+            val line = text.trim().lineSequence().first().trim()
+            val sentence = SENTENCE_END.find(line)?.let { line.substring(0, it.range.last + 1) } ?: line
+            if (sentence.length <= maxChars) return sentence.trimEnd('.', '。')
+            val space = sentence.lastIndexOf(' ', maxChars)
+            return sentence.take(if (space > maxChars / 2) space else maxChars).trimEnd(' ', ',', ':', ';', '.') + "…"
+        }
+
+        /** A full stop counts after a real word only, so "Dr. Lee" stays together. */
+        private val SENTENCE_END = Regex("(?<=\\p{L}{3})\\.(?=\\s)|[!?؟](?=\\s)|[。！？]")
+
+        private const val TITLE_CHARS = 48
     }
 }
 

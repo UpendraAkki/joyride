@@ -32,7 +32,7 @@ object Notifier {
     private const val TAG = "Notifier"
 
     /** The app's accent (ui/theme: accent), used to tint the icon and the action buttons. */
-    private const val ACCENT = 0xFFE4572E.toInt()
+    private const val ACCENT = 0xFF347AFF.toInt()
 
     /** The ids are the ones the app always used, so the user's per-channel settings survive. */
     /** [silent]: no sound or vibration even at default importance (shown in full, but never alerting). */

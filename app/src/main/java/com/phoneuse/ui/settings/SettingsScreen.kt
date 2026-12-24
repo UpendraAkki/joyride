@@ -88,6 +88,7 @@ import com.phoneuse.agent.AnswerLength
 import com.phoneuse.agent.ConfirmMode
 import com.phoneuse.agent.Personalization
 import com.phoneuse.app.AuthMode
+import com.phoneuse.app.HostedPlan
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.SettingsStore
@@ -102,7 +103,7 @@ import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.Motion
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuRadio
@@ -141,7 +142,9 @@ data class AccountInfo(
             AuthMode.API_KEY -> if (hasApiKey) tr("Using API key", "API 키 사용 중") else tr("Enter an API key", "API 키를 넣어 주세요")
             AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> ModelProviders.label(mode) + " · " +
                 if (hasApiKey) tr("Using API key", "API 키 사용 중") else tr("Enter an API key", "API 키를 넣어 주세요")
-            AuthMode.COMPATIBLE -> ModelProviders.label(mode) + " · " + when {
+            AuthMode.COMPATIBLE -> if (HostedPlan.isHosted(compatibleBaseUrl)) {
+                if (HostedPlan.usage.value?.plan == "pro") tr("Pro, on our AI", "프로, 우리 AI 사용 중") else tr("Free tasks on our AI", "우리 AI로 무료 작업 중")
+            } else ModelProviders.label(mode) + " · " + when {
                 compatibleBaseUrl.isBlank() -> tr("Enter the server address", "서버 주소를 넣어 주세요")
                 !hasModel -> tr("Choose a model", "모델을 골라 주세요")
                 else -> com.phoneuse.app.CompatibleEndpoints.displayHost(compatibleBaseUrl)
@@ -249,10 +252,10 @@ fun SettingsScreen(
                 AiCard(account, onOpenAi = { page = SettingsPage.AI }, onOpenUsage = onOpenUsage)
 
                 // Early access (no plans on sale yet): no Plans row at all.
-                if (com.phoneuse.app.HostedPlan.sales.collectAsState().value == true) {
+                if (HostedPlan.sales.collectAsState().value == true) {
                     Section(tr("Plan", "요금제"))
                     Group {
-                        SubRow(tr("Plans", "요금제"), tr("Plus on your own key, Own it once, or Pro on our AI", "내 키로 플러스, 한 번 결제 평생 소장, 또는 우리 AI의 프로"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)
+                        SubRow(tr("Plans", "요금제"), tr("Plus on your own key, Own it once, or Pro on our AI", "내 키로 플러스, 한 번 결제 평생 소장, 또는 우리 AI의 프로"), onClick = { HostedPlan.paywall.value = true }, first = true)
                     }
                 }
 
@@ -625,7 +628,7 @@ private fun DialogField(value: String, onChange: (String) -> Unit, placeholder: 
             value,
             onChange,
             singleLine = singleLine,
-            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, lineHeight = 22.sp, color = c.text),
+            textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, lineHeight = 22.sp, color = c.text),
             cursorBrush = SolidColor(c.accent),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
         )
@@ -905,7 +908,7 @@ private fun AccountCard(
             }
             AuthMode.COMPATIBLE -> {
                 // On our AI (the free tries): the way to free, unlimited tasks is the person's own key; the bot fetches it.
-                val hosted = com.phoneuse.app.HostedPlan.isHosted(account.compatibleBaseUrl)
+                val hosted = HostedPlan.isHosted(account.compatibleBaseUrl)
                 var other by remember { mutableStateOf(false) }
                 if (hosted) {
                     Text(
@@ -941,7 +944,7 @@ private fun AccountCard(
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, color = c.text),
+                            textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, color = c.text),
                             cursorBrush = SolidColor(c.accent),
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -976,7 +979,7 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
     var urlError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         val kept = settings.compatibleBaseUrl.first()
-        if (com.phoneuse.app.HostedPlan.isHosted(kept)) return@LaunchedEffect
+        if (HostedPlan.isHosted(kept)) return@LaunchedEffect
         urlText = kept
         keyText = settings.providerKey(AuthMode.COMPATIBLE).first()
     }
@@ -1072,7 +1075,7 @@ private fun CompatibleField(value: String, onChange: (String) -> Unit, placehold
             singleLine = true,
             visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Uri, autoCorrectEnabled = false),
-            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, color = c.text),
+            textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, color = c.text),
             cursorBrush = SolidColor(c.accent),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1083,7 +1086,7 @@ private fun CompatibleField(value: String, onChange: (String) -> Unit, placehold
 @Composable
 private fun AiCard(account: AccountInfo, onOpenAi: () -> Unit, onOpenUsage: () -> Unit) {
     val c = pu
-    val hosted = account.mode == AuthMode.COMPATIBLE && com.phoneuse.app.HostedPlan.isHosted(account.compatibleBaseUrl)
+    val hosted = account.mode == AuthMode.COMPATIBLE && HostedPlan.isHosted(account.compatibleBaseUrl)
     val ready = when (account.mode) {
         AuthMode.CHATGPT -> account.chatGptSignedIn && account.planEnabled
         AuthMode.COMPATIBLE -> account.compatibleBaseUrl.isNotBlank() && account.hasModel

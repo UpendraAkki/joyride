@@ -52,7 +52,7 @@ import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.auth.PlanConfig
 import com.phoneuse.ui.theme.ButtonKind
-import com.phoneuse.ui.theme.PlexMono
+import com.phoneuse.ui.theme.CodeFont
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuRadio
@@ -253,7 +253,7 @@ fun ModelSettingsContent(
                         customText,
                         { customText = it },
                         singleLine = true,
-                        textStyle = TextStyle(fontFamily = PlexMono, fontSize = 14.sp, color = c.text),
+                        textStyle = TextStyle(fontFamily = CodeFont, fontSize = 14.sp, color = c.text),
                         cursorBrush = SolidColor(c.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { save() }),

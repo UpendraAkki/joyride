@@ -1,6 +1,7 @@
 name: Demo APK
 
-# Builds an installable debug APK on GitHub's servers for feature branches, so testing needs no local build.
+# Runs the unit tests and builds an installable debug APK on GitHub's servers for feature branches, so testing needs no
+# local build. The two don't wait for each other, and a failed test still leaves an APK to try.
 on:
   push:
     branches: ['feat/**']
@@ -14,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  apk:
+  tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -30,10 +31,7 @@ jobs:
         with:
           cache-read-only: false
 
-      # Tests run here too, so a slow laptop never has to; a failure still leaves an APK to try, and the job fails at the end.
       - name: Unit tests
-        id: tests
-        continue-on-error: true
         run: ./gradlew testDebugUnitTest --build-cache --console=plain
 
       - name: Upload unit test report
@@ -47,6 +45,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
+
       - name: Debug build
         run: ./gradlew assembleDebug --build-cache --console=plain
 
@@ -56,9 +69,3 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-
-      - name: Fail when unit tests failed
-        if: steps.tests.outcome == 'failure'
-        run: |
-          echo "::error::Unit tests failed; see the unit-test-report artifact."
-          exit 1

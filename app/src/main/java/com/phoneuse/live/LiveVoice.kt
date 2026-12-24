@@ -381,7 +381,7 @@ object LiveVoice {
         val dot = android.view.View(service).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFFE4572E.toInt())
+                setColor(0xFF347AFF.toInt())
             }
         }
         val end = TextView(service).apply {
@@ -407,7 +407,7 @@ object LiveVoice {
             setPadding(dp(16f), 0, dp(16f), 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(20f).toFloat()
-                setColor(0xFFE4572E.toInt())
+                setColor(0xFF347AFF.toInt())
             }
             contentDescription = tr("Start this task", "이 작업 시작")
             visibility = if (ask) android.view.View.VISIBLE else android.view.View.GONE

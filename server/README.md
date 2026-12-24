@@ -67,7 +67,7 @@ Tests: `npm test`. Type check: `npm run typecheck`. Logs: `npx wrangler tail`.
 
 1. Google Cloud console, in a project of yours: enable "Google Play Android Developer API".
 2. IAM > Service accounts > Create; then Keys > Add key > JSON. Keep the file out of git.
-3. Play Console > Users and permissions > Invite new users: the service account's email, app `com.phoneuse`,
+3. Play Console > Users and permissions > Invite new users: the service account's email, app `bot.thee.dothis`,
    permissions "View financial data" and "Manage orders and subscriptions". It can take up to a day to work.
 4. Play Console > Monetize > Subscriptions: create `dothis_plus_monthly` ($7.99), `dothis_plus_yearly` ($59.99),
    `dothis_pro_monthly` ($19.99) and `dothis_pro_yearly` ($149.99). Monetize > In-app products: create

@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.i18n.tr
 import com.phoneuse.ui.chat.confirmCopy
 import com.phoneuse.ui.theme.BubbleInk
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -153,7 +153,7 @@ fun AnswerSheet(card: DockCard, onResult: (String) -> Unit, onType: () -> Unit) 
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 14.sp,
-                        fontFamily = PlexSans,
+                        fontFamily = AppFont,
                         fontWeight = FontWeight.Medium,
                     )
                 }
@@ -244,7 +244,7 @@ private fun AnswerPill(
                 contentAlignment = Alignment.Center,
             ) {
                 if (chosen) Icon(PuIcons.Check, null, tint = fg, modifier = Modifier.size(15.dp))
-                else Text(lead, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = PlexSans)
+                else Text(lead, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = AppFont)
             }
             androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
         }
@@ -254,7 +254,7 @@ private fun AnswerPill(
             color = fg,
             fontSize = 16.sp,
             lineHeight = 20.sp,
-            fontFamily = PlexSans,
+            fontFamily = AppFont,
             fontWeight = FontWeight.SemiBold,
             textAlign = if (lead != null) TextAlign.Start else TextAlign.Center,
             maxLines = 3,
@@ -277,8 +277,8 @@ private fun Facts(kicker: String, facts: List<String>) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(kicker.uppercase(), color = Color(0xFF67B3FF), fontSize = 11.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold, fontFamily = PlexSans)
-        facts.forEach { Text(it, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp, fontFamily = PlexSans, maxLines = 3) }
+        Text(kicker.uppercase(), color = Color(0xFF67B3FF), fontSize = 11.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold, fontFamily = AppFont)
+        facts.forEach { Text(it, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp, fontFamily = AppFont, maxLines = 3) }
     }
 }
 

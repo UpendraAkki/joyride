@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -73,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -88,7 +88,7 @@ import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.Motion
-import com.phoneuse.ui.theme.PlexSans
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.TextLink
@@ -117,15 +117,16 @@ private enum class KeyPage { OFFER, OWN, WORKING, CHECKING, SAVED, AGAIN }
 /**
  * Getting the person's own free Gemini key, for the first run's page and the sheet over the app: the bot opens AI
  * Studio and walks there, the person signs in and taps Copy, and the bot puts the key into the box and saves it, in
- * plain sight. [onSaved] runs once the saved key was shown for a moment.
+ * plain sight. [onSaved] runs once the saved key was shown for a moment. [frame] places the words and the buttons.
  */
 @Composable
-fun KeySteps(
+internal fun KeySteps(
     settings: SettingsStore,
     onSaved: () -> Unit,
     modifier: Modifier = Modifier,
     onLater: (() -> Unit)? = null,
     onOtherAi: (() -> Unit)? = null,
+    frame: StepFrame = { words, buttons -> Stacked(modifier, words, buttons) },
 ) {
     val c = pu
     val context = LocalContext.current
@@ -162,63 +163,64 @@ fun KeySteps(
         }
     }
 
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        AnimatedContent(
-            page,
-            Modifier.fillMaxWidth(),
-            transitionSpec = {
-                (fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fadeOut())) using
-                    SizeTransform(clip = false) { _, _ -> Motion.card(IntSize.VisibilityThreshold) }
-            },
-            contentAlignment = Alignment.TopCenter,
-            label = "keyWords",
-        ) { shown ->
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    frame(
+        {
+            Swap(page, "keyWords") { shown ->
                 val (title, line) = words(shown, state.message)
                 Headline(title)
                 Sub(line)
             }
-        }
-        Spacer(Modifier.height(22.dp))
-        KeyBox(
-            preview = state.preview, page = page, draft = draft,
-            onDraft = { draft = it.trim() }, onDone = { if (draft.isNotBlank()) KeySetup.takeTyped(draft, settings) },
-        )
-        Spacer(Modifier.height(18.dp))
-        AnimatedVisibility(
-            page != KeyPage.OWN,
-            enter = expandVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
-            exit = shrinkVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeOut(Motion.fadeOut()),
-        ) {
-            // Which of the three is going on now (3: all done).
-            val at = when (page) {
-                KeyPage.OFFER, KeyPage.OWN -> -1
-                KeyPage.WORKING -> 0
-                KeyPage.AGAIN -> 1
-                KeyPage.CHECKING -> 2
-                KeyPage.SAVED -> 3
+            Spacer(Modifier.height(22.dp))
+            KeyBox(
+                preview = state.preview, page = page, draft = draft,
+                onDraft = { draft = it.trim() }, onDone = { if (draft.isNotBlank()) KeySetup.takeTyped(draft, settings) },
+            )
+            Spacer(Modifier.height(18.dp))
+            AnimatedVisibility(
+                page != KeyPage.OWN,
+                enter = expandVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
+                exit = shrinkVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeOut(Motion.fadeOut()),
+            ) {
+                // Which of the three is going on now (3: all done).
+                val at = when (page) {
+                    KeyPage.OFFER, KeyPage.OWN -> -1
+                    KeyPage.WORKING -> 0
+                    KeyPage.AGAIN -> 1
+                    KeyPage.CHECKING -> 2
+                    KeyPage.SAVED -> 3
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Step(1, tr("I open Google AI Studio", "제가 Google AI Studio를 열어요"), at)
+                    Step(2, tr("You sign in and tap Copy", "로그인하고 복사를 눌러 주세요"), at)
+                    Step(3, tr("I put the key in the box and save it", "제가 키를 상자에 넣고 저장해요"), at)
+                }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Step(1, tr("I open Google AI Studio", "제가 Google AI Studio를 열어요"), at)
-                Step(2, tr("You sign in and tap Copy", "로그인하고 복사를 눌러 주세요"), at)
-                Step(3, tr("I put the key in the box and save it", "제가 키를 상자에 넣고 저장해요"), at)
+            AnimatedVisibility(
+                page == KeyPage.OFFER,
+                enter = expandVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
+                exit = shrinkVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeOut(Motion.fadeOut()),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        tr(
+                            "Google may use what's sent on its free tier to improve its products.",
+                            "Google은 무료 등급으로 보낸 내용을 제품 개선에 쓸 수 있어요.",
+                        ),
+                        Modifier.padding(horizontal = 12.dp),
+                        fontSize = 12.5.sp, lineHeight = 17.sp, color = c.textSub, textAlign = TextAlign.Center,
+                    )
+                    if (onOtherAi != null) TextLink(tr("Use ChatGPT, Claude or another AI", "ChatGPT, Claude 등 다른 AI 쓰기"), onOtherAi, color = c.accentText)
+                }
             }
-        }
-        Spacer(Modifier.height(22.dp))
-        problem?.let {
-            Text(it, Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 14.sp, lineHeight = 20.sp, color = c.danger)
-        }
-        AnimatedContent(
-            page,
-            Modifier.fillMaxWidth(),
-            transitionSpec = {
-                (fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fadeOut())) using
-                    SizeTransform(clip = false) { _, _ -> Motion.card(IntSize.VisibilityThreshold) }
-            },
-            contentAlignment = Alignment.TopCenter,
-            label = "keyButtons",
-        ) { shown ->
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        },
+        {
+            problem?.let {
+                Text(
+                    it, Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    fontSize = 14.sp, lineHeight = 20.sp, color = c.danger, textAlign = TextAlign.Center,
+                )
+            }
+            Swap(page, "keyButtons") { shown ->
                 when (shown) {
                     KeyPage.OFFER -> {
                         BigButton(tr("Get my free key", "내 무료 키 받기"), ::start, loading = starting)
@@ -226,15 +228,6 @@ fun KeySteps(
                             TextLink(tr("I have a key", "키가 있어요"), { own = true })
                             if (onLater != null) TextLink(tr("Maybe later", "나중에 할게요"), onLater)
                         }
-                        if (onOtherAi != null) TextLink(tr("Use ChatGPT, Claude or another AI", "ChatGPT, Claude 등 다른 AI 쓰기"), onOtherAi)
-                        Text(
-                            tr(
-                                "Google may use what's sent on its free tier to improve its products.",
-                                "Google은 무료 등급으로 보낸 내용을 제품 개선에 쓸 수 있어요.",
-                            ),
-                            Modifier.padding(top = 6.dp, start = 12.dp, end = 12.dp),
-                            fontSize = 12.5.sp, lineHeight = 17.sp, color = c.textSub, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
                     }
                     KeyPage.OWN -> {
                         // One button: it pastes while the box is empty, and saves what is in it.
@@ -244,10 +237,9 @@ fun KeySteps(
                         )
                         TextLink(tr("Get one for me instead", "대신 받아 주세요"), { own = false }, Modifier.padding(top = 4.dp))
                     }
-                    KeyPage.WORKING -> {
+                    KeyPage.WORKING ->
                         PuButton(tr("Stop", "중단"), { KeySetup.stop() }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, height = 54.dp, radius = 27.dp, fontSize = 16)
-                    }
-                    KeyPage.CHECKING, KeyPage.SAVED -> Spacer(Modifier.height(1.dp))
+                    KeyPage.CHECKING, KeyPage.SAVED -> Unit
                     KeyPage.AGAIN -> {
                         BigButton(tr("Open AI Studio", "AI Studio 열기"), { openAiStudio(context) })
                         Row(Modifier.padding(top = 4.dp)) {
@@ -257,8 +249,8 @@ fun KeySteps(
                     }
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
@@ -335,7 +327,7 @@ private fun KeyBox(preview: String?, page: KeyPage, draft: String, onDraft: (Str
                             value = draft,
                             onValueChange = onDraft,
                             singleLine = true,
-                            textStyle = TextStyle(fontFamily = PlexSans, color = c.text, fontSize = 16.sp),
+                            textStyle = TextStyle(fontFamily = AppFont, color = c.text, fontSize = 16.sp),
                             cursorBrush = SolidColor(c.accent),
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),

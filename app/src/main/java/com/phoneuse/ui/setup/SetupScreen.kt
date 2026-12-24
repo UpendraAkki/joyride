@@ -238,15 +238,13 @@ private fun Title(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun HelloPage(onNext: () -> Unit) {
     Page(
-        buttons = { BigButton(tr("Let's go", "시작하기"), onNext, Modifier.enter(4)) },
+        buttons = { BigButton(tr("Let's go", "시작하기"), onNext) },
     ) { room ->
-        HelloDemo(Modifier.enter(0, rise = 30.dp).fillMaxWidth().height((room - 170.dp).coerceIn(230.dp, 356.dp)))
+        // Everything is there from the first frame, and only the little story moves: nobody waits for a page to arrive.
+        HelloDemo(Modifier.fillMaxWidth().height((room - 170.dp).coerceIn(230.dp, 356.dp)))
         Spacer(Modifier.height(22.dp))
-        Title(tr("Just say it.\nI'll do it on your phone.", "말만 하세요.\n폰에서 대신 해 드려요."), Modifier.enter(1))
-        Sub(
-            tr("I tap, type and scroll through your apps, so your hands don't have to.", "앱을 누르고 입력하고 넘기는 일을 손 대신 해 드려요."),
-            Modifier.enter(2),
-        )
+        Title(tr("Just say it.\nI'll do it on your phone.", "말만 하세요.\n폰에서 대신 해 드려요."))
+        Sub(tr("I tap, type and scroll through your apps, so your hands don't have to.", "앱을 누르고 입력하고 넘기는 일을 손 대신 해 드려요."))
     }
 }
 
@@ -258,21 +256,11 @@ private fun ControlPage(connected: Boolean, onNext: () -> Unit, onLater: () -> U
         delay(CONTROL_SHOWN_MS)
         next()
     }
-    Middle { ControlSteps(connected, Modifier.enter(0), onLater = onLater) }
+    ControlSteps(connected, onLater = onLater, frame = InPage)
 }
 
-/** A page whose steps bring their own buttons: centred while it fits, scrolling when it doesn't. */
-@Composable
-private fun Middle(content: @Composable ColumnScope.() -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 22.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content,
-        )
-    }
-}
+/** Steps that are also used in sheets, laid out as a [Page]. */
+private val InPage: StepFrame = { words, buttons -> Page(buttons) { words() } }
 
 private enum class TaskView { PICK, WORK, GOOD, BAD }
 
@@ -501,7 +489,7 @@ private fun KeyPage(settings: SettingsStore, onNext: () -> Unit, onOtherAi: () -
         KeySetup.inline.value = true
         onDispose { KeySetup.inline.value = false }
     }
-    Middle { KeySteps(settings, onSaved = onNext, Modifier.enter(0), onLater = onNext, onOtherAi = onOtherAi) }
+    KeySteps(settings, onSaved = onNext, onLater = onNext, onOtherAi = onOtherAi, frame = InPage)
 }
 
 /** The end: the one button to remember, looking and sitting as it does on the home, and ready to be tapped. */

@@ -219,7 +219,7 @@ private fun SentenceBox(value: String, onChange: (String) -> Unit, onMake: () ->
                 value,
                 onChange,
                 singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = com.phoneuse.ui.theme.PlexSans, fontSize = 15.5.sp, color = c.text),
+                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = com.phoneuse.ui.theme.AppFont, fontSize = 15.5.sp, color = c.text),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
             )

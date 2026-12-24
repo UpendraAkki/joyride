@@ -16,10 +16,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.googlefonts.Font
-import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.sp
-import com.phoneuse.R
 import com.phoneuse.app.ThemeMode
 
 /** Design tokens for the light and dark themes. */
@@ -170,56 +167,40 @@ val LocalPu = staticCompositionLocalOf { LightPu }
 val pu: PuColors
     @Composable get() = LocalPu.current
 
-private val fontProvider = GoogleFont.Provider(
-    providerAuthority = "com.google.android.gms.fonts",
-    providerPackage = "com.google.android.gms",
-    certificates = R.array.com_google_android_gms_fonts_certs,
-)
+/**
+ * The phone's own typeface for everything: there from the first frame, in every weight and script, on any phone. (A
+ * downloaded font arrived late and without its bold weights, so headlines changed under the reader and went thin.)
+ */
+val AppFont: FontFamily = FontFamily.Default
 
-/** Google Sans Flex (as on Pixel, like Joyride) for all body text, downloaded on demand; text falls back to the system sans-serif until it loads. */
-val PlexSans = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold).map { w ->
-        Font(GoogleFont("Google Sans Flex"), fontProvider, w)
-    },
-)
-
-/** Headlines in the same family, a little heavier. */
-val DisplayFont = FontFamily(
-    listOf(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold).map { w -> Font(GoogleFont("Google Sans Flex"), fontProvider, w) },
-)
+/** Code and keys, where every letter counts. */
+val CodeFont: FontFamily = FontFamily.Monospace
 
 /** A big friendly headline: "Hey! What should I do?" */
-val DisplayStyle = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp)
+val DisplayStyle = TextStyle(fontFamily = AppFont, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
 
-/** IBM Plex Mono for times, distances and counts. */
-val PlexMono = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold).map { w ->
-        Font(GoogleFont("IBM Plex Mono"), fontProvider, w)
-    },
-)
+/** Figures of one width, for times, distances and counts: they don't jump while they change. */
+val MonoStyle = TextStyle(fontFamily = AppFont, fontFeatureSettings = "tnum")
 
-/** Tabular figures, as the boards' `.mono` class. */
-val MonoStyle = TextStyle(fontFamily = PlexMono, fontFeatureSettings = "tnum")
-
-private val BaseText = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, lineHeight = 24.sp)
+private val BaseText = TextStyle(fontFamily = AppFont, fontSize = 15.sp, lineHeight = 24.sp)
 
 private val PuTypography = Typography().let { t ->
     Typography(
-        displayLarge = t.displayLarge.copy(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold),
-        displayMedium = t.displayMedium.copy(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold),
-        displaySmall = t.displaySmall.copy(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold),
-        headlineLarge = t.headlineLarge.copy(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold),
-        headlineMedium = t.headlineMedium.copy(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold),
-        headlineSmall = t.headlineSmall.copy(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold),
-        titleLarge = t.titleLarge.copy(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold),
-        titleMedium = t.titleMedium.copy(fontFamily = PlexSans),
-        titleSmall = t.titleSmall.copy(fontFamily = PlexSans),
+        displayLarge = t.displayLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
+        displayMedium = t.displayMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
+        displaySmall = t.displaySmall.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
+        headlineLarge = t.headlineLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
+        headlineMedium = t.headlineMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
+        headlineSmall = t.headlineSmall.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
+        titleLarge = t.titleLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
+        titleMedium = t.titleMedium.copy(fontFamily = AppFont),
+        titleSmall = t.titleSmall.copy(fontFamily = AppFont),
         bodyLarge = BaseText,
         bodyMedium = BaseText,
-        bodySmall = t.bodySmall.copy(fontFamily = PlexSans),
-        labelLarge = t.labelLarge.copy(fontFamily = PlexSans),
-        labelMedium = t.labelMedium.copy(fontFamily = PlexSans),
-        labelSmall = t.labelSmall.copy(fontFamily = PlexSans),
+        bodySmall = t.bodySmall.copy(fontFamily = AppFont),
+        labelLarge = t.labelLarge.copy(fontFamily = AppFont),
+        labelMedium = t.labelMedium.copy(fontFamily = AppFont),
+        labelSmall = t.labelSmall.copy(fontFamily = AppFont),
     )
 }
 

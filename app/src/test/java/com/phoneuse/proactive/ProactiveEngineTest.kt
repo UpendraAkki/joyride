@@ -117,10 +117,10 @@ class ProactiveEngineTest {
         val parcel = ParcelRecord(7, "CJ대한통운", null, null, ParcelStage.OUT_FOR_DELIVERY, ms(at(2, 7, 0)), null)
         val brief = ProactiveEngine.plan(now, NudgeSources(parcels = listOf(parcel)), settings.copy(enabled = setOf(NudgeKind.BRIEFING)), emptyList()).single()
         assertTrue(brief.body, brief.body.contains("택배 1개"))
-        // A parcel delivered yesterday is not today's.
+        // A parcel delivered yesterday is not today's, and a briefing with nothing to say is not sent.
         val old = parcel.copy(stage = ParcelStage.DELIVERED, at = ms(at(1, 14)), deliveredAt = ms(at(1, 14)))
-        val none = ProactiveEngine.plan(now, NudgeSources(parcels = listOf(old)), settings.copy(enabled = setOf(NudgeKind.BRIEFING)), emptyList()).single()
-        assertFalse(none.body, none.body.contains("택배"))
+        val none = ProactiveEngine.plan(now, NudgeSources(parcels = listOf(old)), settings.copy(enabled = setOf(NudgeKind.BRIEFING)), emptyList())
+        assertEquals(emptyList<Nudge>(), none)
     }
 
     @Test
