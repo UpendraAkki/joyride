@@ -33,6 +33,8 @@ object CardsColumn {
         val planUsageLimit: Boolean = false,
         val searchDetails: List<SearchDetail> = emptyList(),
         val needsAi: Boolean = false,
+        /** The [RunEnd]'s name; null for a run that got to its end (and in replies stored before it was kept). */
+        val ended: String? = null,
     )
 
     /** Null when there is nothing to store, so the column stays NULL. */
@@ -56,6 +58,7 @@ object CardsColumn {
                         planUsageLimit = extras.planUsageLimit,
                         searchDetails = extras.searchDetails,
                         needsAi = extras.needsAi,
+                        ended = extras.ended.takeIf { it != RunEnd.DONE }?.name,
                     ),
                 ),
             )
@@ -87,6 +90,7 @@ object CardsColumn {
             planUsageLimit = stored.planUsageLimit,
             searchDetails = stored.searchDetails,
             needsAi = stored.needsAi,
+            ended = RunEnd.entries.firstOrNull { it.name == stored.ended } ?: RunEnd.DONE,
         )
     }
 }

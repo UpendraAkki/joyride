@@ -30,6 +30,7 @@ import com.phoneuse.cards.CardSpec
 import com.phoneuse.cards.ResultsCard
 import com.phoneuse.cards.SourceLink
 import com.phoneuse.chat.ReplyExtras
+import com.phoneuse.chat.RunEnd
 import com.phoneuse.usage.DailyQuota
 import com.phoneuse.usage.RequestKind
 import com.phoneuse.usage.UsageStore
@@ -865,6 +866,7 @@ class AgentRunner(
                     usedMemories = e.usedMemories, remembered = e.remembered, forgotten = e.forgotten,
                     planUsageLimit = usageLimit,
                     needsAi = !e.cancelled && (e.needsAi || e.failureCode in NEEDS_KEY),
+                    ended = if (e.cancelled) RunEnd.STOPPED else if (e.outcome == RunOutcome.FINISHED) RunEnd.DONE else RunEnd.FAILED,
                 )
                 // A run that read third-party text flags the conversation in the same write as its reply.
                 chats.addMessage(

@@ -14,6 +14,7 @@ object ArabicStrings {
             putAll(arabicHome)
             putAll(arabicSettings)
             putAll(arabicStart)
+            putAll(arabicWork)
         }
     }
 
@@ -43,6 +44,14 @@ object ArabicStrings {
         Template(Regex("(\\d{1,9}) steps?")) {
             plural(it.groupValues[1].toInt(), "خطوة واحدة", "خطوتان", "خطوات", "خطوة")
         },
+        Template(Regex("Stopped after (.+)")) { "توقّفت بعد ${part(it.groupValues[1])}" },
+        Template(Regex("(.+), then (\\d{1,9}) more steps?")) {
+            part(it.groupValues[1]) + "، ثم " + plural(it.groupValues[2].toInt(), "خطوة أخرى", "خطوتان أخريان", "خطوات أخرى", "خطوة أخرى")
+        },
+        Template(Regex("Opening ([^…]+)")) { "أفتح ${it.groupValues[1]}" },
+        Template(Regex("Tapping “(.+)”")) { "أضغط على «${it.groupValues[1]}»" },
+        Template(Regex("Holding “(.+)”")) { "أضغط مطوّلاً على «${it.groupValues[1]}»" },
+        Template(Regex("Typing in “(.+)”")) { "أكتب في «${it.groupValues[1]}»" },
         Template(Regex("All \\d{1,9} free tasks used")) { "استخدمت كل المهام المجانية" },
         Template(Regex("(\\d{1,9}) of (\\d{1,9}) free tasks used")) { "استخدمت ${it.groupValues[1]} من ${it.groupValues[2]} مهام مجانية" },
         Template(Regex("All \\d{1,9} tasks used this month")) { "استخدمت كل مهام هذا الشهر" },

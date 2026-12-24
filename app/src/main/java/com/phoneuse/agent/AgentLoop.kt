@@ -760,7 +760,7 @@ class AgentLoop(
                     pilotStreak++
                     stepStarts += input.size
                     if (call.name in WORK_TOOLS) worked = true
-                    val actionId = if (call.name !in QUIET_TOOLS) progress.start(pilotAction, call) else null
+                    val actionId = if (call.name !in QUIET_TOOLS) progress.start(StepWords.of(call, pilotScreen, pilotAction), call) else null
                     // The page the last tap opened a moment late: judged before this step touches it, which then does not run.
                     val result = lateLanding(call) ?: run {
                         val executed = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
@@ -962,7 +962,7 @@ class AgentLoop(
                     continue
                 }
                 // A refused call did nothing, so it gets no row.
-                val actionId = if (call.name !in QUIET_TOOLS) progress.start(description, call) else null
+                val actionId = if (call.name !in QUIET_TOOLS) progress.start(StepWords.of(call, current, description), call) else null
 
                 val screenBefore = current
                 val before = current?.packageName
@@ -1137,7 +1137,7 @@ class AgentLoop(
         val helperObservations = StepObservations(describePreviousStep, fromHelper = true)
         val result = helper.run(
             task, doneWhen, steps,
-            onAction = { c, screen -> progress.start("⚡ " + describe(c, screen), c) },
+            onAction = { c, screen -> progress.start("⚡ " + StepWords.of(c, screen, describe(c, screen)), c) },
             progress = progress, observations = helperObservations,
             onUsage = { u -> emit(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0, helper = true)) },
             interrupted = { steering.pending() },
@@ -1394,7 +1394,10 @@ class AgentLoop(
         }
     }
 
-    /** [chatLabel] false names a link by its URI, as the model wrote it, instead of by the row's label and host. */
+    /**
+     * The step in its short form ("Tap: Display"), for the journal, the loop checks and the tips; what people read is
+     * [StepWords]. [chatLabel] false names a link by its URI, as the model wrote it, instead of by the row's label and host.
+     */
     private fun describe(
         call: InputItem.FunctionCall, current: CompressedScreen?, korean: Boolean = Lang.korean, chatLabel: Boolean = true,
     ): String {
