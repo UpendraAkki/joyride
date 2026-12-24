@@ -148,7 +148,7 @@ internal data class SendCard(
             if (bar != null || nodes.any { isWebPage(it, screen) }) return bar?.text?.let(::site)
             if (nodes.any { n -> n.bounds.top < screen.displayHeight * COMPOSER_FROM && isMailRow(n) }) return null
             // In split screen the lower app's title is halfway down the display.
-            val top = nodes.minOfOrNull { it.bounds.top }?.takeIf { it > screen.displayHeight / 4 } ?: 0
+            val top = (screen.windowTops[field.windowId] ?: 0).coerceAtLeast(0)
             val limit = top + maxOf(screen.displayHeight * FixedSend.HEADER_FRACTION, HEADER_DP * screen.density)
             // Above the field only: on a tablet the list of chats has a title of its own beside this one.
             val names = nodes.filter {

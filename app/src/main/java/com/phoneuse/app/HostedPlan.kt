@@ -7,9 +7,11 @@ import com.phoneuse.plans.Price
 import com.phoneuse.plans.Product
 import com.phoneuse.plans.time
 import com.phoneuse.plans.word
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -159,9 +161,8 @@ object HostedPlan {
         } catch (e: Exception) {
             return@withContext com.phoneuse.i18n.tr("Can't reach our server. Check the internet and try again.", "서버에 연결할 수 없어요. 인터넷을 확인하고 다시 해 주세요.")
         }
-        settings.saveCompatibleServer(OPENAI_BASE, token)
+        settings.saveCompatibleServer(OPENAI_BASE, token, MODEL)
         settings.setAuthMode(AuthMode.COMPATIBLE)
-        settings.setModel(MODEL)
         null
     }
 
@@ -169,10 +170,11 @@ object HostedPlan {
      * This install's token, from the server the first time (then kept). Only the token: the provider and model stay
      * as they are, so someone on their own Gemini key can buy a plan without being moved to our AI. Blocking, one at a
      * time (two at once would leave the plan with a token nobody keeps); throws [Refused] or an IO/parse error.
+     * [instead]: a token our server doesn't know any more. It is kept until there is a new one.
      */
     @Synchronized
-    private fun register(context: Context): String {
-        token(context)?.let { return it }
+    private fun register(context: Context, instead: String? = null): String {
+        token(context)?.let { if (it != instead) return it }
         val token = http.newCall(requestTo("register").post("{}".toRequestBody(JSON_TYPE)).build()).execute().use {
             if (!it.isSuccessful) throw Refused(it.code)
             val o = jsonOf(it)
@@ -204,16 +206,33 @@ object HostedPlan {
     internal suspend fun post(context: Context, path: String, vararg fields: Pair<String, String>): Answer = withContext(Dispatchers.IO) {
         try {
             val body = JsonObject(fields.associate { (key, value) -> key to JsonPrimitive(value) }).toString().toRequestBody(JSON_TYPE)
-            http.newCall(requestTo(path).header("Authorization", "Bearer ${register(context)}").post(body).build()).execute().use {
-                val said = runCatching { jsonOf(it) }.getOrNull()
-                if (it.isSuccessful && said != null) read(said)
-                Answer(it.code, said)
-            }
+            asThisInstall(context, register(context)) { requestTo(path).post(body) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Refused) {
             Answer(e.status)
         } catch (e: Exception) {
             Answer(0)
         }
+    }
+
+    /**
+     * Sends [request] with [token]. An install our server has no records of any more (they were deleted) gets a new
+     * token, once, and our AI goes on with it too; before this nothing worked again until the app was installed anew.
+     */
+    private suspend fun asThisInstall(context: Context, token: String, request: () -> Request.Builder): Answer {
+        fun send(with: String): Answer = http.newCall(request().header("Authorization", "Bearer $with").build()).execute().use {
+            val said = runCatching { jsonOf(it) }.getOrNull()
+            if (it.isSuccessful && said != null) read(said)
+            Answer(it.code, said)
+        }
+        val answer = send(token)
+        // In our server's own words: a 401 from anything in between says nothing about the token.
+        if (answer.status != 401 || answer.word("error") != "unauthorized") return answer
+        val fresh = register(context, instead = token)
+        val settings = AppGraph.settings
+        if (settings.compatibleBaseUrl.first() == OPENAI_BASE) settings.saveCompatibleServer(OPENAI_BASE, fresh)
+        return send(fresh)
     }
 
     /** Pro's month was used up, and by now the next one has begun. */
@@ -241,12 +260,14 @@ object HostedPlan {
     /** Reads the count again: after every task on our AI, so the usage bar is right as soon as the task ends. */
     suspend fun refreshUsage(context: Context) = withContext(Dispatchers.IO) { readUsage(context) }
 
-    private fun readUsage(context: Context) {
+    private suspend fun readUsage(context: Context) {
         val token = token(context) ?: return
-        runCatching {
-            http.newCall(requestTo("usage").header("Authorization", "Bearer $token").build()).execute().use {
-                if (it.isSuccessful) read(jsonOf(it))
-            }
+        try {
+            asThisInstall(context, token) { requestTo("usage") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline: the last count stays.
         }
     }
 

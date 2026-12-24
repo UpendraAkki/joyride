@@ -79,8 +79,12 @@ internal val arabicStart: Map<String, String> = mapOf(
     "I have a key" to "لديّ مفتاح",
     "Maybe later" to "ربما لاحقاً",
     "Use ChatGPT, Claude or another AI" to "استخدم ChatGPT أو Claude أو غيرهما",
-    "Google may use what's sent on its free tier to improve its products." to
-        "قد تستخدم Google ما يُرسَل في خطتها المجانية لتحسين منتجاتها.",
+    "For people 18 and older. What's sent on Google's free tier may be read there and used to improve its products." to
+        "لمن بلغوا 18 عاماً فأكثر. ما يُرسل عبر خطة Google المجانية قد يُقرأ هناك ويُستخدم لتحسين منتجاتها.",
+    "Open AI Studio myself" to "أفتح AI Studio بنفسي",
+    "That doesn't look like a Gemini key. It is long and starts with AQ. or AIza." to
+        "لا يبدو هذا مفتاح Gemini. المفتاح طويل ويبدأ بـ AQ. أو AIza.",
+    "Google didn't accept that key. Is every letter right?" to "لم يقبل Google هذا المفتاح. هل كل الأحرف صحيحة؟",
     "Paste my key" to "ألصق مفتاحي",
     "Save my key" to "احفظ مفتاحي",
     "Get one for me instead" to "احصل لي على واحد بدلاً من ذلك",

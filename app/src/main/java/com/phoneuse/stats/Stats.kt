@@ -2,6 +2,8 @@ package com.phoneuse.stats
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Handler
+import android.os.Looper
 import android.telephony.TelephonyManager
 import android.util.Log
 import com.phoneuse.BuildConfig
@@ -19,8 +21,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Collections
 import java.util.TimeZone
+import kotlin.coroutines.resume
 
 /**
  * Counts which steps people get to, so that the ones where they give up can be made better. What can be counted is in
@@ -143,7 +147,11 @@ object Stats {
             null
         }
         // It hears now which screen is in front, see PhoneUseApp.
-        if (sink != null) delay(SETTLE_MS)
+        if (sink != null) {
+            delay(SETTLE_MS)
+            // It hears it on the main thread, which is busy while the app starts: a screen counted before that is refused.
+            suspendCancellableCoroutine { cont -> Handler(Looper.getMainLooper()).post { cont.resume(Unit) } }
+        }
         starting = false
         if (sink == null) return
         // A no that came meanwhile holds.

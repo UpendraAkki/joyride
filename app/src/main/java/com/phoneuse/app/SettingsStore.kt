@@ -120,20 +120,25 @@ class SettingsStore internal constructor(
 
     /**
      * Saves [baseUrl] (already [CompatibleEndpoints.parse]d). Another server has other model ids, so the model
-     * picked for the old one and the one its list offered are dropped.
+     * picked for the old one and the one its list offered are dropped; [model] is the new one's, where it is known.
      */
-    suspend fun saveCompatibleServer(baseUrl: String, apiKey: String) {
+    suspend fun saveCompatibleServer(baseUrl: String, apiKey: String, model: String? = null) {
         val key = secretKey(ModelProviders.KEY_COMPATIBLE)
         val sealed = apiKey.trim().takeIf { it.isNotEmpty() }?.let { sealSecret(it) }
         store.edit { prefs ->
             if (sealed == null) prefs.remove(key) else prefs[key] = sealed
-            if (prefs[COMPATIBLE_BASE_URL] == baseUrl) return@edit
-            prefs[COMPATIBLE_BASE_URL] = baseUrl
-            prefs.remove(ModelProviders.modelPref(AuthMode.COMPATIBLE))
-            prefs.remove(ModelProviders.autoPref(AuthMode.COMPATIBLE))
-            prefs.remove(ModelProviders.autoLightPref(AuthMode.COMPATIBLE))
+            if (prefs[COMPATIBLE_BASE_URL] != baseUrl) {
+                prefs[COMPATIBLE_BASE_URL] = baseUrl
+                prefs.remove(ModelProviders.modelPref(AuthMode.COMPATIBLE))
+                prefs.remove(ModelProviders.autoPref(AuthMode.COMPATIBLE))
+                prefs.remove(ModelProviders.autoLightPref(AuthMode.COMPATIBLE))
+            }
+            if (!model.isNullOrBlank()) prefs[ModelProviders.modelPref(AuthMode.COMPATIBLE)] = model
         }
     }
+
+    /** The model of [compatibleBaseUrl]'s server, also while another AI is in use. */
+    internal suspend fun compatibleModel(): String = ModelProviders.chosenModel(store.data.first(), AuthMode.COMPATIBLE)
 
     internal suspend fun compatibleCredentials(): Pair<String, String> {
         val prefs = store.data.first()

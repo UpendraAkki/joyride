@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import com.phoneuse.auth.KeyShapes
 import com.phoneuse.i18n.tr
+import com.phoneuse.live.LiveVoice
 import com.phoneuse.model.ModelException
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.stats.Fact
@@ -67,11 +68,22 @@ object KeySetup {
     @Volatile
     private var via = Via.GUIDE
 
-    /** The provider the person had before the run, put back if no key came of it. */
-    private class Before(val mode: AuthMode, val compatible: Pair<String, String>)
+    /** What the person had before the run: our AI takes its place meanwhile. */
+    private class Before(
+        val mode: AuthMode,
+        /** It was there to work with. Who had nothing yet keeps our AI, and with it the free tasks. */
+        val worked: Boolean,
+        /** A server of their own, in use or not; null without one. */
+        val server: Server?,
+    )
 
-    /** How long the run may take before the app stops waiting on it (sign-in by hand included). */
+    private class Server(val baseUrl: String, val key: String, val model: String)
+
+    /** How long the run may take before it is ended (sign-in by hand included). */
     private const val RUN_LIMIT_MS = 15 * 60_000L
+
+    /** How long a stopped run has to come to its end. */
+    private const val STOP_LIMIT_MS = 20_000L
 
     /** The instruction the button sends: an ordinary task, nothing added to the bot's prompt. */
     fun task(): String = tr(
@@ -106,7 +118,11 @@ object KeySetup {
         if (busy()) return null
         if (!PhoneUseAccessibilityService.connected.value) return tr("Turn on control first, then I'll start.", "먼저 제어를 켜 주세요. 그러면 바로 시작할게요.")
         if (AppGraph.runner.running.value) return tr("Wait for the current task to finish.", "지금 작업이 끝난 뒤에 해 주세요.")
-        val before = Before(settings.authMode.first(), settings.compatibleCredentials())
+        val (url, key) = settings.compatibleCredentials()
+        val before = Before(
+            settings.authMode.first(), worked = AppGraph.runner.resolveBackend() != null,
+            server = if (url.isEmpty() || HostedPlan.isHosted(url)) null else Server(url, key, settings.compatibleModel()),
+        )
         // Our AI runs the setup: the token comes from the server the first time, then the provider points at it.
         HostedPlan.startTrial(context, settings)?.let { return it }
         HostedPlan.setupRun = true
@@ -120,6 +136,8 @@ object KeySetup {
         }
         _asked.value = false
         via = Via.GUIDE
+        // They are about to sign in: nothing listens to that.
+        LiveVoice.turnOff()
         Stats.count(Step.KEY_GUIDE_STARTED)
         val app = context.applicationContext
         scope.launch { follow(app, settings, before) }
@@ -134,15 +152,19 @@ object KeySetup {
     /** Waits for the run to end, then brings the app back to take the key from the clipboard. */
     private suspend fun follow(app: Context, settings: SettingsStore, before: Before) {
         try {
-            withTimeoutOrNull(RUN_LIMIT_MS) { AppGraph.runner.running.first { !it } }
+            if (withTimeoutOrNull(RUN_LIMIT_MS) { AppGraph.runner.running.first { !it } } == null) {
+                // Nobody came back to it. It ends here: left running, its next calls would be tasks like any others.
+                AppGraph.runner.stop()
+                withTimeoutOrNull(STOP_LIMIT_MS) { AppGraph.runner.running.first { !it } }
+            }
         } finally {
             HostedPlan.setupRun = false
         }
         finished = AppGraph.runner.lastRun.value?.outcome == RunOutcome.FINISHED
         awaitingClipboard = true
-        // The person decides from here: a key on the clipboard is taken once the app has focus. Until then the
-        // provider stays on our AI only if they had nothing else.
-        if (before.mode != AuthMode.COMPATIBLE || before.compatible.first != HostedPlan.OPENAI_BASE) pendingRestore = before
+        // The person decides from here: a key on the clipboard is taken once the app has focus. What they had
+        // before comes back when they go on without one.
+        pendingRestore = before
         _state.value = State(Phase.CHECKING)
         // Still in front (the run ended before it left the app): no focus change will come, so the key is read now.
         if (MainActivity.focused) {
@@ -164,6 +186,19 @@ object KeySetup {
     @Volatile
     private var pendingRestore: Before? = null
 
+    /** When the last thing looked at was copied (the clipboard's own time). */
+    @Volatile
+    private var seen = 0L
+
+    private fun copiedAt(clipboard: ClipboardManager?): Long =
+        runCatching { clipboard?.primaryClipDescription?.timestamp }.getOrNull() ?: 0L
+
+    /**
+     * Whether something was copied since the last look, so that one more is worth it. It asks for the time only: Android
+     * tells the person about every real look at what they copied.
+     */
+    fun copiedSince(context: Context): Boolean = copiedAt(context.getSystemService(ClipboardManager::class.java)) > seen
+
     /**
      * Called when the app gets focus after the run (or the person taps Paste): reads the copied key, checks it with
      * Google, saves it and switches to it, then clears the clipboard. Read here and now (Android lets only the focused
@@ -173,6 +208,7 @@ object KeySetup {
         awaitingClipboard = false
         _state.value = State(Phase.CHECKING)
         val clipboard = context.getSystemService(ClipboardManager::class.java)
+        seen = copiedAt(clipboard)
         val text = runCatching { clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }
             .getOrNull().orEmpty()
         scope.launch {
@@ -200,16 +236,19 @@ object KeySetup {
         val key = KeyShapes.geminiKey(text)
         if (key == null) {
             Stats.count(Step.KEY_FAILED, Fact.via(via), Fact.why(if (finished) Why.NO_KEY else Why.NOT_FINISHED))
-            _state.value = if (finished) {
-                State(
+            _state.value = when {
+                via == Via.TYPED -> State(
+                    Phase.NEED_PASTE,
+                    tr("That doesn't look like a Gemini key. It is long and starts with AQ. or AIza.", "Gemini 키가 아닌 것 같아요. 키는 길고 AQ. 또는 AIza로 시작해요."),
+                )
+                finished -> State(
                     Phase.NEED_PASTE,
                     tr(
                         "I couldn't find a copied key. In AI Studio, tap Copy next to your key, then come back here.",
                         "복사된 키를 찾지 못했어요. AI Studio에서 키 옆의 복사를 누른 뒤 여기로 돌아와 주세요.",
                     ),
                 )
-            } else {
-                State(
+                else -> State(
                     Phase.FAILED,
                     tr(
                         "I couldn't get all the way there. Open AI Studio, tap Copy next to your key and come back: I'll do the rest.",
@@ -234,13 +273,16 @@ object KeySetup {
             Stats.count(Step.KEY_FAILED, Fact.via(via), Fact.why(Why.KEY_REFUSED))
             _state.value = State(
                 Phase.NEED_PASTE,
-                tr("Google didn't accept that key. Copy it again in AI Studio, then come back here.", "Google이 그 키를 받지 않았어요. AI Studio에서 다시 복사한 뒤 여기로 돌아와 주세요."),
+                if (via == Via.TYPED) tr("Google didn't accept that key. Is every letter right?", "Google이 그 키를 받지 않았어요. 글자가 모두 맞는지 확인해 주세요.")
+                else tr("Google didn't accept that key. Copy it again in AI Studio, then come back here.", "Google이 그 키를 받지 않았어요. AI Studio에서 다시 복사한 뒤 여기로 돌아와 주세요."),
             )
             return false
         }
         // Offline (the check failed to run) still saves a key that has Google's shape; a wrong one says so on first use.
         settings.setProviderKey(AuthMode.GEMINI, key)
         settings.setAuthMode(AuthMode.GEMINI)
+        // Their own server isn't in use now, but it is still theirs.
+        pendingRestore?.server?.let { settings.saveCompatibleServer(it.baseUrl, it.key, it.model) }
         pendingRestore = null
         Stats.count(Step.KEY_SAVED, Fact.via(via))
         _state.value = State(Phase.DONE, tr("Your key is saved and working.", "키를 저장했고 잘 작동해요."), preview)
@@ -271,19 +313,22 @@ object KeySetup {
     /** The sheet was closed: after a key was saved, or without one, and then the person's old provider comes back. */
     suspend fun dismiss(settings: SettingsStore = AppGraph.settings) {
         _asked.value = false
+        startOver(settings)
+    }
+
+    /** Back to the offer, with what they had before: they want it fetched after all. */
+    suspend fun startOver(settings: SettingsStore = AppGraph.settings) {
         awaitingClipboard = false
         pendingRestore?.let { restore(settings, it) }
         pendingRestore = null
         _state.value = State(Phase.IDLE)
     }
 
+    /** Back to what worked before. Who had nothing that did stays on our AI, with what is left of the free tasks. */
     private suspend fun restore(settings: SettingsStore, before: Before) {
-        // Back to what they had; a person who had nothing set up stays on our AI (the free tries).
-        if (before.mode == AuthMode.COMPATIBLE && before.compatible.first.isNotEmpty() && before.compatible.first != HostedPlan.OPENAI_BASE) {
-            settings.saveCompatibleServer(before.compatible.first, before.compatible.second)
-        }
-        val hadKey = before.mode != AuthMode.COMPATIBLE && ModelProviders.secretName(before.mode)?.let { settings.providerKey(before.mode).first().isNotBlank() } != false
-        if (hadKey || before.mode == AuthMode.COMPATIBLE && before.compatible.first.isNotEmpty()) settings.setAuthMode(before.mode)
+        if (!before.worked) return
+        before.server?.let { settings.saveCompatibleServer(it.baseUrl, it.key, it.model) }
+        settings.setAuthMode(before.mode)
     }
 
     private const val TAG = "KeySetup"

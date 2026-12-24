@@ -23,6 +23,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -128,6 +131,7 @@ private enum class KeyPage { OFFER, OWN, WORKING, CHECKING, SAVED, AGAIN }
  * Studio and walks there, the person signs in and taps Copy, and the bot puts the key into the box and saves it, in
  * plain sight. [onSaved] runs once the saved key was shown for a moment. [frame] places the words and the buttons.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KeySteps(
     settings: SettingsStore,
@@ -154,7 +158,19 @@ internal fun KeySteps(
         KeySetup.Phase.RUNNING -> KeyPage.WORKING
         KeySetup.Phase.CHECKING -> KeyPage.CHECKING
         KeySetup.Phase.DONE -> KeyPage.SAVED
-        KeySetup.Phase.NEED_PASTE, KeySetup.Phase.FAILED -> KeyPage.AGAIN
+        // Their own key, typed or pasted here: back to the box with it, to put it right.
+        KeySetup.Phase.NEED_PASTE, KeySetup.Phase.FAILED -> if (own) KeyPage.OWN else KeyPage.AGAIN
+    }
+    // Android lets only the window in front read what was copied: here that is the app's, or the sheet's own.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused, state.phase) {
+        if (!focused) return@LaunchedEffect
+        if (KeySetup.awaitingClipboard) {
+            KeySetup.takeFromClipboard(context, settings)
+        } else if (page == KeyPage.AGAIN && KeySetup.copiedSince(context)) {
+            // They found their own way there and back.
+            KeySetup.paste(context, settings)
+        }
     }
     LaunchedEffect(Unit) { if (page == KeyPage.OFFER) Stats.count(Step.KEY_OFFERED, Fact.via(via)) }
     LaunchedEffect(page) {
@@ -221,8 +237,8 @@ internal fun KeySteps(
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         tr(
-                            "Google may use what's sent on its free tier to improve its products.",
-                            "Google은 무료 등급으로 보낸 내용을 제품 개선에 쓸 수 있어요.",
+                            "For people 18 and older. What's sent on Google's free tier may be read there and used to improve its products.",
+                            "만 18세 이상만 쓸 수 있어요. 무료 등급으로 보낸 내용은 Google에서 읽거나 제품 개선에 쓸 수 있어요.",
                         ),
                         Modifier.padding(horizontal = 12.dp),
                         fontSize = 12.5.sp, lineHeight = 17.sp, color = c.textSub, textAlign = TextAlign.Center,
@@ -242,8 +258,10 @@ internal fun KeySteps(
                 when (shown) {
                     KeyPage.OFFER -> {
                         BigButton(tr("Get my free key", "내 무료 키 받기"), ::start, loading = starting)
+                        // Not without our server, or without control: the way they can go alone.
+                        if (problem != null) TextLink(tr("Open AI Studio myself", "직접 AI Studio 열기"), { openAiStudio(context) }, color = c.accentText)
                         SkipKeyButton(Modifier.padding(top = 10.dp))
-                        Row(Modifier.padding(top = 4.dp)) {
+                        FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.Center) {
                             TextLink(tr("I have a key", "키가 있어요"), {
                                 Stats.count(Step.KEY_OWN, Fact.via(via))
                                 own = true
@@ -257,14 +275,20 @@ internal fun KeySteps(
                             if (draft.isBlank()) tr("Paste my key", "내 키 붙여넣기") else tr("Save my key", "내 키 저장"),
                             { if (draft.isBlank()) KeySetup.paste(context, settings) else KeySetup.takeTyped(draft, settings) },
                         )
-                        TextLink(tr("Get one for me instead", "대신 받아 주세요"), { own = false }, Modifier.padding(top = 4.dp))
+                        FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.Center) {
+                            TextLink(tr("Get one for me instead", "대신 받아 주세요"), {
+                                own = false
+                                scope.launch { KeySetup.startOver(settings) }
+                            })
+                            TextLink(tr("Open AI Studio", "AI Studio 열기"), { openAiStudio(context) })
+                        }
                     }
                     KeyPage.WORKING ->
                         PuButton(tr("Stop", "중단"), { KeySetup.stop() }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, height = 54.dp, radius = 27.dp, fontSize = 16)
                     KeyPage.CHECKING, KeyPage.SAVED -> Unit
                     KeyPage.AGAIN -> {
                         BigButton(tr("Open AI Studio", "AI Studio 열기"), { openAiStudio(context) })
-                        Row(Modifier.padding(top = 4.dp)) {
+                        FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.Center) {
                             TextLink(tr("I copied it: paste", "복사했어요: 붙여넣기"), { KeySetup.paste(context, settings) }, color = c.accentText)
                             if (onLater != null) TextLink(tr("Maybe later", "나중에 할게요"), { scope.launch { KeySetup.dismiss() }; later() })
                         }
@@ -281,10 +305,10 @@ private fun words(page: KeyPage, message: String?): Pair<String, String> = when 
         "Google gives everyone a free AI key with a fresh amount every day. I'll take you to it, and we get it together.",
         "Google은 누구에게나 매일 새로 채워지는 무료 AI 키를 줘요. 제가 안내할 테니 같이 받아요.",
     )
-    KeyPage.OWN -> tr("Put your key here", "키를 여기에 넣어 주세요") to tr(
+    KeyPage.OWN -> tr("Put your key here", "키를 여기에 넣어 주세요") to (message ?: tr(
         "Any Gemini key from Google AI Studio works. It stays on this phone, encrypted.",
         "Google AI Studio의 Gemini 키면 돼요. 암호화해서 이 폰에만 저장해요.",
-    )
+    ))
     KeyPage.WORKING -> tr("I'm on it", "받으러 가는 중") to workingLine()
     KeyPage.CHECKING -> tr("Got it, saving it now", "받았어요, 저장할게요") to tr("I'm checking with Google that it works.", "잘 되는지 Google에 확인하고 있어요.")
     KeyPage.SAVED -> tr("Saved. It's all yours", "저장했어요. 이제 내 키예요") to tr("From now on I run on your own key.", "이제부터 내 키로 움직여요.")

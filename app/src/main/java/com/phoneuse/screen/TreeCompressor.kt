@@ -25,6 +25,8 @@ class CompressedScreen(
      * this screen goes to the model either, so a key the person is creating or copying is never seen.
      */
     val secretHidden: Boolean = false,
+    /** window id -> where the window begins: 0 on a whole screen, half way down for the lower app of a split one. */
+    val windowTops: Map<Int, Int> = emptyMap(),
 ) {
     /** Where to touch element [index]: the centre of its bounds clipped to the display. */
     fun tapPoint(index: Int): Pair<Int, Int> {
@@ -78,6 +80,7 @@ object TreeCompressor {
         return CompressedScreen(
             sb.toString(), elements, labels, s.packageName, fullLabels, s.displayWidth, s.displayHeight, s.density,
             continues, secretHidden = fullLabels.values.any { KEY_HIDDEN in it },
+            windowTops = s.roots.filter { it.path.isEmpty() }.associate { it.windowId to it.bounds.top },
         )
     }
 

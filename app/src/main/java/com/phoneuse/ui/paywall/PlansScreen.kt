@@ -354,7 +354,8 @@ private fun ChoosePage(state: Plans.State) {
         EyeCursor(EyeMood.HAPPY, Modifier.size(if (tight) 48.dp else 76.dp), glow = c.dark)
         Spacer(Modifier.height(if (tight) 2.dp else 8.dp))
         Headline(title, Modifier.semantics { heading() })
-        Sub(line)
+        // Where it is tight, the plans and what they cost come first.
+        if (!tight) Sub(line)
         val at = animateFloatAsState(if (pick.pro) 0f else 1f, Motion.Page, label = "planTab")
         PlanTabs(pick.pro, at, state.ownAi, { Plans.pick(Product.like(pick, it)) }, Modifier.padding(top = if (tight) 14.dp else 18.dp))
         // Both plans lie here on top of each other, as high as the taller one: looking at the other one moves nothing

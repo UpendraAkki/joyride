@@ -62,6 +62,17 @@ class SendCardTest {
         assertEquals("Anna", card(s)!!.to)
     }
 
+    @Test fun inSplitScreenTheTitleIsAtTheTopOfItsOwnWindow() {
+        fun lower(top: Int, vararg inside: UiNode) = UiNode(
+            windowId = 1, path = emptyList(), className = "android.widget.FrameLayout", text = null, contentDescription = null, hint = null,
+            viewId = null, bounds = Bounds(0, top, 1080, 2400), children = inside.toList(),
+        )
+        val s = screen(node("Maps", 40, 110, window = 2), lower(1210, node("Anna", 200, 1230), node("See you at 7?", 100, 1700), field("On my way")))
+        assertEquals("Anna", card(s)!!.to)
+        // On a whole screen the first words halfway down are a message, never a name.
+        assertNull(card(screen(lower(0, node("See you at 7?", 100, 1210), field("On my way"))))!!.to)
+    }
+
     @Test fun aCountOrATitleBarsOwnWordsAreNobodysName() {
         for (title in listOf("12 comments", "New message", "댓글 3", "1.2K")) {
             assertNull(title, card(screen(node(title, 200, 110), field("Nice")))!!.to)
