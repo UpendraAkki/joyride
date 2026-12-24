@@ -32,8 +32,8 @@ object PlanWords {
             "무료로 저장할 수 있는 바로 하기 ${HostedPlan.FREE_SHORTCUTS}개를 다 썼어요. 저장한 것은 그대로 쓸 수 있어요.",
         )
         Why.ROUTINES -> tr("Let me do it on time", "제때 제가 할게요") to tr(
-            "Routines that work your phone come with a plan. Reminders stay free.",
-            "폰을 조작하는 루틴은 요금제에 포함돼요. 알림은 계속 무료예요.",
+            "Your first routine that works your phone is free. More come with a plan, and reminders stay free.",
+            "폰을 조작하는 루틴은 첫 번째가 무료예요. 더 만들려면 요금제가 필요하고, 알림은 계속 무료예요.",
         )
         Why.NO_KEY -> tr("Skip the key", "키 없이 쓰기") to tr(
             "With Pro I run on our own AI, and there is nothing to set up.",

@@ -91,6 +91,14 @@ fun RoutinesScreen(
     val routines by system.store.routines.collectAsState()
     val placesOk = remember(context) { system.geofences.available() }
     var editing by remember { mutableStateOf<RoutineDraft?>(null) }
+    // A task from the chat to make a routine of ("Do this every day"): straight into the builder.
+    val offered by com.phoneuse.ui.chat.KeepOffer.routine.collectAsState()
+    LaunchedEffect(offered) {
+        offered?.let {
+            editing = it
+            com.phoneuse.ui.chat.KeepOffer.routine.value = null
+        }
+    }
     var sentence by rememberSaveable { mutableStateOf("") }
     var suggestionDismissed by rememberSaveable { mutableStateOf(false) }
     // After a permission is allowed, register geofences again instead of starting an agent run.

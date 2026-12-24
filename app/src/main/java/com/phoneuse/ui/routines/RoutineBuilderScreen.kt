@@ -358,7 +358,7 @@ fun RoutineBuilderScreen(
             }, Modifier.weight(1f), kind = ButtonKind.OUTLINE, height = 50.dp, radius = 14.dp, fontSize = 14)
             PuButton(tr("Save routine", "루틴 저장"), {
                 built()?.let {
-                    if (!com.phoneuse.app.HostedPlan.mayAddRoutine(context, isNew = editingSaved == null, needsDevice = it.needsDevice)) {
+                    if (!com.phoneuse.app.HostedPlan.mayAddRoutine(context, isNew = editingSaved == null, needsDevice = it.needsDevice, have = system.store.routines.value.count { r -> r.needsDevice })) {
                         com.phoneuse.plans.Plans.open(com.phoneuse.stats.Why.ROUTINES)
                         return@let
                     }

@@ -278,12 +278,18 @@ object HostedPlan {
     suspend fun confirmPurchase(context: Context, purchaseToken: String, productId: String): Boolean =
         post(context, "purchase", "purchaseToken" to purchaseToken, "productId" to productId).ok
 
+    /** Routines that work the phone a free install may save: enough to feel what they are, the rest is Plus. */
+    const val FREE_ROUTINES = 1
+
     /**
-     * Whether a routine may be saved now. Free keeps simple reminders; routines that work the phone are Plus. Editing
-     * a routine already saved is always allowed (nothing a person has is ever locked).
+     * Whether a routine may be saved now. Free keeps simple reminders and [FREE_ROUTINES] routine that works the
+     * phone ([have]: how many of those are saved already); more are Plus. Editing a routine already saved is always
+     * allowed (nothing a person has is ever locked).
      */
-    fun mayAddRoutine(context: Context, isNew: Boolean, needsDevice: Boolean): Boolean =
-        !isNew || !needsDevice || unlocked(context)
+    fun mayAddRoutine(context: Context, isNew: Boolean, needsDevice: Boolean, have: Int): Boolean =
+        !isNew || !needsDevice || mayAddRoutine(have, unlocked(context))
+
+    internal fun mayAddRoutine(have: Int, unlocked: Boolean): Boolean = unlocked || have < FREE_ROUTINES
 
     /**
      * Whether the shortcut [name] may be saved: free saves up to [FREE_SHORTCUTS] named shortcuts (saving one again

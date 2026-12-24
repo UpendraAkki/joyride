@@ -749,6 +749,9 @@ private fun AppRoot(
         // acknowledged is acknowledged, so a payment confirmed after the plans were closed is not refunded by Google.
         com.phoneuse.app.PlayBilling.checkOnStart(context)
     }
+    // "Do this every day" under a finished task: the routines page takes the draft and opens its builder.
+    val keepRoutine by com.phoneuse.ui.chat.KeepOffer.routine.collectAsState()
+    LaunchedEffect(keepRoutine) { if (keepRoutine != null) screen = Screen.ROUTINES }
     // A task the person just showed ("Show me a task"): save it, repeat it now, or put it on a routine.
     val taught by com.phoneuse.service.RecordingOverlay.finished.collectAsState()
     val teachScope = rememberCoroutineScope()

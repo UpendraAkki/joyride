@@ -156,6 +156,8 @@ fun MessageList(
                     if (diagnosticControls && m != null) RunExportButton(messages, m)
                     // A task that drove the phone, and worked, can be shared as a link that fills someone's composer.
                     if (m != null && m.steps.isNotEmpty() && m.ended == RunEnd.DONE) ShareTaskButton(messages, m)
+                    // The newest one can also be kept: as a routine that runs by itself, or a shortcut.
+                    if (m != null && m.steps.isNotEmpty() && m.ended == RunEnd.DONE) KeepTaskRow(messages, m)
                     if (m == null) LiveAnswer(streaming, liveWebSearch)
                     else AssistantMessage(m, onCardAction, memoryIds, onForgetMemory, onOpenMemory, memoryTexts, onRestoreMemory, paneCardKey, superseded)
                 }

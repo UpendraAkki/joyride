@@ -100,7 +100,7 @@ fun RoutineCardView(card: RoutineCard, onAction: (CardAction) -> Unit, modifier:
                 CardButton(
                     if (saved) tr("Saved", "저장됨") else tr("Save routine", "루틴 저장"),
                     {
-                        if (!saved && !com.phoneuse.app.HostedPlan.mayAddRoutine(context, isNew = true, needsDevice = routine.needsDevice)) {
+                        if (!saved && !com.phoneuse.app.HostedPlan.mayAddRoutine(context, isNew = true, needsDevice = routine.needsDevice, have = system.store.routines.value.count { it.needsDevice })) {
                             com.phoneuse.plans.Plans.open(com.phoneuse.stats.Why.ROUTINES)
                         } else if (!saved) {
                             scope.launch {

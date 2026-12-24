@@ -10,8 +10,8 @@ internal val arabicPlans: Map<String, String> = mapOf(
         "انتهى رصيد Google المجاني على مفتاحك لليوم. مع برو أعمل على ذكائنا الاصطناعي.",
     "Save as many as you like" to "احفظ ما تشاء",
     "Let me do it on time" to "دعني أنجزها في موعدها",
-    "Routines that work your phone come with a plan. Reminders stay free." to
-        "الروتينات التي تشغّل هاتفك تأتي مع خطة. وتبقى التذكيرات مجانية.",
+    "Your first routine that works your phone is free. More come with a plan, and reminders stay free." to
+        "أول روتين يشغّل هاتفك مجاني. المزيد يأتي مع خطة، والتذكيرات تبقى مجانية.",
     "Skip the key" to "بدون مفتاح",
     "With Pro I run on our own AI, and there is nothing to set up." to
         "مع برو أعمل على ذكائنا الاصطناعي، ولا حاجة إلى أي إعداد.",

@@ -191,7 +191,8 @@ class AgentRunner(
     val currentTask: StateFlow<String> = _currentTask.asStateFlow()
 
     /** How a run ended, for the screens that wait on one (the first run, the key set-up). */
-    class RunResult(val task: String, val outcome: RunOutcome, val answer: String?, val steps: Int, val seconds: Int)
+    /** [route]: the name of the route this run saved to be replayed ([AppRoute.task]); null when it saved none. */
+    class RunResult(val task: String, val outcome: RunOutcome, val answer: String?, val steps: Int, val seconds: Int, val route: String? = null)
 
     private val _lastRun = MutableStateFlow<RunResult?>(null)
 
@@ -922,7 +923,11 @@ class AgentRunner(
                 guarded("app tip") { tips.add(tip.packageName, task, AppTips.steps(tip.actions)) }
                 val route = tip.route
                 if (routes != null && route != null) {
-                    guarded("app route") { routes.addRoute(task, route.actions.toString(), route.slots, route.outline) }
+                    guarded("app route") {
+                        routes.addRoute(task, route.actions.toString(), route.slots, route.outline)
+                        // The chat can now offer it as a shortcut (KeepOffer).
+                        _lastRun.value?.let { _lastRun.value = RunResult(it.task, it.outcome, it.answer, it.steps, it.seconds, task) }
+                    }
                 }
             }
         }
