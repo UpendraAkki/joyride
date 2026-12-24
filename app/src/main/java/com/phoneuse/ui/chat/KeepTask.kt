@@ -47,7 +47,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * What a task that just worked can become: a routine that runs by itself, or a shortcut that replays it in one go.
- * Offered under the newest finished task only, at the moment the person has just seen it work. This is where someone
+ * Offered under the task that has just finished, while the person has just seen it work, and never for one in which
+ * they said no to a step. This is where someone
  * on the free plan meets what a plan sells: the first phone routine and the first three shortcuts are free.
  */
 object KeepOffer {
@@ -57,9 +58,12 @@ object KeepOffer {
     /** The routine a task becomes: the same words, every day at 8, to be changed before it is saved. */
     fun draft(ask: String): RoutineDraft = RoutineDraft(title = ask.take(TITLE), prompt = ask, needsDevice = true)
 
-    /** The saved route of [run], when [run] is the run that wrote [reply] and it finished. */
-    fun shortcut(run: AgentRunner.RunResult?, reply: String): String? =
-        run?.route?.takeIf { run.outcome == RunOutcome.FINISHED && run.answer?.trim() == reply.trim() }
+    /** Whether [run] is the run that wrote [reply], finished, and with nothing in it the person said no to. */
+    fun fits(run: AgentRunner.RunResult?, reply: String): Boolean =
+        run != null && run.outcome == RunOutcome.FINISHED && !run.refused && run.answer?.trim() == reply.trim()
+
+    /** The saved route of [run], when it [fits]. */
+    fun shortcut(run: AgentRunner.RunResult?, reply: String): String? = run?.route?.takeIf { fits(run, reply) }
 
     private const val TITLE = 48
 }
@@ -73,6 +77,7 @@ internal fun KeepTaskRow(messages: List<ChatMessage>, reply: ChatMessage) {
     if (ask.isNullOrEmpty()) return
     val context = LocalContext.current
     val run by AppGraph.runner.lastRun.collectAsState()
+    if (!KeepOffer.fits(run, reply.text)) return
     val route = KeepOffer.shortcut(run, reply.text)
     var saved by remember(route) { mutableStateOf(route != null && HostedPlan.isShortcut(context, route)) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

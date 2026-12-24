@@ -8,7 +8,10 @@ internal class CountingGate(private val inner: UserGate) : UserGate {
     override suspend fun confirm(category: RiskCategory, summary: String): Boolean {
         val about = Fact.why(Why.of(category))
         Stats.count(Step.APPROVAL_SHOWN, about)
-        return inner.confirm(category, summary).also { yes -> Stats.count(if (yes) Step.APPROVAL_YES else Step.APPROVAL_NO, about) }
+        return inner.confirm(category, summary).also { yes ->
+            if (!yes) refusals.incrementAndGet()
+            Stats.count(if (yes) Step.APPROVAL_YES else Step.APPROVAL_NO, about)
+        }
     }
 
     override suspend fun ask(question: String, options: List<String>): String {
@@ -19,5 +22,10 @@ internal class CountingGate(private val inner: UserGate) : UserGate {
     override suspend fun handToUser(reason: String) {
         Stats.count(Step.HANDED_OVER)
         inner.handToUser(reason)
+    }
+
+    companion object {
+        /** How often the person has said no to a step: a run during which this grew is never offered to be kept. */
+        val refusals = java.util.concurrent.atomic.AtomicInteger()
     }
 }

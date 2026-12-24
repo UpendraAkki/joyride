@@ -192,7 +192,11 @@ class AgentRunner(
 
     /** How a run ended, for the screens that wait on one (the first run, the key set-up). */
     /** [route]: the name of the route this run saved to be replayed ([AppRoute.task]); null when it saved none. */
-    class RunResult(val task: String, val outcome: RunOutcome, val answer: String?, val steps: Int, val seconds: Int, val route: String? = null)
+    class RunResult(
+        val task: String, val outcome: RunOutcome, val answer: String?, val steps: Int, val seconds: Int, val route: String? = null,
+        /** The person said no to a step of it. */
+        val refused: Boolean = false,
+    )
 
     private val _lastRun = MutableStateFlow<RunResult?>(null)
 
@@ -200,6 +204,9 @@ class AgentRunner(
     val lastRun: StateFlow<RunResult?> = _lastRun.asStateFlow()
 
     @Volatile private var runStartedAt = 0L
+
+    /** [com.phoneuse.stats.CountingGate.refusals] when the run began. */
+    @Volatile private var refusalsAtStart = 0
 
     /** Settings "방해하지 않는 시간", kept current; result notifications inside it arrive silently. */
     @Volatile private var quietHours = QuietHours()
@@ -324,6 +331,7 @@ class AgentRunner(
             _currentTask.value = text.trim()
             _lastRun.value = null
             runStartedAt = SystemClock.elapsedRealtime()
+            refusalsAtStart = com.phoneuse.stats.CountingGate.refusals.get()
             wentDark = false
             val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) }, onScreenOff = { stopInTheDark() })
             overlay = o
@@ -906,7 +914,9 @@ class AgentRunner(
             }
         }
         val seconds = ((SystemClock.elapsedRealtime() - runStartedAt) / 1000).toInt()
-        _lastRun.value = RunResult(_currentTask.value, if (e.cancelled) RunOutcome.CANCELLED else e.outcome, answer, e.runSteps.size, seconds)
+        // The person said no to a step: what the run did is not a flow to save or to offer again.
+        val refused = com.phoneuse.stats.CountingGate.refusals.get() != refusalsAtStart
+        _lastRun.value = RunResult(_currentTask.value, if (e.cancelled) RunOutcome.CANCELLED else e.outcome, answer, e.runSteps.size, seconds, refused = refused)
         guarded("counting") { countEnd(e, seconds) }
         // Also when no reply was stored (or storing it failed): the next run must start tainted.
         if (id != null && e.thirdPartySeen) {
@@ -922,11 +932,11 @@ class AgentRunner(
             if (e.tipsOn && answer != null && !e.cancelled && task != null && tip.actions.isNotEmpty()) {
                 guarded("app tip") { tips.add(tip.packageName, task, AppTips.steps(tip.actions)) }
                 val route = tip.route
-                if (routes != null && route != null) {
+                if (routes != null && route != null && !refused) {
                     guarded("app route") {
                         routes.addRoute(task, route.actions.toString(), route.slots, route.outline)
                         // The chat can now offer it as a shortcut (KeepOffer).
-                        _lastRun.value?.let { _lastRun.value = RunResult(it.task, it.outcome, it.answer, it.steps, it.seconds, task) }
+                        _lastRun.value?.let { _lastRun.value = RunResult(it.task, it.outcome, it.answer, it.steps, it.seconds, task, it.refused) }
                     }
                 }
             }
