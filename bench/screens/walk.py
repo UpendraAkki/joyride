@@ -328,7 +328,7 @@ def all_set():
     time.sleep(2.5)
     if find("Get my free key", 2):
         problem("a key is asked for while free tasks are left")
-    if not find("free tasks left", 5):
+    if not find("2 free tasks left: ask me anything.", 5):
         problem("the last page doesn't say what is still free")
     shot("all-set")
     cost("all-set page")
@@ -646,7 +646,7 @@ def to_checkout(button):
 def buy_instead_of_a_key():
     """Someone whose free tasks are gone and who would rather pay than fetch a key: from the plans to one that works."""
     ready_browser()
-    switch(sales="on", used=3)
+    new_person(sales="on", used=3)
     quick_start()
     before = count("used up")
     fetch = ask("check my battery", "plans-open", 14)
