@@ -37,6 +37,8 @@ class PermissionFlowTest {
         val from13 = CardAction.RequestPermission(listOf("android.permission.POST_NOTIFICATIONS"), "알림")
         assertFalse(PermissionFlow.settingsOnly(from13))
         assertEquals(PermissionFlow.SettingsPage.NOTIFICATIONS, PermissionFlow.settingsPage(from13))
+        val exact = CardActions.requestPermission(PermissionCard("알람 및 리마인더", emptyList(), PermissionCard.SETTINGS_EXACT_ALARM))
+        assertEquals(PermissionFlow.SettingsPage.EXACT_ALARM, PermissionFlow.settingsPage(exact))
         // A card with nothing to ask and nowhere to go is invalid.
         assertEquals("permissions is empty", PermissionCard("x", emptyList()).validate())
     }

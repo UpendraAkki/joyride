@@ -1,5 +1,6 @@
 package com.phoneuse.agent
 
+import com.phoneuse.BuildConfig
 import com.phoneuse.risk.RiskCategory
 import com.phoneuse.risk.RiskMatch
 import kotlinx.serialization.json.JsonObject
@@ -34,7 +35,7 @@ object RiskJudge {
     val JUDGED_TOOLS = setOf("tap", "long_press", "type_text", "swipe", "rotate", "two_finger_swipe")
 
     /** Our own app: its controls are the user's own chat and cards, never judged. */
-    const val OWN_PACKAGE = "com.phoneuse"
+    const val OWN_PACKAGE = BuildConfig.APPLICATION_ID
 
     /** Whether [tool] on an app of [packageName] is judged. */
     fun judges(tool: String, packageName: String?): Boolean =

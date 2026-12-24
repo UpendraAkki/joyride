@@ -108,6 +108,15 @@ class RoutineBuilderTest {
             RoutinePermissions.firstMissing(parcel, 34) { it != RoutinePermissions.LISTENER },
         )
         assertNull(RoutinePermissions.firstMissing(parcel, 34) { true })
+        // Exact times come last: a timed routine runs without them too, only a little late.
+        val timed = place.copy(trigger = Trigger.Time(7, 0))
+        assertEquals("알림", RoutinePermissions.firstMissing(timed, 34) { false }?.label)
+        assertEquals(
+            PermissionCard(RoutinePermissions.EXACT_LABEL, emptyList(), PermissionCard.SETTINGS_EXACT_ALARM),
+            RoutinePermissions.firstMissing(timed, 34) { it == RoutinePermissions.NOTIFICATIONS },
+        )
+        assertNull(RoutinePermissions.firstMissing(timed, 30) { false })
+        assertNull(RoutinePermissions.firstMissing(car, 34) { it != RoutinePermissions.EXACT })
     }
 
     @Test

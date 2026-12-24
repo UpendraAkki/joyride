@@ -46,9 +46,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -62,10 +65,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -97,6 +103,7 @@ import com.phoneuse.ui.chat.ModelChoices
 import com.phoneuse.ui.chat.ModelSheet
 import com.phoneuse.ui.chat.asChatRunner
 import com.phoneuse.ui.settings.AccountInfo
+import com.phoneuse.ui.settings.SettingsPage
 import com.phoneuse.ui.settings.SettingsScreen
 import com.phoneuse.ui.connectors.ConnectorsScreen
 import com.phoneuse.ui.settings.MemorySettings
@@ -139,11 +146,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.unit.sp
 
 /** The app's screens. [depth] is how far from the chat a screen is: going deeper slides one way, coming back the other. */
 private enum class Screen(val depth: Int) {
     CHAT(0), SETTINGS(1), USAGE(2), MEMORY(2), CONNECTORS(2), DIGEST(2), ROUTINES(1), NUDGES(2), STORAGE(2)
 }
+
+/** Keeps where a screen was (its scroll, its page) while the person looks into something they opened from it. */
+@Composable
+private fun SaveableStateHolder.Keep(shown: Screen, content: @Composable () -> Unit) =
+    if (shown == Screen.CHAT) content() else SaveableStateProvider(shown, content)
 
 /** One screen gliding in for another: a short slide with a fade, both screens moving the same way. */
 private fun AnimatedContentTransitionScope<Screen>.screenChange(): ContentTransform {
@@ -235,7 +248,7 @@ class MainActivity : ComponentActivity() {
                                 finish()
                                 LiveVoice.turnOn(this)
                             },
-                            onOtherAi = { finish(AppScreen.SETTINGS) },
+                            onOtherAi = { finish(AppScreen.AI) },
                         )
                     }
                     else -> AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
@@ -455,6 +468,14 @@ private fun AppRoot(
     }
 
     var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
+    var settingsStart by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
+    // What each screen was showing, until the person is back in the chat.
+    val pages = rememberSaveableStateHolder()
+    LaunchedEffect(screen) {
+        if (screen != Screen.CHAT) return@LaunchedEffect
+        settingsStart = SettingsPage.MAIN
+        for (s in Screen.entries) if (s != Screen.CHAT) pages.removeState(s)
+    }
     // Where the memory screen was opened from (the chat's memory chips or settings); back returns there.
     var memoryFrom by rememberSaveable { mutableStateOf(Screen.SETTINGS) }
     // Where usage was opened from (settings or the home's pill); back returns there.
@@ -495,6 +516,10 @@ private fun AppRoot(
             AppScreen.DIGEST -> openDigest(Screen.CHAT)
             AppScreen.ROUTINES -> screen = Screen.ROUTINES
             AppScreen.SETTINGS -> screen = Screen.SETTINGS
+            AppScreen.AI -> {
+                settingsStart = SettingsPage.AI
+                screen = Screen.SETTINGS
+            }
         }
     }
     // A nudge notification: its body shows the home screen (where its card is), a button does what the card's would.
@@ -917,11 +942,12 @@ private fun AppRoot(
             onOpenDigest = { openDigest(Screen.SETTINGS) },
             onOpenNudges = { screen = Screen.NUDGES },
             onOpenStorage = { screen = Screen.STORAGE },
+            start = settingsStart,
             onExport = { com.phoneuse.chat.ChatExport.saveToDownloads(context, AppGraph.chats) },
             countExpired = { days -> AppGraph.expiredConversations(days) },
         )
 
-        AnimatedContent(screen, Modifier.fillMaxSize(), transitionSpec = { screenChange() }, label = "screen") { shown -> when (shown) {
+        AnimatedContent(screen, Modifier.fillMaxSize(), transitionSpec = { screenChange() }, label = "screen") { shown -> pages.Keep(shown) { when (shown) {
             Screen.ROUTINES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 RoutinesScreen(
                     onBack = { screen = Screen.CHAT },
@@ -1074,7 +1100,37 @@ private fun AppRoot(
                     }
                 }
             }
-        } }
+        } } }
+    }
+
+    var crash by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { crash = withContext(Dispatchers.IO) { com.phoneuse.app.CrashLog.read(context) } }
+    crash?.let { note ->
+        fun close() {
+            com.phoneuse.app.CrashLog.clear(context)
+            crash = null
+        }
+        AlertDialog(
+            onDismissRequest = ::close,
+            containerColor = c.surface,
+            title = { Text(tr("Sorry, I stopped last time", "지난번에 갑자기 멈췄어요. 죄송해요"), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text) },
+            text = {
+                Text(
+                    tr(
+                        "A short report helps fix it: your phone's model and where in my code it broke. No chats, and nothing from your screen.",
+                        "짧은 보고서를 보내 주시면 고치는 데 도움이 돼요. 폰 모델과 코드의 어디가 문제였는지만 담겨요. 대화나 화면 내용은 없어요.",
+                    ),
+                    fontSize = 15.sp, lineHeight = 22.sp, color = c.textSub,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    com.phoneuse.app.CrashLog.send(context, note)
+                    close()
+                }) { Text(tr("Send report", "보고서 보내기"), color = c.accentText) }
+            },
+            dismissButton = { TextButton(onClick = ::close) { Text(tr("Not now", "나중에"), color = c.textSub) } },
+        )
     }
 
     if (sheetOpen) {

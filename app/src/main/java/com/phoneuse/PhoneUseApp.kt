@@ -9,6 +9,7 @@ import java.io.File
 class PhoneUseApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.phoneuse.app.CrashLog.install(this)
         updateLanguage(resources.configuration)
         // Old cache past its keep period, and leftovers of removed features (Settings › Storage).
         com.phoneuse.ui.settings.StoragePrefs.cleanup(this)

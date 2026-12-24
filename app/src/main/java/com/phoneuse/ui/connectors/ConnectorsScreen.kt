@@ -118,7 +118,7 @@ private fun phoneSources(context: Context): List<PhoneSource> {
         PhoneSource(tr("Notifications", "알림"), null, listeners.contains(context.packageName + "/")) {
             open(it, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         },
-        PhoneSource(tr("Photos", "사진"), null, granted(context, photos), ::appDetails),
+        PhoneSource(tr("Photos", "사진"), null, granted(context, photos), ::appDetails).takeIf { Declared.photos(context) },
         PhoneSource(tr("Location", "위치"), if (location) tr("While in use", "쓸 때만") else null, location, ::appDetails),
     )
 }

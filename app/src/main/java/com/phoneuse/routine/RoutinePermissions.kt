@@ -20,6 +20,12 @@ object RoutinePermissions {
     /** Not a runtime permission: notification access (Settings › 알림 읽기), which notification triggers read. */
     const val LISTENER = "phoneuse:notification_listener"
 
+    /** Not a runtime permission: exact alarms ("Alarms & reminders" in Settings, Android 12+). */
+    const val EXACT = "phoneuse:exact_alarm"
+
+    /** The label of the exact-alarm card, as Android's own switch is called. */
+    val EXACT_LABEL: String get() = tr("Alarms & reminders", "알람 및 리마인더")
+
     /** The label of the background-location card. */
     val ALWAYS_LABEL: String get() = tr("Location: Allow all the time", "위치 '항상 허용'")
 
@@ -55,6 +61,10 @@ object RoutinePermissions {
         }
         // Results and "잠금 해제 후 실행" are notifications.
         if (sdk >= 33) add(Need(NOTIFICATIONS, PermissionCard(tr("Notifications", "알림"), listOf(NOTIFICATIONS), PermissionCard.SETTINGS_NOTIFICATIONS)))
+        // Last: it runs without this too, only a few minutes late.
+        if (sdk >= 31 && (routine.trigger is Trigger.Time || routine.trigger is Trigger.BeforeEvent)) {
+            add(Need(EXACT, PermissionCard(EXACT_LABEL, emptyList(), PermissionCard.SETTINGS_EXACT_ALARM)))
+        }
     }
 
     /**

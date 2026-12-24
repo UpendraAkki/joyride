@@ -209,7 +209,7 @@ fun RoutineBuilderScreen(
                     Text(if (d.timeDays.isEmpty()) tr("Every day if no days are picked", "요일을 고르지 않으면 매일") else RoutineText.days(d.timeDays), fontSize = 12.5.sp, color = c.textSub)
                 }
                 TriggerKind.PLACE -> if (!placesSupported) {
-                    Text(tr("Not available on this device · place routines need Google Play services", "이 기기에서 못 씀 · 장소 루틴은 Google Play 서비스가 필요해요"), fontSize = 13.sp, color = c.danger)
+                    Text(tr("Routines for a place don't work on this phone yet. Pick a time instead.", "이 폰에서는 아직 장소 루틴을 쓸 수 없어요. 시간으로 골라 주세요."), fontSize = 13.sp, color = c.danger)
                 } else {
                     val lat = d.lat
                     val lng = d.lng
@@ -270,7 +270,8 @@ fun RoutineBuilderScreen(
                             Chip(label, d.deviceKind == k, { d = d.copy(deviceKind = k) })
                         }
                     }
-                    if (d.deviceKind == DeviceKind.BLUETOOTH_CONNECTED || d.deviceKind == DeviceKind.WIFI_CONNECTED) {
+                    // Which Wi-Fi it is counts as a location, read while the app is closed: not in every build.
+                    if (d.deviceKind == DeviceKind.BLUETOOTH_CONNECTED || d.deviceKind == DeviceKind.WIFI_CONNECTED && com.phoneuse.phone.Declared.places(context)) {
                         Field(
                             d.deviceDetail,
                             { d = d.copy(deviceDetail = it) },

@@ -62,6 +62,7 @@ import com.phoneuse.cards.StatCard
 import com.phoneuse.cards.isPhotoUri
 import com.phoneuse.phone.MapsIntents
 import com.phoneuse.phone.PhoneUseNotificationListener
+import com.phoneuse.routine.RoutineSystem
 import com.phoneuse.ui.chat.copyToClipboard
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuButton
@@ -121,24 +122,35 @@ fun rememberCardActionRunner(onPrompt: (String) -> Unit): (CardAction) -> Unit {
         }
     }
     // A special access is granted on a Settings screen; back from it, the agent carries on only if it was.
-    var pendingAccess by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAccess by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val label = pendingAccess ?: return@rememberLauncherForActivityResult
+        val asked = PermissionFlow.restore(pendingAccess) ?: return@rememberLauncherForActivityResult
         pendingAccess = null
-        if (PhoneUseNotificationListener.enabled(context)) {
-            prompt(CardActions.permissionGranted(label).text)
-        } else {
-            Toast.makeText(context, tr("$label permission wasn't turned on", "$label 권한을 켜지 않았어요"), Toast.LENGTH_SHORT).show()
+        val exact = PermissionFlow.settingsPage(asked) == PermissionFlow.SettingsPage.EXACT_ALARM
+        when {
+            // Nothing is waiting for this one: the reminder or routine is already set (RoutineBootReceiver sets it anew).
+            exact && RoutineSystem.get(context).exactTimes() ->
+                Toast.makeText(context, tr("Done. It'll come right on time", "됐어요. 이제 제시간에 알려 드려요"), Toast.LENGTH_SHORT).show()
+            !exact && PhoneUseNotificationListener.enabled(context) -> prompt(CardActions.permissionGranted(asked.label).text)
+            else -> Toast.makeText(context, tr("${asked.label} permission wasn't turned on", "${asked.label} 권한을 켜지 않았어요"), Toast.LENGTH_SHORT).show()
         }
     }
     return remember(context, launcher, settingsLauncher) {
         { action ->
             runCardAction(context, action, onRequestPermission = { request ->
-                if (PermissionFlow.settingsPage(request) == PermissionFlow.SettingsPage.NOTIFICATION_LISTENER) {
-                    Toast.makeText(context, tr("Turn on DoThis bot in the list", "목록에서 DoThis bot를 켜 주세요"), Toast.LENGTH_LONG).show()
+                val access = when (PermissionFlow.settingsPage(request)) {
+                    PermissionFlow.SettingsPage.NOTIFICATION_LISTENER -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    PermissionFlow.SettingsPage.EXACT_ALARM ->
+                        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", context.packageName, null))
+                    else -> null
+                }
+                if (access != null) {
+                    if (request.settings == PermissionCard.SETTINGS_NOTIFICATION_LISTENER) {
+                        Toast.makeText(context, tr("Turn on DoThis bot in the list", "목록에서 DoThis bot를 켜 주세요"), Toast.LENGTH_LONG).show()
+                    }
                     try {
-                        pendingAccess = request.label
-                        settingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        pendingAccess = PermissionFlow.save(request)
+                        settingsLauncher.launch(access)
                     } catch (e: ActivityNotFoundException) {
                         pendingAccess = null
                         openPermissionSettings(context, request)
@@ -160,7 +172,7 @@ private fun openPermissionSettings(context: Context, request: CardAction.Request
     val settings = when (PermissionFlow.settingsPage(request)) {
         PermissionFlow.SettingsPage.NOTIFICATIONS ->
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        PermissionFlow.SettingsPage.APP_DETAILS, PermissionFlow.SettingsPage.NOTIFICATION_LISTENER ->
+        PermissionFlow.SettingsPage.APP_DETAILS, PermissionFlow.SettingsPage.NOTIFICATION_LISTENER, PermissionFlow.SettingsPage.EXACT_ALARM ->
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
     }
     start(context, settings)

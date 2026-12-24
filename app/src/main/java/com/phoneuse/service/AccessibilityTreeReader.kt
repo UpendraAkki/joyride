@@ -1,5 +1,6 @@
 package com.phoneuse.service
 
+import com.phoneuse.BuildConfig
 import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.RegionIterator
@@ -190,7 +191,8 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
             windowId = windowId,
             path = path,
             className = n.className?.toString(),
-            text = n.text?.toString(),
+            // What is in a password field is never read, not even how long it is: only that something is typed there.
+            text = if (n.isPassword) n.text?.let { if (it.isEmpty()) "" else "••••" } else n.text?.toString(),
             contentDescription = n.contentDescription?.toString(),
             hint = n.hintText?.toString(),
             viewId = n.viewIdResourceName,
@@ -265,7 +267,7 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
     }
 
     companion object {
-        const val OWN_PACKAGE = "com.phoneuse"
+        const val OWN_PACKAGE = BuildConfig.APPLICATION_ID
 
         /** A read stops after this many nodes (the model is shown at most a few hundred elements). */
         const val MAX_NODES = 3000

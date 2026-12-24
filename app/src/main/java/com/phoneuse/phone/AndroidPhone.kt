@@ -39,7 +39,7 @@ object AndroidPhone {
             contacts = if (contactsReadable) ContactsTool(AndroidContactsSource(context)) else null,
             calendar = CalendarTool(AndroidCalendarSource(context), priorCards),
             alarms = AlarmTool(AndroidAlarmSource(context)),
-            photos = PhotosTool(AndroidPhotoSource(context), vision?.let { ModelPhotoVision(it) }, priorCards, bounds = geo),
+            photos = if (Declared.photos(context)) PhotosTool(AndroidPhotoSource(context), vision?.let { ModelPhotoVision(it) }, priorCards, bounds = geo) else null,
             calls = if (declares("CALL_PHONE")) CallTool(AndroidCallSource(context), RecipientResolver(AndroidContactsSource(context))) else null,
             controls = ControlsTool(AndroidControlsSource(context)),
             callLog = if (declares("READ_CALL_LOG")) CallLogTool(AndroidCallLogSource(context)) else null,

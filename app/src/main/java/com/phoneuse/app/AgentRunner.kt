@@ -401,7 +401,7 @@ class AgentRunner(
                         overlay, st.progress, st.conversation, st.reply, st.webSearch.snapshot(), st.webSearch.usedWebTool,
                         st.usedMemories, st.remembered.toList(), st.forgotten.toList(), st.runSteps.finish(), st.runCards.toList(),
                         st.runExecutor?.thirdPartySeen == true, st.cancelled, source, st.learned, st.tipsOn, st.modelCalls.get(),
-                        st.deviceUsed, st.stayInApp, st.followUp, st.endChoice, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode,
+                        st.deviceUsed, st.stayInApp, st.followUp, st.endChoice, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode, st.needsAi,
                     ),
                     runJob,
                 )
@@ -466,11 +466,15 @@ class AgentRunner(
                 return
             }
 
-            val backend = resolveBackend()
+            val ready = resolveBackend()
+            val trouble = if (ready == null) startFreeTasks(source) else null
+            val backend = ready ?: resolveBackend()
             if (backend == null) {
                 finishing = true
-                st.reply = msg.notSignedIn
-                overlay.update(AgentEvent.Failed(msg.notSignedIn))
+                st.needsAi = trouble == null
+                val reply = trouble ?: msg.notSignedIn
+                st.reply = reply
+                overlay.update(AgentEvent.Failed(reply))
                 return
             }
             // Memory for this message: the prompt's "기억" block, and the chips of the ones that match it.
@@ -498,7 +502,10 @@ class AgentRunner(
             // Only a backend with a search tool is told it has one: the Chat backend (Gemini, our server) has none,
             // and told otherwise the model says it "checked" prices or news it made up.
             val webSearch = settings.webSearch.first() && ModelProviders.supportsWebSearch(backend.mode)
-            val instructions = AgentPrompt.build(personalization, policy.inject, policy.offerRemember, webSearch)
+            val instructions = AgentPrompt.build(
+                personalization, policy.inject, policy.offerRemember, webSearch,
+                fileTools = com.phoneuse.phone.Declared.files(context), photoTools = com.phoneuse.phone.Declared.photos(context),
+            )
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
@@ -750,6 +757,8 @@ class AgentRunner(
         // How the run ended and finish's stay_in_app; they decide whether the chat comes back (ReturnPolicy).
         @Volatile var outcome = RunOutcome.FAILED
         @Volatile var failureCode: String? = null
+        /** The run ended for want of an AI: the reply offers the person's own free key. */
+        @Volatile var needsAi: Boolean = false
         @Volatile var stayInApp = false
         @Volatile var followUp: String? = null
         @Volatile var endChoice: EndChoice? = null
@@ -797,6 +806,7 @@ class AgentRunner(
         val routine: RoutineRun?,
         val serviceLost: Boolean,
         val failureCode: String?,
+        val needsAi: Boolean,
     )
 
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
@@ -816,6 +826,7 @@ class AgentRunner(
                 val extras = e.webSearch.copy(
                     usedMemories = e.usedMemories, remembered = e.remembered, forgotten = e.forgotten,
                     planUsageLimit = usageLimit,
+                    needsAi = !e.cancelled && (e.needsAi || e.failureCode in NEEDS_KEY),
                 )
                 // A run that read third-party text flags the conversation in the same write as its reply.
                 chats.addMessage(
@@ -969,6 +980,14 @@ class AgentRunner(
         })
     }
 
+    /**
+     * Someone who skipped the first run's task has no AI yet: the first thing they ask for starts the free tasks on
+     * ours. Not for a routine, and not for someone who chose an AI before (signed out, or took the key back). Returns
+     * what went wrong, for the person; null when it worked or isn't for them.
+     */
+    private suspend fun startFreeTasks(source: Source): String? =
+        if (source == Source.ROUTINE || !settings.noAiChosen.first()) null else HostedPlan.startTrial(context, settings)
+
     /** The provider and sign-in the settings choose, or null when it has nothing configured (signed out, no key). */
     internal suspend fun resolveBackend(): ModelBackend? = settings.chosenBackend(planAuth)
 
@@ -1021,6 +1040,7 @@ class AgentRunner(
             memories = memories,
             permissionFor = { system.missingPermission(it) },
             placesSupported = system.geofences.available(),
+            wifiNames = com.phoneuse.phone.Declared.places(context),
         )
     }
 
@@ -1095,7 +1115,13 @@ class AgentRunner(
         const val TIPS_PER_APP = 3
         val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")
         val NO_SERVICE: String get() = tr("Please turn on the accessibility service", "접근성 서비스를 켜주세요")
-        val NOT_SIGNED_IN: String get() = tr("Sign in or add an API key in Settings", "설정에서 로그인하거나 API 키를 넣어 주세요")
+        val NOT_SIGNED_IN: String get() = tr(
+            "I need an AI to think with. Your own free key from Google does it, and I'll help you get it.",
+            "생각할 때 쓸 AI가 필요해요. Google에서 받는 내 무료 키면 충분하고, 받는 건 제가 도와드릴게요.",
+        )
+
+        /** Our server's answers whose way on is the person's own free key. */
+        private val NEEDS_KEY = setOf(ModelException.HOSTED_TRIAL_OVER, ModelException.HOSTED_BYOK)
         val CANCELLED: String get() = tr("Stopped", "중단됨")
         val ERROR: String get() = tr("Something went wrong", "오류가 발생했어요")
     }

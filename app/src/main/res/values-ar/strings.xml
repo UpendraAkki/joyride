@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">يقرأ DoThis bot الشاشة ويشغّل التطبيقات نيابةً عنك.</string>
+    <string name="accessibility_service_description">يستخدم DoThis bot إمكانية الوصول لتنفيذ المهام التي تطلبها: يقرأ ما على الشاشة وينقر ويكتب ويمرّر في التطبيقات نيابةً عنك، فقط أثناء تشغيل مهمة بدأتها أو روتين أعددته. ولتحديد كل خطوة يُرسَل ما على الشاشة إلى الذكاء الاصطناعي الذي اخترته، ولا يُباع ولا يُستخدم للإعلانات. تنتظر عمليات الدفع وتغييرات الأمان نقرتك دائمًا، وكذلك الإرسال والحذف ما لم يكن ذلك ما طلبته بالضبط.</string>
+    <string name="tile_point_label">أشِر واسأل</string>
     <!-- Home-screen widgets: picker label, description and preview text. -->
     <string name="widget_ask_label">شريط السؤال</string>
     <string name="widget_ask_description">اكتب مهمة أو قلها؛ وتقترح الشرائح ما يمكنك طلبه الآن</string>

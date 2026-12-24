@@ -3,6 +3,7 @@ package com.phoneuse.agent
 import com.phoneuse.i18n.tr
 import com.phoneuse.cards.LatLng
 import com.phoneuse.cards.PermissionCard
+import com.phoneuse.routine.RoutinePermissions
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.phone.AlarmTool
 import com.phoneuse.phone.CalendarTool
@@ -265,8 +266,15 @@ internal class PhoneModule(
             return ToolResult("CANCELLED by user", null, null, null, fact = ActionFact.Declined)
         }
         val exact = scheduler.oneShot(at.toInstant(), text.take(MAX_TEXT))
-        val late = if (exact) "" else " Exact-time notifications aren't allowed, so it may arrive a few minutes late. Tell the user so."
-        return ok("OK: scheduled a reminder for ${ReminderTime.describe(at, now)} (an app notification, not an alarm).$late")
+        val done = "OK: scheduled a reminder for ${ReminderTime.describe(at, now)} (an app notification, not an alarm)."
+        if (exact) return ok(done)
+        val label = RoutinePermissions.EXACT_LABEL
+        return ToolResult(
+            "$done Exact times aren't allowed yet, so it may arrive a few minutes late; a card in the chat lets the user allow them. Tell the user so.",
+            null, null, null,
+            card = if (asked.add(label)) PermissionCard(label, emptyList(), PermissionCard.SETTINGS_EXACT_ALARM) else null,
+            fact = ActionFact.Returned,
+        )
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }

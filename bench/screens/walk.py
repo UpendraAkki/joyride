@@ -1,8 +1,9 @@
 """Walks through the app on an emulator like a new person would, against the stand-in server (fake_ai.py), and leaves
 pictures, videos and numbers in a folder:
 
-    python3 bench/screens/walk.py app-demo.apk out
+    python3 bench/screens/walk.py app-demo.apk out [first|work|looks]
 
+The parts need nothing from each other, so each can have an emulator of its own.
 Never `uiautomator dump` while a task runs: it switches our accessibility service off for a moment and ends the task.
 So a running task is only photographed, and its end is read from the stand-in's log.
 """
@@ -21,6 +22,7 @@ APP = "com.phoneuse"
 SERVICE = f"{APP}/{APP}.service.PhoneUseAccessibilityService"
 APK = sys.argv[1]
 OUT = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else "out")
+PART = sys.argv[3] if len(sys.argv) > 3 else None
 OUT.mkdir(parents=True, exist_ok=True)
 problems = []
 numbers = {}
@@ -94,6 +96,17 @@ def tap(words, wait=10):
         return False
     touch(*at)
     return True
+
+
+def scroll_to(words, pages=6):
+    """Brings [words] into view and gives their place, or None."""
+    for _ in range(pages):
+        at = find(words, 0)
+        if at and at[1] < 1450:
+            return at
+        sh("input swipe 360 1200 360 500 400")
+        time.sleep(0.9)
+    return find(words, 1)
 
 
 def server_log():
@@ -177,6 +190,22 @@ def install():
     adb("logcat", "-c")
 
 
+def quick_start():
+    """Past the first run without its task, like someone in a hurry: the free tasks must still work afterwards."""
+    open_app()
+    if not tap("Let's go", 25):
+        return
+    time.sleep(1.5)
+    service_on()
+    tap("Skip this", 20)
+    time.sleep(1)
+    tap("Maybe later")
+    time.sleep(1)
+    tap("Look around first")
+    time.sleep(2)
+    shot("home-after-skipping")
+
+
 def first_run():
     fetch = record("hello", 14)
     time.sleep(1.2)
@@ -252,16 +281,6 @@ def home():
     if tap("Menu and chats"):
         time.sleep(1.5)
         shot("drawer")
-        if tap("Settings"):
-            time.sleep(1.5)
-            for i in range(6):
-                shot(f"settings-{i}")
-                sh("input swipe 360 1250 360 350 500")
-                time.sleep(1)
-            sh("input keyevent BACK")
-            time.sleep(1.5)
-    if tap("Menu and chats", 5):
-        time.sleep(1)
         used = find("1 of 3", 3) or find("2 of 3", 2)
         if used:
             touch(*used)
@@ -270,6 +289,59 @@ def home():
             sh("input keyevent BACK")
         sh("input keyevent BACK")
         time.sleep(1)
+
+
+def settings_pages():
+    if not tap("Menu and chats") or not tap("Settings"):
+        return
+    time.sleep(1.5)
+    for i in range(3):
+        shot(f"settings-{i}")
+        sh("input swipe 360 1250 360 350 500")
+        time.sleep(1)
+    for name, row in (("more", "More settings"), ("privacy", "Privacy"), ("permissions", "Phone permissions"), ("your-ai", "Use ChatGPT, Claude or another AI")):
+        at = scroll_to(row) if name in ("more", "privacy") else None
+        if at is None:
+            for _ in range(4):
+                sh("input swipe 360 500 360 1400 200")
+            time.sleep(0.8)
+            at = scroll_to(row)
+        if at is None:
+            problem(f"Settings has no '{row}'")
+            continue
+        touch(*at)
+        time.sleep(1.8)
+        for i in range(2):
+            shot(f"settings-{name}-{i}")
+            sh("input swipe 360 1250 360 350 500")
+            time.sleep(1)
+        if name == "privacy":
+            for _ in range(8):
+                sh("input swipe 360 1300 360 250 150")
+            time.sleep(1)
+            shot("settings-privacy-end")
+        sh("input keyevent BACK")
+        time.sleep(1.5)
+    sh("input keyevent BACK")
+    time.sleep(1)
+
+
+def used_up():
+    """The fourth free task: the chat says so and offers the person's own key right there."""
+    new_chat()
+    before = count("used up")
+    fetch = ask("check my battery", "used-up", 14)
+    if fetch is None:
+        return
+    if not wait_for("used up", before, 15):
+        problem("a fourth free task was not refused")
+    fetch()
+    open_app()
+    time.sleep(2)
+    shot("used-up")
+    if tap("Get my free key", 8):
+        time.sleep(2)
+        shot("used-up-key")
 
 
 def ask(words, name, seconds):
@@ -410,7 +482,12 @@ def crashes():
             problem("crash or freeze:\n" + line)
 
 
-for part in (install, first_run, first_task, key_page, home, thinking, question, approval, small_and_large, first_run_small, speed, crashes):
+PARTS = {
+    "first": (first_run, first_task, key_page, home),
+    "work": (quick_start, thinking, question, approval, used_up),
+    "looks": (quick_start, settings_pages, small_and_large, first_run_small, speed),
+}
+for part in (install, *(PARTS[PART] if PART else sum(PARTS.values(), ())), crashes):
     scene(part)
 
 (OUT / "server.json").write_text(json.dumps(server_log(), indent=0), encoding="utf-8")

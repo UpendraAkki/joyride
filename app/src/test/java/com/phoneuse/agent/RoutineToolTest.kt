@@ -94,6 +94,16 @@ class RoutineToolTest {
     }
 
     @Test
+    fun oneWifiByNameNeedsALocationThisBuildMayNotRead() {
+        val noNames = executor(RoutineAccess(search, memories, wifiNames = false))
+        val home = run("""{"routine":{"title":"x","trigger":{"type":"device","kind":"wifi","detail":"Home"},"action":{"type":"notify","text":"a"}}}""", noNames)
+        assertTrue(home.output, home.output.contains("Not available on this device"))
+        assertNull(home.card)
+        val any = run("""{"routine":{"title":"x","trigger":{"type":"device","kind":"wifi"},"action":{"type":"notify","text":"a"}}}""", noNames)
+        assertTrue(any.output, any.card is RoutineCard)
+    }
+
+    @Test
     fun missingPermissionRidesOnTheCard() {
         val card = PermissionCard("근처 기기", listOf("android.permission.BLUETOOTH_CONNECT"))
         val r = run(

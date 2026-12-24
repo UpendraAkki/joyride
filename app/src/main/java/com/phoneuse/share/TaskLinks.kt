@@ -16,6 +16,9 @@ object TaskLinks {
     const val PATH = "/do"
     const val MAX = 500
 
+    /** Whether https://thee.bot/do is online. Until it is, a shared task is only its words: the link would open nothing. */
+    private const val PAGE_ONLINE = false
+
     /** A shared task waiting for the chat to pick it up. */
     val pending = MutableStateFlow<String?>(null)
 
@@ -31,9 +34,10 @@ object TaskLinks {
         return t?.takeIf { it.isNotEmpty() }
     }
 
-    /** Opens the share sheet with the task's link and a line saying what it does. */
+    /** Opens the share sheet with the task and, once its page is online, the link that opens it. */
     fun share(context: Context, task: String) {
-        val text = tr("Try this with DoThis bot: “${task.trim().take(120)}”\n", "DoThis bot으로 해 보세요: “${task.trim().take(120)}”\n") + link(task)
+        val words = task.trim().take(if (PAGE_ONLINE) 120 else MAX)
+        val text = tr("Try this with DoThis bot: “$words”", "DoThis bot으로 해 보세요: “$words”") + if (PAGE_ONLINE) "\n" + link(task) else ""
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         context.startActivity(Intent.createChooser(send, tr("Share task", "작업 공유")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }

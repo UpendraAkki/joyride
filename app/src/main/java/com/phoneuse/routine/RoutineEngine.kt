@@ -1,5 +1,6 @@
 package com.phoneuse.routine
 
+import com.phoneuse.BuildConfig
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -30,7 +31,7 @@ data class EngineState(
     val runnerBusy: Boolean = false,
     val locked: Boolean = false,
     val insidePlaces: Set<Long> = emptySet(),
-    val ownPackage: String = "com.phoneuse",
+    val ownPackage: String = BuildConfig.APPLICATION_ID,
 )
 
 enum class Decision { RUN, DEFER, NOTIFY_LOCKED, SKIP_COOLDOWN, SKIP_CONDITION }

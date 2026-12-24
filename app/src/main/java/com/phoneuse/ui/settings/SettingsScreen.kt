@@ -7,6 +7,14 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -73,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.BuildConfig
@@ -93,12 +101,14 @@ import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
+import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuRadio
 import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.Segmented
+import com.phoneuse.ui.theme.TextLink
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.usage.UsageBar
 import com.phoneuse.ui.usage.rememberUsageMeter
@@ -141,10 +151,12 @@ data class AccountInfo(
 
 val THEME_OPTIONS get() = listOf(ThemeMode.SYSTEM to tr("Follow system", "시스템 따라"), ThemeMode.LIGHT to tr("Light", "라이트"), ThemeMode.DARK to tr("Dark", "다크"))
 
+enum class SettingsPage { MAIN, AI, MORE, PERMISSIONS, PRIVACY, LICENSES }
+
 /**
- * The Settings board, limited to what works today: account, AI, phone permissions, phone-control locks,
- * theme, delete all conversations, version. [resumeTick] changes whenever the activity resumes, so
- * permission states are re-read after returning from system settings.
+ * Settings: what people look for on one short page, and everything a person may never need under "More settings".
+ * [resumeTick] changes whenever the activity resumes, so permission states are re-read after returning from Android's
+ * settings.
  */
 @Composable
 fun SettingsScreen(
@@ -174,6 +186,8 @@ fun SettingsScreen(
     /** Board NudgeSettings (알아서 챙기기). */
     onOpenNudges: () -> Unit = {},
     onOpenStorage: () -> Unit = {},
+    /** The page to open with ([SettingsPage.AI] when someone came to pick another AI). */
+    start: SettingsPage = SettingsPage.MAIN,
     /** "대화 내보내기": writes the JSON to Downloads and returns the file name; throws when it could not. */
     onExport: suspend () -> String = { error("export unavailable") },
     /** How many conversations a retention of this many days would delete right now (asked before shortening). */
@@ -189,8 +203,7 @@ fun SettingsScreen(
     var styleDialog by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
     var choice by rememberSaveable { mutableStateOf<Choice?>(null) }
-    var permissionsOpen by rememberSaveable { mutableStateOf(false) }
-    var licensesOpen by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(start) }
     var exporting by remember { mutableStateOf(false) }
     var diagnosticControls by remember { mutableStateOf(com.phoneuse.chat.diagnosticsEnabled(context)) }
     // A shorter retention that would delete conversations at once: (days, how many) until confirmed.
@@ -213,181 +226,161 @@ fun SettingsScreen(
     val pilotOn by settings.pilot.collectAsState(true)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.AUTO)
 
-    if (permissionsOpen) {
-        BackHandler { permissionsOpen = false }
-        PermissionsPage(permissions, onBack = { permissionsOpen = false }, modifier = modifier)
-        return
-    }
-    if (licensesOpen) {
-        BackHandler { licensesOpen = false }
-        LicensesPage(onBack = { licensesOpen = false }, modifier = modifier)
-        return
-    }
+    val missing = permissions.count { !it.granted }
+    // Kept while another page shows, so coming back is coming back to the same place.
+    val mainScroll = rememberScrollState()
+    BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
+    AnimatedContent(
+        page,
+        modifier.fillMaxSize().background(c.bg),
+        transitionSpec = {
+            val way = if (targetState != SettingsPage.MAIN) 1 else -1
+            val glide = Motion.page(IntOffset.VisibilityThreshold)
+            (fadeIn(Motion.fade()) + slideInHorizontally(glide) { way * it / 5 }) togetherWith
+                (fadeOut(Motion.fadeOut()) + slideOutHorizontally(glide) { -way * it / 8 })
+        },
+        label = "settings",
+    ) { shown ->
+        when (shown) {
+            SettingsPage.PERMISSIONS -> Page(tr("Phone permissions", "폰 권한"), { page = SettingsPage.MAIN }) { PermissionRows(permissions) }
+            SettingsPage.PRIVACY -> Page(tr("Privacy", "개인정보"), { page = SettingsPage.MAIN }) { PrivacyText() }
+            SettingsPage.LICENSES -> LicensesPage(onBack = { page = SettingsPage.MAIN }, modifier = Modifier)
+            SettingsPage.MAIN -> Page(tr("Settings", "설정"), onBack, mainScroll) {
+                AiCard(account, onOpenAi = { page = SettingsPage.AI }, onOpenUsage = onOpenUsage)
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(c.bg)
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Settings", "설정"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
-            Spacer(Modifier.width(44.dp))
-        }
-
-        Column(
-            Modifier
-                .weight(1f)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
-        ) {
-            AccountCard(settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage)
-
-            Section("AI")
-            Group {
-                // An OpenAI-compatible server has no default to follow: until one is picked there is nothing to show.
-                val modelValue = when {
-                    model.isBlank() -> tr("Choose", "골라 주세요")
-                    modelAuto && account.mode != AuthMode.COMPATIBLE -> tr("Auto · ", "자동 · ") + modelDisplayName(model)
-                    else -> modelDisplayName(model)
+                // Early access (no plans on sale yet): no Plans row at all.
+                if (com.phoneuse.app.HostedPlan.sales.collectAsState().value == true) {
+                    Section(tr("Plan", "요금제"))
+                    Group {
+                        SubRow(tr("Plans", "요금제"), tr("Plus on your own key, Own it once, or Pro on our AI", "내 키로 플러스, 한 번 결제 평생 소장, 또는 우리 AI의 프로"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)
+                    }
                 }
-                ValueRow(tr("Default model", "기본 모델"), modelValue, onClick = onOpenModelSheet, first = true)
-                if (ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL, tr("Faster answers, uses your plan or credits faster", "답이 빨라지고 요금제나 크레딧을 더 빨리 써요"), fast) { v -> scope.launch { settings.setFastMode(v) } }
-                ValueRow(REASONING_EFFORT_LABEL, EFFORT_OPTIONS.first { it.first == effort }.second, onClick = onOpenModelSheet)
-                SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
-                SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
-                SubRow(
-                    tr("Tell me about you", "나에 대해 알려주기"),
-                    memory.personalization.about.trim().ifEmpty { tr("Job, where you live, interests", "직업, 사는 곳, 관심사") },
-                    onClick = { aboutDialog = true },
-                )
-            }
 
-            Section(tr("Memory and history", "기억과 기록"))
-            Group {
-                SubRow(
-                    tr("Manage memory", "메모리 관리"),
-                    if (memory.enabled) tr("${memory.count} things remembered", "기억하고 있는 것 ${memory.count}개") else tr("Off · ${memory.count} things remembered", "꺼짐 · 기억하고 있는 것 ${memory.count}개"),
-                    onClick = onOpenMemory,
-                    first = true,
-                )
-                SwitchRow(tr("Use memory", "기억 사용"), tr("Uses what it remembered when answering", "답할 때 기억해 둔 것을 참고해요"), memory.enabled) { v -> scope.launch { settings.setMemoryEnabled(v) } }
-                SwitchRow(
-                    tr("Remember from chats automatically", "대화에서 자동으로 기억"),
-                    tr("Saves new things you share, like family, places and tastes", "가족, 장소, 취향처럼 새로 알려준 것을 저장해요"),
-                    memory.autoRemember,
-                    enabled = memory.enabled,
-                ) { v -> scope.launch { settings.setAutoRemember(v) } }
-                ValueRow(tr("Keep chat history", "대화 기록 보관"), label(RETENTION_LABELS, retention), onClick = { choice = Choice.RETENTION })
-            }
-
-            Section(tr("Connections", "연결"))
-            Group {
-                SubRow(tr("Connectors", "커넥터"), connectorsSummary.ifEmpty { tr("Google, Notion, MCP servers", "Google, Notion, MCP 서버") }, onClick = onOpenConnectors, first = true)
-                val missing = permissions.count { !it.granted }
-                ValueRow(
-                    tr("Phone permissions", "폰 권한"),
-                    if (missing == 0) tr("All allowed", "모두 허용") else tr("$missing needed", "${missing}개 필요"),
-                    onClick = { permissionsOpen = true },
-                    sub = tr("Accessibility, files, notifications, location", "접근성, 파일, 알림, 위치"),
-                    dot = if (missing == 0) c.success else c.accentText,
-                )
-            }
-
-            Section(tr("Phone control", "폰 조작"))
-            Group {
-                // Money and security are asked in every confirmation mode.
-                LockRow(tr("Confirm before payments and transfers", "결제 · 송금 전 확인"), first = true)
-                LockRow(tr("You enter passwords yourself", "비밀번호 입력은 직접"))
-                LockRow(tr("Confirm before installs and security changes", "설치 · 보안 변경 전 확인"))
-                ValueRow(
-                    tr("Confirmations", "확인 요청"),
-                    label(CONFIRM_MODE_LABELS, confirmMode),
-                    onClick = { confirmDialog = true },
-                    sub = label(CONFIRM_MODE_NOTES, confirmMode),
-                )
-                SwitchRow(
-                    tr("AI safety check", "AI 안전 검사"),
-                    tr("The AI judges from the screen whether a step pays, sends or deletes, and asks you then. Off: keyword checks only", "AI가 조작하면서 화면을 보고 결제·전송·삭제인지 직접 판단해 그때 확인을 받아요. 끄면 키워드 검사만 해요"),
-                    riskJudge,
-                ) { v -> scope.launch { settings.setRiskJudge(v) } }
-                ValueRow(tr("Press and hold side button", "측면 버튼 길게 누르기"), label(ASSIST_LABELS, assistAction), onClick = { choice = Choice.ASSIST })
-                ValueRow(tr("Control speed", "조작 속도"), label(SPEED_LABELS, speed), onClick = { choice = Choice.SPEED })
-            }
-
-            Section(tr("Notifications and routines", "알림과 루틴"))
-            Group {
-                SubRow(tr("Notification summary", "알림 요약"), tr("Sorts incoming notifications into replies, money and parcels", "받은 알림을 답장 필요 · 돈 · 택배로 묶어 봐요"), onClick = onOpenDigest, first = true)
-                SubRow(tr("Proactive help", "알아서 챙기기"), tr("Tells you before you ask · briefing, leaving, replies, anniversaries", "물어보기 전에 먼저 알려줘요 · 브리핑, 출발, 답장, 기념일"), onClick = onOpenNudges)
-                ValueRow(tr("Daily summary", "오늘 요약 받기"), summaryLabel(summaryMinute), onClick = { choice = Choice.SUMMARY }, mono = summaryMinute >= 0)
-                ValueRow(tr("Quiet hours", "방해하지 않는 시간"), quietLabel(quiet), onClick = { choice = Choice.QUIET }, mono = quiet.on)
-            }
-
-            Section(tr("Storage", "저장 공간"))
-            Group {
-                SubRow(tr("Storage and shortcuts", "저장 공간과 바로 하기"), tr("See what takes space, clear it, manage learned shortcuts", "무엇이 공간을 쓰는지 보고 비우기, 배운 바로 하기 관리"), onClick = onOpenStorage, first = true)
-            }
-
-            Section(tr("Point and ask", "가리켜서 묻기"))
-            Group {
-                val pctx = androidx.compose.ui.platform.LocalContext.current
-                var pointOn by remember { mutableStateOf(com.phoneuse.service.PointPicker.allowed(pctx)) }
-                SwitchRow(
-                    tr("Point and ask", "가리켜서 묻기"),
-                    tr("In the assistant sheet, tap Point, then tap what you mean on screen", "어시스턴트 창에서 가리키기를 누르고 화면에서 말하려는 것을 눌러요"),
-                    pointOn,
-                ) { v -> pointOn = v; com.phoneuse.service.PointPicker.allow(pctx, v) }
-            }
-
-            // Early access (no plans on sale yet): no Plans row at all.
-            if (com.phoneuse.app.HostedPlan.sales.collectAsState().value == true) {
-                Section(tr("Plan", "요금제"))
+                Section(tr("How I work for you", "일하는 방식"))
                 Group {
-                    SubRow(tr("Plans", "요금제"), tr("Plus on your own key, Own it once, or Pro on our AI", "내 키로 플러스, 한 번 결제 평생 소장, 또는 우리 AI의 프로"), onClick = { com.phoneuse.app.HostedPlan.paywall.value = true }, first = true)
+                    ValueRow(
+                        tr("Phone permissions", "폰 권한"),
+                        if (missing == 0) tr("All allowed", "모두 허용") else tr("$missing needed", "${missing}개 필요"),
+                        onClick = { page = SettingsPage.PERMISSIONS },
+                        first = true,
+                        sub = tr("What I may use on your phone", "폰에서 제가 쓸 수 있는 것"),
+                        dot = if (missing == 0) c.success else c.accentText,
+                    )
+                    ValueRow(
+                        tr("When I ask you first", "먼저 물어볼 때"),
+                        label(CONFIRM_MODE_LABELS, confirmMode),
+                        onClick = { confirmDialog = true },
+                        sub = tr("Always for payments, installs and security", "결제, 설치, 보안은 항상 물어봐요"),
+                    )
+                    SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
+                    SubRow(
+                        tr("Tell me about you", "나에 대해 알려주기"),
+                        memory.personalization.about.trim().ifEmpty { tr("Job, where you live, interests", "직업, 사는 곳, 관심사") },
+                        onClick = { aboutDialog = true },
+                    )
+                    SubRow(tr("Proactive help", "알아서 챙기기"), tr("Tells you before you ask · briefing, leaving, replies, anniversaries", "물어보기 전에 먼저 알려줘요 · 브리핑, 출발, 답장, 기념일"), onClick = onOpenNudges)
+                    SubRow(tr("Connectors", "커넥터"), connectorsSummary.ifEmpty { tr("Google, Notion, MCP servers", "Google, Notion, MCP 서버") }, onClick = onOpenConnectors)
+                }
+
+                Section(tr("Look and voice", "화면과 음성"))
+                Group {
+                    ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
+                    ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
+                    ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
+                    SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
+                }
+
+                Section(tr("Your data", "내 데이터"))
+                Group {
+                    SubRow(
+                        tr("Manage memory", "메모리 관리"),
+                        if (memory.enabled) tr("${memory.count} things remembered", "기억하고 있는 것 ${memory.count}개") else tr("Off · ${memory.count} things remembered", "꺼짐 · 기억하고 있는 것 ${memory.count}개"),
+                        onClick = onOpenMemory,
+                        first = true,
+                    )
+                    SubRow(tr("Storage and shortcuts", "저장 공간과 바로 하기"), tr("See what takes space, clear it, manage learned shortcuts", "무엇이 공간을 쓰는지 보고 비우기, 배운 바로 하기 관리"), onClick = onOpenStorage)
+                    RowDivider(false)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clickable(role = Role.Button) { deleteAllDialog = true }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(tr("Delete all chats and memory", "모든 대화와 기억 삭제"), fontSize = 15.sp, color = c.danger)
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                Group {
+                    SubRow(tr("More settings", "더 많은 설정"), tr("Speed, side button, chat history, notifications", "속도, 측면 버튼, 대화 기록, 알림"), onClick = { page = SettingsPage.MORE }, first = true)
+                    SubRow(tr("Privacy", "개인정보"), tr("What I read, what I send, what stays on your phone", "무엇을 읽고, 보내고, 폰에 두는지"), onClick = { page = SettingsPage.PRIVACY })
+                    SubRow(tr("Open-source licenses", "오픈소스 라이선스"), tr("Libraries bundled in this app", "이 앱에 들어 있는 라이브러리"), onClick = { page = SettingsPage.LICENSES })
+                }
+                Text(
+                    tr("Version", "버전") + " " + BuildConfig.VERSION_NAME, Modifier.fillMaxWidth().padding(top = 18.dp),
+                    fontSize = 12.5.sp, color = c.textSub, textAlign = TextAlign.Center,
+                )
+            }
+            SettingsPage.AI -> Page(tr("Your AI", "내 AI"), { page = SettingsPage.MAIN }) {
+                AccountCard(settings, http, account, scope = scope, onAccountChanged = onAccountChanged)
+                Section(tr("How it thinks", "생각하는 방식"))
+                Group {
+                    // An OpenAI-compatible server has no default to follow: until one is picked there is nothing to show.
+                    val modelValue = when {
+                        model.isBlank() -> tr("Choose", "골라 주세요")
+                        modelAuto && account.mode != AuthMode.COMPATIBLE -> tr("Auto · ", "자동 · ") + modelDisplayName(model)
+                        else -> modelDisplayName(model)
+                    }
+                    ValueRow(tr("Default model", "기본 모델"), modelValue, onClick = onOpenModelSheet, first = true)
+                    if (ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL, tr("Faster answers, uses your plan or credits faster", "답이 빨라지고 요금제나 크레딧을 더 빨리 써요"), fast) { v -> scope.launch { settings.setFastMode(v) } }
+                    ValueRow(REASONING_EFFORT_LABEL, EFFORT_OPTIONS.first { it.first == effort }.second, onClick = onOpenModelSheet)
+                    SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
+                    SwitchRow(tr("Free pilot for simple steps", "간단한 단계는 무료 파일럿으로"), tr("With a Gemini key, Google's free decision model takes the obvious taps. Faster and cheaper.", "Gemini 키가 있으면 구글의 무료 결정 모델이 뻔한 탭을 맡아요. 더 빠르고 저렴해요."), pilotOn) { v -> scope.launch { settings.setPilot(v) } }
+                    ValueRow(tr("Screen content sent to the model", "모델에 보내는 화면 내용"), label(SCREEN_LABELS, screenContent), onClick = { choice = Choice.SCREEN })
                 }
             }
+            SettingsPage.MORE -> Page(tr("More settings", "더 많은 설정"), { page = SettingsPage.MAIN }) {
+                Section(tr("Phone control", "폰 조작"))
+                Group {
+                    SwitchRow(
+                        tr("AI safety check", "AI 안전 검사"),
+                        tr("The AI judges from the screen whether a step pays, sends or deletes, and asks you then. Off: keyword checks only", "AI가 조작하면서 화면을 보고 결제·전송·삭제인지 직접 판단해 그때 확인을 받아요. 끄면 키워드 검사만 해요"),
+                        riskJudge,
+                        first = true,
+                    ) { v -> scope.launch { settings.setRiskJudge(v) } }
+                    ValueRow(tr("Press and hold side button", "측면 버튼 길게 누르기"), label(ASSIST_LABELS, assistAction), onClick = { choice = Choice.ASSIST })
+                    ValueRow(tr("Control speed", "조작 속도"), label(SPEED_LABELS, speed), onClick = { choice = Choice.SPEED })
+                    var pointOn by remember { mutableStateOf(com.phoneuse.service.PointPicker.allowed(context)) }
+                    SwitchRow(
+                        tr("Point and ask", "가리켜서 묻기"),
+                        tr("In the assistant sheet, tap Point, then tap what you mean on screen", "어시스턴트 창에서 가리키기를 누르고 화면에서 말하려는 것을 눌러요"),
+                        pointOn,
+                    ) { v -> pointOn = v; com.phoneuse.service.PointPicker.allow(context, v) }
+                    ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
+                }
 
-            Section(tr("Display and voice", "화면과 음성"))
-            Group {
-                ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
-                ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
-                ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
-                ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
-                ValueRow(tr("Dictation wait time", "받아쓰기 대기 시간"), label(DICTATION_WAIT_LABELS, dictationWait), onClick = { choice = Choice.DICTATION_WAIT })
-                com.phoneuse.voice.AlarmVoiceSetting { enabled, change ->
-                    SwitchRow(tr("Voice approval for alarms", "알람 음성 승인"),
-                        tr("Reads alarms aloud, then listens for “approve alarm” or “cancel” for 5 seconds. Anyone nearby could answer. Requires offline speech and the phone speaker.",
-                            "알람을 읽고 5초간 ‘알람 승인’ 또는 ‘취소’를 들어요. 주변 사람도 답할 수 있어요. 기기 내 음성 인식과 휴대전화 스피커가 필요해요."), enabled, onChange = change)
-                }
-                SwitchRow(tr("Show diagnostic controls", "진단 도구 표시"),
-                    tr("Record masked tool details for new steps and preview one run before saving.", "새 단계의 도구 정보를 가려서 기록하고 한 작업씩 미리 보고 저장해요."), diagnosticControls) {
-                    com.phoneuse.chat.setDiagnostics(context, it)
-                    diagnosticControls = it
-                }
-                SwitchRow(tr("Free pilot for simple steps", "간단한 단계는 무료 파일럿으로"), tr("With a Gemini key, Google's free decision model takes the obvious taps. Faster and cheaper.", "Gemini 키가 있으면 구글의 무료 결정 모델이 뻔한 탭을 맡아요. 더 빠르고 저렴해요."), pilotOn) { v -> scope.launch { settings.setPilot(v) } }
-                SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
-            }
-
-            Section(tr("Privacy", "개인정보"))
-            Group {
-                ValueRow(tr("Screen content sent to the model", "모델에 보내는 화면 내용"), label(SCREEN_LABELS, screenContent), onClick = { choice = Choice.SCREEN }, first = true)
-                SwitchRow(UnderstandText.TITLE, UnderstandText.subtitle(account.mode), understand) { v ->
-                    scope.launch { UnderstandScheduler.setEnabled(context, v) }
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clickable(role = Role.Button, enabled = !exporting) {
+                Section(tr("Memory and history", "기억과 기록"))
+                Group {
+                    SwitchRow(tr("Use memory", "기억 사용"), tr("Uses what it remembered when answering", "답할 때 기억해 둔 것을 참고해요"), memory.enabled, first = true) { v -> scope.launch { settings.setMemoryEnabled(v) } }
+                    SwitchRow(
+                        tr("Remember from chats automatically", "대화에서 자동으로 기억"),
+                        tr("Saves new things you share, like family, places and tastes", "가족, 장소, 취향처럼 새로 알려준 것을 저장해요"),
+                        memory.autoRemember,
+                        enabled = memory.enabled,
+                    ) { v -> scope.launch { settings.setAutoRemember(v) } }
+                    ValueRow(tr("Keep chat history", "대화 기록 보관"), label(RETENTION_LABELS, retention), onClick = { choice = Choice.RETENTION })
+                    ValueRow(
+                        tr("Export chats", "대화 내보내기"),
+                        if (exporting) tr("Saving…", "저장 중…") else "JSON",
+                        onClick = {
+                            if (exporting) return@ValueRow
                             exporting = true
                             scope.launch {
                                 val message = try {
-                                    tr("Saved to Downloads · ${onExport()}", "다운로드 폴더에 저장했어요 · ${onExport()}")
+                                    val file = onExport()
+                                    tr("Saved to Downloads · $file", "다운로드 폴더에 저장했어요 · $file")
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -397,36 +390,34 @@ fun SettingsScreen(
                                 }
                                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                             }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(tr("Export chats", "대화 내보내기"), Modifier.weight(1f), fontSize = 15.sp, color = c.text)
-                    Text(if (exporting) tr("Saving…", "저장 중…") else "JSON ›", fontSize = 13.5.sp, color = c.textSub)
+                        },
+                    )
                 }
-                RowDivider(false)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clickable(role = Role.Button) { deleteAllDialog = true }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(tr("Delete all chats and memory", "모든 대화와 기억 삭제"), fontSize = 15.sp, color = c.danger)
-                }
-            }
 
-            Section(tr("About", "정보"))
-            Group {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(tr("Version", "버전"), Modifier.weight(1f), fontSize = 15.sp, color = c.text)
-                    Text(BuildConfig.VERSION_NAME, style = MonoStyle, fontSize = 13.5.sp, color = c.textSub)
+                Section(tr("Notifications", "알림"))
+                Group {
+                    SubRow(tr("Notification summary", "알림 요약"), tr("Sorts incoming notifications into replies, money and parcels", "받은 알림을 답장 필요 · 돈 · 택배로 묶어 봐요"), onClick = onOpenDigest, first = true)
+                    SwitchRow(UnderstandText.TITLE, UnderstandText.subtitle(account.mode), understand) { v ->
+                        scope.launch { UnderstandScheduler.setEnabled(context, v) }
+                    }
+                    ValueRow(tr("Daily summary", "오늘 요약 받기"), summaryLabel(summaryMinute), onClick = { choice = Choice.SUMMARY }, mono = summaryMinute >= 0)
+                    ValueRow(tr("Quiet hours", "방해하지 않는 시간"), quietLabel(quiet), onClick = { choice = Choice.QUIET }, mono = quiet.on)
                 }
-                SubRow(tr("Open-source licenses", "오픈소스 라이선스"), tr("Libraries bundled in this app", "이 앱에 들어 있는 라이브러리"), onClick = { licensesOpen = true })
+
+                Section(tr("Voice and testing", "음성과 진단"))
+                Group {
+                    ValueRow(tr("Dictation wait time", "받아쓰기 대기 시간"), label(DICTATION_WAIT_LABELS, dictationWait), onClick = { choice = Choice.DICTATION_WAIT }, first = true)
+                    com.phoneuse.voice.AlarmVoiceSetting { enabled, change ->
+                        SwitchRow(tr("Voice approval for alarms", "알람 음성 승인"),
+                            tr("Reads alarms aloud, then listens for “approve alarm” or “cancel” for 5 seconds. Anyone nearby could answer. Requires offline speech and the phone speaker.",
+                                "알람을 읽고 5초간 ‘알람 승인’ 또는 ‘취소’를 들어요. 주변 사람도 답할 수 있어요. 기기 내 음성 인식과 휴대전화 스피커가 필요해요."), enabled, onChange = change)
+                    }
+                    SwitchRow(tr("Show diagnostic controls", "진단 도구 표시"),
+                        tr("Record masked tool details for new steps and preview one run before saving.", "새 단계의 도구 정보를 가려서 기록하고 한 작업씩 미리 보고 저장해요."), diagnosticControls) {
+                        com.phoneuse.chat.setDiagnostics(context, it)
+                        diagnosticControls = it
+                    }
+                }
             }
         }
     }
@@ -508,10 +499,10 @@ fun SettingsScreen(
     }
     if (confirmDialog) {
         ChoiceDialog(
-            tr("Confirmations", "확인 요청"), CONFIRM_MODE_LABELS, confirmMode, { confirmDialog = false },
+            tr("When I ask you first", "먼저 물어볼 때"), CONFIRM_MODE_LABELS, confirmMode, { confirmDialog = false },
             note = tr(
-                "In every mode you type passwords and card numbers yourself. Routines ask as in Strict, except a message you set to send without confirming.",
-                "어떤 모드에서도 비밀번호와 카드 번호는 직접 입력해요. 루틴은 ‘확인 없이 보내기’로 정한 메시지 말고는 엄격하게 물어봐요.",
+                "Whatever you pick, I ask before payments, installs and security changes, and you type passwords and card numbers yourself. Routines ask as in Strict, except a message you set to send without confirming.",
+                "무엇을 고르든 결제, 설치, 보안 변경 전에는 물어보고, 비밀번호와 카드 번호는 직접 입력해요. 루틴은 ‘확인 없이 보내기’로 정한 메시지 말고는 엄격하게 물어봐요.",
             ),
             subs = CONFIRM_MODE_NOTES,
         ) { v -> scope.launch { settings.setConfirmMode(v) } }
@@ -724,7 +715,6 @@ private fun AccountCard(
     account: AccountInfo,
     scope: CoroutineScope,
     onAccountChanged: () -> Unit,
-    onOpenUsage: () -> Unit,
 ) {
     val c = pu
     val context = LocalContext.current
@@ -915,14 +905,17 @@ private fun AccountCard(
             }
             AuthMode.COMPATIBLE -> {
                 // On our AI (the free tries): the way to free, unlimited tasks is the person's own key; the bot fetches it.
-                if (com.phoneuse.app.HostedPlan.isHosted(account.compatibleBaseUrl)) {
+                val hosted = com.phoneuse.app.HostedPlan.isHosted(account.compatibleBaseUrl)
+                var other by remember { mutableStateOf(false) }
+                if (hosted) {
                     Text(
                         tr("You're on our AI. Tasks on your own free Gemini key are free, always.", "지금은 우리 AI를 쓰고 있어요. 내 무료 Gemini 키로 하는 작업은 언제나 무료예요."),
                         fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub,
                     )
                     com.phoneuse.ui.setup.KeySetupButton()
+                    if (!other) TextLink(tr("Connect another server", "다른 서버 연결하기"), { other = true })
                 }
-                CompatibleServerFields(settings, account, scope, onAccountChanged)
+                if (!hosted || other) CompatibleServerFields(settings, account, scope, onAccountChanged)
             }
             AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -968,8 +961,6 @@ private fun AccountCard(
                 if (account.mode == AuthMode.GEMINI && keyText.isBlank()) com.phoneuse.ui.setup.KeySetupButton()
             }
         }
-        // Board Settings: the way to the Usage screen.
-        UsageSummary(onOpenUsage)
     }
 }
 
@@ -978,12 +969,15 @@ private fun AccountCard(
 @Composable
 private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo, scope: CoroutineScope, onAccountChanged: () -> Unit) {
     val c = pu
-    var urlText by remember { mutableStateOf(account.compatibleBaseUrl) }
+    // Our own server (the free tasks) is not an address to look at or change.
+    var urlText by remember { mutableStateOf(account.compatibleBaseUrl.takeUnless(com.phoneuse.app.HostedPlan::isHosted).orEmpty()) }
     var keyText by remember(account.mode) { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
     var urlError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        urlText = settings.compatibleBaseUrl.first()
+        val kept = settings.compatibleBaseUrl.first()
+        if (com.phoneuse.app.HostedPlan.isHosted(kept)) return@LaunchedEffect
+        urlText = kept
         keyText = settings.providerKey(AuthMode.COMPATIBLE).first()
     }
     val preset = com.phoneuse.app.CompatibleEndpoints.PRESETS.firstOrNull { it.baseUrl == urlText.trim() }
@@ -1085,6 +1079,44 @@ private fun CompatibleField(value: String, onChange: (String) -> Unit, placehold
     }
 }
 
+/** The AI the bot thinks with, in a person's words, how much of it is used, and the one thing worth doing about it. */
+@Composable
+private fun AiCard(account: AccountInfo, onOpenAi: () -> Unit, onOpenUsage: () -> Unit) {
+    val c = pu
+    val hosted = account.mode == AuthMode.COMPATIBLE && com.phoneuse.app.HostedPlan.isHosted(account.compatibleBaseUrl)
+    val ready = when (account.mode) {
+        AuthMode.CHATGPT -> account.chatGptSignedIn && account.planEnabled
+        AuthMode.COMPATIBLE -> account.compatibleBaseUrl.isNotBlank() && account.hasModel
+        else -> account.hasApiKey
+    }
+    // Nothing chosen yet: the first tasks run on ours by themselves.
+    val fresh = !ready && com.phoneuse.app.AppGraph.settings.noAiChosen.collectAsState(false).value
+    val (title, sub) = when {
+        fresh -> tr("Free tasks on our AI", "우리 AI로 무료 작업") to tr("Nothing to set up for the first ones. After that, your own free Gemini key keeps me going.", "처음 몇 번은 설정 없이 바로 돼요. 그다음은 내 무료 Gemini 키로 계속할 수 있어요.")
+        !ready -> tr("No AI connected yet", "아직 연결한 AI가 없어요") to tr("I need one to think with. A free Gemini key does it.", "생각할 때 쓸 AI가 필요해요. 무료 Gemini 키면 충분해요.")
+        hosted -> tr("Free tasks on our AI", "우리 AI로 무료 작업") to tr("With your own free Gemini key I can keep going.", "내 무료 Gemini 키를 넣으면 계속할 수 있어요.")
+        account.mode == AuthMode.CHATGPT -> tr("Your ChatGPT plan", "내 ChatGPT 요금제") to (account.email ?: tr("Signed in", "로그인됨"))
+        account.mode == AuthMode.COMPATIBLE -> tr("Your own server", "내 서버") to com.phoneuse.app.CompatibleEndpoints.displayHost(account.compatibleBaseUrl)
+        else -> tr("Your own key", "내 키") + " · " + ModelProviders.label(account.mode) to tr("The key is stored encrypted on this device.", "키는 기기 안에 암호화해서 저장해요.")
+    }
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
+            Text(sub, fontSize = 13.5.sp, lineHeight = 19.sp, color = c.textSub)
+        }
+        if (ready || fresh) UsageSummary(onOpenUsage)
+        if (hosted || !ready) com.phoneuse.ui.setup.KeySetupButton()
+        TextLink(
+            if (hosted || !ready) tr("Use ChatGPT, Claude or another AI", "ChatGPT, Claude 등 다른 AI 쓰기") else tr("Change my AI", "AI 바꾸기"),
+            onOpenAi, Modifier.align(Alignment.CenterHorizontally),
+        )
+    }
+}
+
 /** How much is used, with the bar; a tap opens Usage. */
 @Composable
 private fun UsageSummary(onOpenUsage: () -> Unit) {
@@ -1170,34 +1202,34 @@ private fun ValueRow(
 private fun backgroundUseNote(): String =
     tr("Routines can also run in the background and use your plan without you tapping anything.", "루틴은 백그라운드에서도 실행되어 직접 누르지 않아도 요금제를 사용할 수 있어요.")
 
-/** "폰 권한" (board Settings → 연결): each permission with what it is for and the way to grant it. */
+/** One settings page: the title with the way back, and its groups below. */
 @Composable
-private fun PermissionsPage(permissions: List<PermissionStatus>, onBack: () -> Unit, modifier: Modifier) {
-    val c = pu
-    val context = LocalContext.current
-    Column(modifier.fillMaxSize().background(c.bg)) {
+private fun Page(title: String, onBack: () -> Unit, scroll: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Phone permissions", "폰 권한"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = pu.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         Column(
-            Modifier
-                .weight(1f)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
-        ) {
-            // Accessibility opens only after Google Play's prominent disclosure (ControlSheet).
-            Group {
-                permissions.forEachIndexed { i, p ->
-                    PermissionRow(p, first = i == 0) {
-                        if (p.key == PermissionKey.ACCESSIBILITY && !p.granted) ControlGate.whenOn { } else Permissions.open(context, p.key)
-                    }
-                }
+            Modifier.weight(1f).verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+            content = content,
+        )
+    }
+}
+
+/** Each permission with what it is for and the way to grant it. */
+@Composable
+private fun PermissionRows(permissions: List<PermissionStatus>) {
+    val context = LocalContext.current
+    // Accessibility opens only after Google Play's prominent disclosure (ControlSheet).
+    Group {
+        permissions.forEachIndexed { i, p ->
+            PermissionRow(p, first = i == 0) {
+                if (p.key == PermissionKey.ACCESSIBILITY && !p.granted) ControlGate.whenOn { } else Permissions.open(context, p.key)
             }
         }
     }
@@ -1282,25 +1314,6 @@ private fun SwitchRow(
             Text(sub, fontSize = 12.5.sp, color = c.textSub)
         }
         PuSwitch(checked, onChange, title, enabled = enabled)
-    }
-}
-
-@Composable
-private fun LockRow(title: String, first: Boolean = false) {
-    val c = pu
-    RowDivider(first)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, Modifier.weight(1f), fontSize = 15.sp, color = c.text)
-        Text(
-            tr("Always", "항상"),
-            Modifier.clip(RoundedCornerShape(6.dp)).background(c.sunken).padding(horizontal = 7.dp, vertical = 2.dp),
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = c.textSub,
-        )
     }
 }
 

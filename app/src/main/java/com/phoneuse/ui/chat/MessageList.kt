@@ -300,6 +300,8 @@ private fun AssistantMessage(
             fontSize = 14,
         )
     }
+    // Out of free tasks, or no AI at all: the way on, right where it stopped.
+    if (m.extras.needsAi) com.phoneuse.ui.setup.KeySetupButton(Modifier.padding(top = 4.dp))
     // Result cards from show_card, in the order the agent produced them.
     // Keyed by message and position, so a card keeps its selection when it moves to or from the result pane.
     m.cards.forEachIndexed { i, card ->

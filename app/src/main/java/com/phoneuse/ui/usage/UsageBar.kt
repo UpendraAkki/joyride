@@ -66,10 +66,15 @@ fun rememberUsageMeter(): UsageMeter? {
     val quotaUntil by DailyQuota.until.collectAsState()
     val version by AppGraph.usage.version.collectAsState()
     val today by produceState(-1, version) { value = AppGraph.usage.daily(1).last().total }
-    return remember(mode, baseUrl, server, quotaUntil, today) {
+    // No AI at all: nothing is used, except by a new install, whose free tasks are all still there.
+    val connected by produceState<Boolean?>(null, mode, baseUrl, version) { value = AppGraph.runner.resolveBackend() != null }
+    val fresh by settings.noAiChosen.collectAsState(false)
+    return remember(mode, baseUrl, server, quotaUntil, today, connected, fresh) {
         val url = baseUrl
-        if (mode == null || url == null || today < 0) {
+        if (mode == null || url == null || today < 0 || connected == null) {
             null
+        } else if (connected == false) {
+            if (fresh) UsageMeter.FIRST else null
         } else {
             val ownGoogleKey = mode == AuthMode.GEMINI
             UsageMeter.of(

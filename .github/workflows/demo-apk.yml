@@ -25,13 +25,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0.6.5.0.6.5.0
+      # Kept between runs on this branch too, or every build starts from nothing.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
 
       # Tests run here too, so a slow laptop never has to; a failure still leaves an APK to try, and the job fails at the end.
       - name: Unit tests
         id: tests
         continue-on-error: true
-        run: ./gradlew testDebugUnitTest --console=plain
+        run: ./gradlew testDebugUnitTest --build-cache --console=plain
 
       - name: Upload unit test report
         if: always()
@@ -45,7 +48,7 @@ jobs:
           retention-days: 14
 
       - name: Debug build
-        run: ./gradlew assembleDebug --console=plain
+        run: ./gradlew assembleDebug --build-cache --console=plain
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

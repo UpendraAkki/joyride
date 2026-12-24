@@ -9,9 +9,8 @@ import java.time.Instant
 
 /**
  * [ReminderScheduler] for remind_at: the reminder is kept in the routine store and delivered by the routine
- * scheduler's one exact alarm (RoutineSystem), so it survives a reboot. Exact while idle: USE_EXACT_ALARM (API 33+,
- * granted at install for this personal build) or SCHEDULE_EXACT_ALARM (API 31–32); inexact only if the system
- * still refuses.
+ * scheduler's one exact alarm (RoutineSystem), so it survives a reboot. Exact while idle once the person allows
+ * "Alarms & reminders" (see [RoutineScheduler.exactAllowed]); a few minutes late at worst until then.
  */
 class AlarmReminderScheduler(context: Context) : ReminderScheduler {
     private val app = context.applicationContext

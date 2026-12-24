@@ -107,6 +107,9 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
 
     // ---- scheduling ----------------------------------------------------------------------------
 
+    /** Whether timed things come on the minute; without it they can be a few minutes late. */
+    fun exactTimes(): Boolean = alarms.exactAllowed()
+
     /** remind_at: kept in the store, delivered by the one alarm. True when exact alarms are allowed. */
     fun oneShot(at: Instant, text: String): Boolean {
         store.addReminder(at.toEpochMilli(), text)
@@ -540,10 +543,10 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
     /** The permission card a routine still needs, if any. */
     fun missingPermission(r: Routine): PermissionCard? =
         RoutinePermissions.firstMissing(r, Build.VERSION.SDK_INT) {
-            if (it == RoutinePermissions.LISTENER) {
-                PhoneUseNotificationListener.enabled(app)
-            } else {
-                app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+            when (it) {
+                RoutinePermissions.LISTENER -> PhoneUseNotificationListener.enabled(app)
+                RoutinePermissions.EXACT -> exactTimes()
+                else -> app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
             }
         }
 

@@ -90,7 +90,7 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     // Leave times and the briefing's weather take a location fix from the background: say so once if it is not allowed.
     var locationHint by remember {
         mutableStateOf(
-            !system.prefs.locationHintSeen &&
+            com.phoneuse.phone.Declared.places(context) && !system.prefs.locationHintSeen &&
                 context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED,
         )
     }

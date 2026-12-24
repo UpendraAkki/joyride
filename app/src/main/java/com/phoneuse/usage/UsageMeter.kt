@@ -43,6 +43,9 @@ data class UsageMeter(
     val low: Boolean get() = !out && limit != null && (if (plan == Plan.FREE_TASKS) left == 1 else used >= limit * 0.9f)
 
     companion object {
+        /** Before the first task: all the free ones are still there. */
+        val FIRST = UsageMeter(Plan.FREE_TASKS, used = 0, limit = HostedPlan.TRIAL_TASKS)
+
         /**
          * What to show now. [hosted]: tasks run on our AI, whose count is [server]'s (null until it is known: no bar
          * rather than a guess). Otherwise [today] requests went out on the person's own key, and [quotaUntil] is when

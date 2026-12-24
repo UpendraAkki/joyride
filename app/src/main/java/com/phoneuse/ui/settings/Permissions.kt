@@ -12,6 +12,7 @@ import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import com.phoneuse.phone.Declared
 import com.phoneuse.phone.PhoneUseNotificationListener
 import com.phoneuse.service.PhoneUseAccessibilityService
 
@@ -29,7 +30,8 @@ data class PermissionStatus(
 
 /** The permission checklist of the settings screen: what is granted, and where to grant it. */
 object Permissions {
-    fun check(context: Context): List<PermissionStatus> = PermissionKey.entries.map { status(context, it) }
+    fun check(context: Context): List<PermissionStatus> =
+        PermissionKey.entries.filter { it != PermissionKey.ALL_FILES || Declared.files(context) }.map { status(context, it) }
 
     fun status(context: Context, key: PermissionKey): PermissionStatus = when (key) {
         PermissionKey.ACCESSIBILITY -> PermissionStatus(
@@ -94,8 +96,10 @@ object Permissions {
                 Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
                 Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
             )
-            PermissionKey.BATTERY -> listOf(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg),
+            // The one-tap dialog closes without a word where the build does not ask for its permission.
+            PermissionKey.BATTERY -> listOfNotNull(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
+                    .takeIf { Declared.has(context, "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS") },
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
             )
         }

@@ -22,6 +22,7 @@ import com.google.android.gms.location.GeofencingEvent
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import com.phoneuse.proactive.ProactiveReceiver
+import com.phoneuse.phone.Declared
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -31,7 +32,8 @@ import java.time.Instant
 /**
  * The routine scheduler's alarm: only the next due thing (a time routine, a reminder, a before-event run or the
  * daily calendar read) is set, with setExactAndAllowWhileIdle; when it rings, RoutineSystem.tick handles what is
- * due and sets the next. Exact needs USE_EXACT_ALARM (13+) or SCHEDULE_EXACT_ALARM (12–12L); inexact otherwise.
+ * due and sets the next. Exact needs SCHEDULE_EXACT_ALARM (12+; the person allows it from a card) or, in the debug
+ * build, USE_EXACT_ALARM (13+); inexact otherwise.
  */
 class RoutineScheduler(context: Context) {
     private val app = context.applicationContext
@@ -103,9 +105,9 @@ class RoutineScheduler(context: Context) {
 class RoutineGeofences(context: Context) {
     private val app = context.applicationContext
 
-    /** Whether Google Play services can run geofences on this device. */
+    /** Whether this build asks for the location in the background and Google Play services can run geofences here. */
     fun available(): Boolean = try {
-        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(app) == ConnectionResult.SUCCESS
+        Declared.places(app) && GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(app) == ConnectionResult.SUCCESS
     } catch (e: Exception) {
         false
     }
@@ -216,7 +218,9 @@ class RoutineBootReceiver : BroadcastReceiver() {
         // Geofences are gone after a reboot (and re-added after an update); a clock change keeps them.
         val force = when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> true
-            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> false
+            // Exact times were just allowed: the alarm that is set may still be an inexact one.
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> false
             else -> return
         }
         val done = goAsync()

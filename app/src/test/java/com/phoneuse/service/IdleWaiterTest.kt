@@ -1,5 +1,6 @@
 package com.phoneuse.service
 
+import com.phoneuse.BuildConfig
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -190,7 +191,7 @@ class IdleWaiterTest {
         val w = waiter()
         val t = launch {
             while (true) {
-                w.onEvent("com.phoneuse")
+                w.onEvent(BuildConfig.APPLICATION_ID)
                 delay(50)
             }
         }

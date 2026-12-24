@@ -239,7 +239,8 @@ data class StatCard(val label: String, val value: String, val delta: String? = n
  * the app does not have. [label] names it in Korean ("위치"); the button requests [permissions]. [settings] is
  * the settings page to open when they cannot be asked for (permanently denied, or nothing to request, such as
  * notifications below Android 13): [SETTINGS_NOTIFICATIONS], or null for the app's details page. A special access
- * that only a Settings screen grants has no permissions and names its screen: [SETTINGS_NOTIFICATION_LISTENER].
+ * that only a Settings screen grants has no permissions and names its screen: [SETTINGS_NOTIFICATION_LISTENER],
+ * [SETTINGS_EXACT_ALARM].
  */
 @Serializable
 @SerialName("permission")
@@ -253,6 +254,9 @@ data class PermissionCard(val label: String, val permissions: List<String>, val 
 
     companion object {
         const val SETTINGS_NOTIFICATIONS = "notifications"
+
+        /** "Alarms & reminders": reminders and timed routines on the minute. */
+        const val SETTINGS_EXACT_ALARM = "exact_alarm"
 
         /** Notification access (Settings › 알림 읽기), for the notification digest tools. */
         const val SETTINGS_NOTIFICATION_LISTENER = "notification_listener"

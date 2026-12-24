@@ -75,6 +75,12 @@ class CardsColumnTest {
         assertEquals(emptyList<Any>() to limit, CardsColumn.decode(CardsColumn.encode(emptyList(), limit)!!))
     }
 
+    @Test fun roundTripsAReplyThatNeedsAnAi() {
+        val needs = ReplyExtras(needsAi = true)
+        assertTrue(!needs.isEmpty)
+        assertEquals(emptyList<Any>() to needs, CardsColumn.decode(CardsColumn.encode(emptyList(), needs)!!))
+    }
+
     @Test fun roundTripsForgottenMemories() {
         val f = ForgottenMemory(12, "엄마 생신 11.20", kind = "PERSON", confidence = "SURE", date = "11월 20일", conversationId = 3, origin = "선물")
         val withForgot = ReplyExtras(forgotten = listOf(f))

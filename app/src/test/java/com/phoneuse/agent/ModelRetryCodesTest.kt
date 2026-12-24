@@ -32,8 +32,14 @@ class ModelRetryCodesTest {
         val e = ModelException(429, "You exceeded your current quota.", code = ModelException.QUOTA)
         assertTrue(ModelRetry.usageLimit(e))
         assertFalse(ModelRetry.shouldRetry(e, 0))
-        // The key's own limit says it resets, and that Pro keeps going now.
-        assertEquals("내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 하거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).", ModelRetry.message(e))
+        // The key's own limit says it resets; Pro is named only while it can be bought.
+        assertEquals("내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 해 주세요.", ModelRetry.message(e))
+        com.phoneuse.app.HostedPlan.overrideSales(true)
+        try {
+            assertEquals("내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 하거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).", ModelRetry.message(e))
+        } finally {
+            com.phoneuse.app.HostedPlan.overrideSales(null)
+        }
     }
 
     @Test fun aStreamThatBrokeAfterOutputIsRetriedOnce() {
@@ -44,7 +50,7 @@ class ModelRetryCodesTest {
 
     @Test fun ourServersCodesSayWhatToDo() {
         assertEquals("작업이 너무 길어져서 멈췄어요. 새 메시지로 다시 시작해 주세요.", ModelRetry.message(hosted(429, ModelException.HOSTED_TASK_TOO_LONG)))
-        assertEquals("플러스는 내 무료 Gemini 키로 실행돼요. 설정 > AI 모델에서 키를 넣거나 \"무료 키를 대신 받아 줘\"를 눌러 주세요.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
+        assertEquals("플러스는 내 무료 Gemini 키로 실행돼요. 받는 건 제가 도와드릴게요.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
         assertEquals("지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.", ModelRetry.message(hosted(402, ModelException.HOSTED_LIMIT)))
     }
 
@@ -55,10 +61,10 @@ class ModelRetryCodesTest {
             assertEquals("This task got too long, so it stopped. Start it again in a new message.", ModelRetry.message(hosted(429, ModelException.HOSTED_TASK_TOO_LONG)))
             // Out of free tries: the way on is the person's own free key, which the bot can fetch.
             assertEquals(
-                "Your free tries on our AI are used up. Tasks on your own free Gemini key are free, always: in Settings, tap \"Get my free key for me\" and I'll fetch it.",
+                "Your free tasks are used up. With your own free key from Google I can keep going, and I'll help you get it.",
                 ModelRetry.message(hosted(402, ModelException.HOSTED_TRIAL_OVER)),
             )
-            assertEquals("Plus runs on your own free Gemini key. Add it in Settings > AI model, or tap \"Get my free key for me\" there.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
+            assertEquals("Plus runs on your own free Gemini key, and I'll help you get it.", ModelRetry.message(hosted(402, ModelException.HOSTED_BYOK)))
         } finally {
             Lang.korean = before
         }

@@ -129,6 +129,14 @@ object HostedPlan {
 
     fun token(context: Context): String? = prefs(context).getString("token", null)
 
+    /** The random ID our server knows this install by, so a person can ask to have its records deleted; null before it has one. */
+    fun installId(context: Context): String? = token(context)?.let(::installIdOf)
+
+    internal fun installIdOf(token: String): String? = runCatching {
+        val payload = String(java.util.Base64.getUrlDecoder().decode(token.split('.')[1]))
+        Json.parseToJsonElement(payload).jsonObject["iid"]!!.jsonPrimitive.content
+    }.getOrNull()
+
     /**
      * Plus or Pro, as the server last said (kept, so it holds offline and right after a restart). Only gates the
      * extras (saving more shortcuts, routines); live tasks never ask.

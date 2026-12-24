@@ -219,6 +219,9 @@ class PhoneToolsTest {
         reminders.exact = false
         val r = run("remind_at", """{"time":"18:05","text":"버스"}""")
         assertTrue(r.output, r.output.startsWith("OK") && r.output.contains("a few minutes late"))
+        // A card to allow exact times, once a run.
+        assertEquals(PermissionCard.SETTINGS_EXACT_ALARM, (r.card as PermissionCard).settings)
+        assertNull(run("remind_at", """{"time":"18:07","text":"버스"}""").card)
         reminders.exact = true
         assertFalse(run("remind_at", """{"time":"18:06","text":"버스"}""").output.contains("a few minutes late"))
     }

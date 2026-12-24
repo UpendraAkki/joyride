@@ -81,22 +81,26 @@ internal object ModelRetry {
         )
         // They bought Plus: it runs on their own Gemini key, which is not pasted yet.
         e.code == ModelException.HOSTED_BYOK -> tr(
-            "Plus runs on your own free Gemini key. Add it in Settings > AI model, or tap \"Get my free key for me\" there.",
-            "플러스는 내 무료 Gemini 키로 실행돼요. 설정 > AI 모델에서 키를 넣거나 \"무료 키를 대신 받아 줘\"를 눌러 주세요.",
+            "Plus runs on your own free Gemini key, and I'll help you get it.",
+            "플러스는 내 무료 Gemini 키로 실행돼요. 받는 건 제가 도와드릴게요.",
         )
         e.code == ModelException.HOSTED_SETUP_LIMIT -> tr(
-            "I can't fetch the key for you again. Open aistudio.google.com/apikey, copy your key, and paste it in Settings > AI model.",
-            "키를 다시 대신 받을 수 없어요. aistudio.google.com/apikey에서 키를 복사해 설정 > AI 모델에 붙여 넣어 주세요.",
+            "I can't open that page for you again. Go to aistudio.google.com/apikey, copy your key, and paste it in Settings > Your AI.",
+            "그 페이지를 다시 대신 열 수 없어요. aistudio.google.com/apikey에서 키를 복사해 설정 > 내 AI에 붙여 넣어 주세요.",
         )
         e.code == ModelException.HOSTED_TRIAL_OVER -> tr(
-            "Your free tries on our AI are used up. Tasks on your own free Gemini key are free, always: in Settings, tap \"Get my free key for me\" and I'll fetch it.",
-            "우리 AI 무료 체험을 다 썼어요. 내 무료 Gemini 키로 하는 작업은 언제나 무료예요: 설정에서 \"무료 키를 대신 받아 줘\"를 누르면 받아 올게요.",
+            "Your free tasks are used up. With your own free key from Google I can keep going, and I'll help you get it.",
+            "무료 작업을 다 썼어요. Google에서 받는 내 무료 키를 넣으면 계속할 수 있고, 받는 건 제가 도와드릴게요.",
         )
         e.code == ModelException.HOSTED_LIMIT -> tr(
             "You've used all the tasks your plan includes for now. See Plans in Settings to keep going.",
             "지금 요금제에 포함된 작업을 모두 썼어요. 계속하려면 설정의 요금제를 확인해 주세요.",
         )
-        // The key's own limit (Gemini's free tier per day, or an OpenAI key's quota): Pro keeps going on our AI.
+        // The key's own limit (Gemini's free tier per day, or an OpenAI key's quota): once on sale, Pro keeps going on our AI.
+        e.code == ModelException.QUOTA && com.phoneuse.app.HostedPlan.sales.value != true -> tr(
+            "Your key reached its usage limit. Try again after it resets.",
+            "내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 해 주세요.",
+        )
         e.code == ModelException.QUOTA -> tr(
             "Your key reached its usage limit. Try again after it resets, or keep going now on our AI with Pro (Settings > Plans).",
             "내 키가 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 하거나, 지금 프로로 우리 AI에서 계속할 수 있어요 (설정 > 요금제).",

@@ -46,7 +46,8 @@ data class ForgottenMemory(
  * What an assistant reply carries besides text, steps and cards: how many web searches it ran, the web [sources]
  * its text cites, what each search asked ([searchDetails]), a one-line [notice] from the app (e.g. fast mode was turned off), the
  * memories the prompt used for it (purple chips above the answer), the ones it saved ("기억했어요 · … [취소]"),
- * the ones it forgot ("잊었어요 · … [되돌리기]") and whether it is the ChatGPT plan's usage limit ("Manage usage").
+ * the ones it forgot ("잊었어요 · … [되돌리기]"), whether it is the ChatGPT plan's usage limit ("Manage usage") and
+ * whether the task stopped for want of an AI ([needsAi]: "Get my free key").
  */
 data class ReplyExtras(
     val webSearches: Int = 0,
@@ -57,10 +58,11 @@ data class ReplyExtras(
     val forgotten: List<ForgottenMemory> = emptyList(),
     val planUsageLimit: Boolean = false,
     val searchDetails: List<SearchDetail> = emptyList(),
+    val needsAi: Boolean = false,
 ) {
     val isEmpty: Boolean
         get() = webSearches <= 0 && sources.isEmpty() && searchDetails.isEmpty() && notice.isNullOrBlank() && usedMemories.isEmpty() &&
-            remembered.isEmpty() && forgotten.isEmpty() && !planUsageLimit
+            remembered.isEmpty() && forgotten.isEmpty() && !planUsageLimit && !needsAi
 
     val usedMemoryIds: List<Long> get() = usedMemories.map { it.id }
 

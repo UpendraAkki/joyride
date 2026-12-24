@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">DoThis bot가 화면을 읽고 대신 조작합니다.</string>
+    <string name="accessibility_service_description">DoThis bot는 접근성 기능으로 부탁하신 일을 대신 합니다. 직접 시작한 작업(또는 설정해 둔 루틴)이 진행되는 동안에만 화면을 읽고, 앱에서 누르고 입력하고 스크롤합니다. 각 단계를 정하려고 화면 내용을 선택하신 AI로 보내며, 팔거나 광고에 쓰지 않습니다. 결제와 보안 변경은 항상 직접 눌러 확인해야 진행합니다. 보내기와 삭제도 정확히 그렇게 부탁하신 경우가 아니면 먼저 물어봅니다.</string>
+    <string name="tile_point_label">가리켜서 묻기</string>
     <!-- 홈 화면 위젯 -->
     <string name="widget_ask_label">물어보기 바</string>
     <string name="widget_ask_description">글이나 말로 할 일을 맡기고, 지금 물어볼 만한 것을 추천받아요</string>

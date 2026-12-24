@@ -170,6 +170,9 @@ class Handler(BaseHTTPRequestHandler):
         names = {t["function"]["name"] for t in request.get("tools") or []}
         task = self.headers.get("X-Task-Id") or "none"
         if "open_app" in names:
+            if task not in used and len(used) >= LIMIT:
+                note("used up")
+                return self.answer({"error": "limit", **self.usage()}, 402)
             used.add(task)
             (name, arguments), wait = next_call(task, request["messages"])
             note("call", f"{name} {json.dumps(arguments)[:120]}")

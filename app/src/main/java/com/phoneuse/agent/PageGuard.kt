@@ -1,5 +1,6 @@
 package com.phoneuse.agent
 
+import com.phoneuse.BuildConfig
 import com.phoneuse.model.InputItem
 import com.phoneuse.screen.CompressedScreen
 
@@ -54,7 +55,7 @@ internal object PageGuard {
      */
     private val SYSTEM = setOf(
         "android", "com.android.systemui", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
-        "com.android.packageinstaller", "com.google.android.packageinstaller", "com.phoneuse",
+        "com.android.packageinstaller", "com.google.android.packageinstaller", BuildConfig.APPLICATION_ID,
         "com.android.settings", "com.google.android.gms",
     )
 

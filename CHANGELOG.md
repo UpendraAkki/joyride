@@ -4,6 +4,16 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+- A new home: one question, three tasks that start with a tap, and one big **Live** button at the bottom that is easy to reach.
+- A new first run: see one real task done on your own phone first, then get your own free Gemini key with the app's help, then start.
+- Three free tasks work with nothing to set up, also for someone who skips the first run. When they are used up, the chat offers **Get my free key** right there.
+- A usage bar on the home, in Settings and in Usage shows how much is used and moves after every task.
+- Settings is one short page. **Your AI** and **More settings** hold the rest, and **Privacy** shows what the app reads, what it sends and what stays on the phone, with your install ID.
+- New motion throughout, and far less work while nothing moves: the glow, the cursor and the button only draw when something changes.
+- If the app stopped by accident, the next start offers to send a short report by email. It holds the phone's model and the place in the code, never your chats or your screen, and you see it before it goes.
+- The app you install asks for fewer permissions: all files, photos, the location while the app is closed and running in the background without limits are gone. Tasks with files and photos go through the Files and Photos apps instead. Routines for a place, or for one Wi-Fi by its name, need the developer build.
+- Reminders and timed routines ask for **Alarms & reminders** when the phone doesn't allow it yet, so they come right on time.
+
 - OpenCode Go and Zen work as an **Other (OpenAI-compatible)** server. A chat request now carries the per-conversation `x-opencode-session` header those gateways require, so it answers instead of failing with `400 MissingSessionID`.
 - Tap the search summary under an answer to see the queries and cited pages. Searches with the same queries share a heading. Pages already listed on a results card stay on the card. When there are no other citations, the summary shows just the search count and opens the queries if available. When the sheet lists pages, the source count includes all distinct citations in the answer. Pages without a matching search appear under "Sources cited". (#36)
 - Source links on results cards now open even when the address starts with uppercase `HTTPS://`. A link without a title shows its site name.

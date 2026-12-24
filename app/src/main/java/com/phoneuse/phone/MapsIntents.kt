@@ -1,5 +1,6 @@
 package com.phoneuse.phone
 
+import com.phoneuse.BuildConfig
 import com.phoneuse.i18n.tr
 import android.content.Context
 import android.content.Intent
@@ -35,7 +36,7 @@ object MapsIntents {
 
     fun routeTarget(lat: Double, lng: Double, name: String, mode: Mode = Mode.TRANSIT, installed: (String) -> Boolean): Target = when {
         installed(NAVER) -> Target(
-            "nmap://route/${mode.naver}?dlat=$lat&dlng=$lng&dname=${encode(name)}&appname=com.phoneuse",
+            "nmap://route/${mode.naver}?dlat=$lat&dlng=$lng&dname=${encode(name)}&appname=${BuildConfig.APPLICATION_ID}",
             NAVER,
         )
         installed(KAKAO) -> Target("kakaomap://route?ep=$lat,$lng&by=${mode.kakao}", KAKAO)

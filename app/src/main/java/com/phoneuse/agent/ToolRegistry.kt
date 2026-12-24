@@ -1,5 +1,7 @@
 package com.phoneuse.agent
 
+import com.phoneuse.phone.Declared
+
 /**
  * The agent's tool modules, in the order their tools appear in the model's tool list. That list is part of the
  * prompt and its cache (pinned by ToolSpecsPinTest), so reordering it costs every user a cold cache: add a new
@@ -17,7 +19,8 @@ internal object ToolRegistry {
         )
         return listOfNotNull(
             d.screen,
-            FileModule(d.files, d.confirming),
+            // Left out where the build does not ask for all files (unit tests have no context and keep it).
+            FileModule(d.files, d.confirming).takeIf { d.context == null || Declared.files(d.context) },
             UserModule(d.gate),
             MemoryModule(d.memory, d.confirming) { d.historyTainted || d.runTainted() },
             phone,

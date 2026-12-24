@@ -74,6 +74,9 @@ class SettingsStore internal constructor(
         prefs[AUTH_MODE]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } ?: AuthMode.CHATGPT
     }
 
+    /** No AI was ever chosen here: a new install whose first task hasn't run yet. */
+    val noAiChosen: Flow<Boolean> = store.data.map { it[AUTH_MODE] == null }
+
     val apiKey: Flow<String> = store.data
         .onStart { migratePlaintextApiKey() }
         .map { prefs -> prefs[secretKey(KEY_API)]?.let { openSecret(it) } ?: "" }

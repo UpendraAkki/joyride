@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What only the developer's build asks for on top of the main manifest. Google Play keeps these for file managers,
+     galleries, alarm clocks and the like, so the build people install does without them: phone.Declared leaves out the
+     tools that need them, and the agent does the same work through the phone's own apps. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- File tools: list, move and tidy folders without a file manager app. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <!-- Photo tools; asked for only when they are first used. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <!-- Place routines (geofences); asked for separately after location, only when a place routine is made. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Exact alarms without asking, on 13 and later. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- The one-tap "let it run in the background" dialog instead of the list in Settings. -->
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
+
+</manifest>

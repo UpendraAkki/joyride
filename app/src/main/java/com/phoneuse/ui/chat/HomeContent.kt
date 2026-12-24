@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -44,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.phoneuse.app.HostedPlan
 import com.phoneuse.i18n.tr
 import com.phoneuse.proactive.NudgeAction
 import com.phoneuse.proactive.NudgeLog
@@ -60,6 +58,8 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.enter
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.theme.squeeze
+import com.phoneuse.ui.usage.rememberUsageMeter
+import com.phoneuse.usage.UsageMeter
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 
@@ -72,15 +72,6 @@ data class QuickAction(
     /** Board UnfoldedHome's one-row label. */
     val short: String = label,
     val note: String = "",
-)
-
-val QUICK_ACTIONS get() = listOf(
-    QuickAction(tr("Find nearby", "근처 찾기"), tr("Find a pharmacy that's open nearby", "근처에 문 연 약국 찾아줘"), { PuIcons.Pin }, accent = true, short = tr("Nearby", "근처")),
-    QuickAction(tr("When to go?", "언제 나가?"), tr("I'm meeting at Gangnam Station at 7. When should I leave?", "7시에 강남역 약속인데 언제 나가야 돼?"), { PuIcons.Route }, short = tr("Directions", "길찾기")),
-    QuickAction(tr("Find photos", "사진 찾기"), tr("Sort today's photos into folders by date", "오늘 찍은 사진 날짜별 폴더로 정리해줘"), { PuIcons.Photo }, short = tr("Photos", "사진")),
-    QuickAction(tr("Sum up alerts", "알림 요약"), tr("Summarize my unread notifications", "안 읽은 알림 요약해줘"), { PuIcons.Lines }, short = tr("Alerts", "알림")),
-    QuickAction(tr("Add event", "일정 넣기"), tr("Add a dentist appointment tomorrow at 3 PM", "내일 오후 3시 치과 일정 넣어줘"), { PuIcons.Calendar }, short = tr("Events", "일정")),
-    QuickAction(tr("Tidy files", "파일 정리"), tr("Tidy up my Downloads folder", "다운로드 폴더 정리해줘"), { PuIcons.Folder }, short = tr("Files", "파일")),
 )
 
 /** From this width the home takes board UnfoldedHome's layout (the unfolded two-pane chat column). */
@@ -191,8 +182,7 @@ fun HomeContent(
 
                 if (editing) return@content
                 // On the free tasks: three that show what the bot can do on any phone.
-                val usage by HostedPlan.usage.collectAsState()
-                val trial = usage?.plan == "trial"
+                val trial = rememberUsageMeter()?.plan == UsageMeter.Plan.FREE_TASKS
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     (if (trial) DEMOS else SUGGESTIONS).forEachIndexed { i, qa ->
                         TaskCard(qa, TASK_COLORS[i % TASK_COLORS.size], Modifier.enter(i + 3)) { onRun(qa) }
@@ -249,7 +239,7 @@ internal val DEMOS get() = listOf(
     ),
 )
 
-private val SUGGESTIONS get() = listOf(
+internal val SUGGESTIONS get() = listOf(
     QuickAction(
         tr("Catch me up", "밀린 알림 정리"),
         tr("Go through my unread notifications and tell me only what matters", "안 읽은 알림을 살펴보고 중요한 것만 알려줘"),

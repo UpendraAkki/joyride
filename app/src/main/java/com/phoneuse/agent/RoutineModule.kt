@@ -21,13 +21,16 @@ import kotlinx.serialization.json.doubleOrNull
 /**
  * What make_routine may use. [places] geocodes a place name; [memories] are searched first for a PLACE memory
  * ("회사는 강남구 테헤란로 152"). [permissionFor] is the first permission the routine still needs.
- * [placesSupported] is false without Google Play services: place routines cannot work on this device.
+ * [placesSupported] is false where place routines cannot work: no Google Play services, or a build that does not
+ * ask for the location in the background. [wifiNames]: whether one Wi-Fi can be told from another (that name is
+ * location data too).
  */
 class RoutineAccess(
     val places: PlaceSearch?,
     val memories: MemoryStore?,
     val permissionFor: (Routine) -> PermissionCard? = { null },
     val placesSupported: Boolean = true,
+    val wifiNames: Boolean = true,
 )
 
 /**
@@ -47,8 +50,11 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
         var placeFrom: String? = null
         var placeAddress: String? = null
         val trigger = raw["trigger"] as? JsonObject
+        if (!a.wifiNames && trigger != null && trigger.text("kind")?.lowercase() == "wifi" && !trigger.text("detail").isNullOrBlank()) {
+            return fail("Not available on this device: the app cannot tell which Wi-Fi it is, so only connecting to any Wi-Fi can start a routine. Tell the user so, and ask whether any Wi-Fi or a time would do.")
+        }
         if (trigger != null && trigger.text("type")?.lowercase() == "place") {
-            if (!a.placesSupported) return fail("Not available on this device: place routines need Google Play services. Tell the user so and suggest another trigger (a time, for example).")
+            if (!a.placesSupported) return fail("Not available on this device: routines for a place cannot run here. Tell the user so and suggest another trigger (a time, for example).")
             if (trigger.number("lat") == null || trigger.number("lng") == null) {
                 val name = trigger.text("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return fail("Routine error: trigger.name is empty")
                 val found = PlaceResolver(a.places, a.memories).resolve(name) ?: return fail(

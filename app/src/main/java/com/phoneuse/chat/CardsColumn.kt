@@ -32,6 +32,7 @@ object CardsColumn {
         val forgotten: List<ForgottenMemory> = emptyList(),
         val planUsageLimit: Boolean = false,
         val searchDetails: List<SearchDetail> = emptyList(),
+        val needsAi: Boolean = false,
     )
 
     /** Null when there is nothing to store, so the column stays NULL. */
@@ -54,6 +55,7 @@ object CardsColumn {
                         forgotten = extras.forgotten,
                         planUsageLimit = extras.planUsageLimit,
                         searchDetails = extras.searchDetails,
+                        needsAi = extras.needsAi,
                     ),
                 ),
             )
@@ -84,6 +86,7 @@ object CardsColumn {
             forgotten = stored.forgotten,
             planUsageLimit = stored.planUsageLimit,
             searchDetails = stored.searchDetails,
+            needsAi = stored.needsAi,
         )
     }
 }

@@ -15,21 +15,24 @@ class HomeAndModelCopyTest {
     }
 
     @Test
-    fun homeTileLabelsFitOneLineOnAPhone() {
-        // A phone tile at 411dp (1080x2400, 420dpi) has 93dp for 14sp text, and "When to leave?" (14 characters)
-        // measured 94dp. A longer label still shows in full, but it wraps and makes its row of tiles taller.
+    fun theHomesTasksFitTheirCard() {
+        // A card on a 360dp phone has 200dp for its words: the label may take two lines, the note two.
         for (korean in listOf(false, true)) {
             Lang.korean = korean
-            for (action in QUICK_ACTIONS) assertTrue(action.label, action.label.length <= 13)
+            for (task in DEMOS + SUGGESTIONS) {
+                assertTrue(task.label, task.label.length <= 30)
+                assertTrue(task.note, task.note.isNotEmpty() && task.note.length <= 48)
+                assertTrue(task.prompt, task.prompt.isNotBlank())
+            }
         }
     }
 
     @Test
-    fun homeTileLabelsFollowTheLanguage() {
+    fun theHomesTasksFollowTheLanguage() {
         Lang.korean = false
-        assertEquals("Sum up alerts", QUICK_ACTIONS[3].label)
+        assertEquals("Why is my phone slow?", DEMOS[0].label)
         Lang.korean = true
-        assertEquals("알림 요약", QUICK_ACTIONS[3].label)
+        assertEquals("폰이 왜 느릴까?", DEMOS[0].label)
     }
 
     @Test

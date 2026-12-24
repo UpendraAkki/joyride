@@ -8,6 +8,9 @@
 -keep class com.phoneuse.** { *; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
 
+# A crash report names the line it happened on.
+-keepattributes SourceFile, LineNumberTable
+
 # Map tiles.
 -keep class org.osmdroid.** { *; }
 -dontwarn org.osmdroid.**
