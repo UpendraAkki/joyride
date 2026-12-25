@@ -27,7 +27,7 @@ MAX_CALLS_PER_SETUP_TASK = "80"
 # (once the Play products exist, which needs the Play payments profile), or "web,play". The app then shows the plans and
 # the free limits (3 shortcuts, no phone routines). Anything else is early access: no plans, no limits, own key free.
 # The app reads it from GET /v1/config at start, so changing it needs a deploy, not an app update.
-SALES = "closed"
+SALES = "web"
 # The web checkout (README, "Web shop"): our product IDs and the ones Dodo Payments gave them, and Dodo's page where
 # buyers sign in with their email. A product that got a new ID there keeps its old one here, before the new one, or
 # whoever bought it loses it. Try it out on a server of its own first (wrangler.test.toml), never here.

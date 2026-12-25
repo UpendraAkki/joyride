@@ -287,9 +287,12 @@ object StoragePrefs {
 
     @Composable
     fun keepDays(context: Context): androidx.compose.runtime.State<Int> {
-        if (keep.value == null) keep.value = prefs(context).getInt(KEEP, 30)
-        return androidx.compose.runtime.produceState(keep.value ?: 30) { keep.collect { if (it != null) value = it } }
+        val saved = androidx.compose.runtime.remember { savedDays(context) }
+        return androidx.compose.runtime.produceState(saved) { keep.collect { if (it != null) value = it } }
     }
+
+    /** The choice made in this run of the app, or the stored one. */
+    private fun savedDays(context: Context): Int = keep.value ?: prefs(context).getInt(KEEP, 30)
 
     fun setKeepDays(context: Context, days: Int) {
         prefs(context).edit().putInt(KEEP, days).apply()

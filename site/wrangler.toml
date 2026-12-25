@@ -19,4 +19,4 @@ html_handling = "none"
 # Where the newest published release is: its files are what the page offers, so a new version needs no deploy here.
 RELEASES = "https://github.com/UpendraAkki/joyride/releases"
 # The release key's certificate (SHA-256, with or without colons): lets dothis.bot/do?t=... open the app directly.
-CERT_SHA256 = ""
+CERT_SHA256 = "2e1eb56c0b9ab745c49375c9f4a1e183de4594be9ca18262d194b6c0c33c7441"

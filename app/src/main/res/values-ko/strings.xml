@@ -41,4 +41,5 @@
     <string name="widget_memory_preview_1">엄마 생일은 3월 12일</string>
     <string name="widget_memory_preview_2">회사는 강남역 근처</string>
     <string name="widget_memory_preview_count">24개 저장됨</string>
+    <string name="tile_voice_label">음성으로 시키기</string>
 </resources>
