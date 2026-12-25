@@ -66,6 +66,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -457,6 +459,14 @@ fun KeySheet() {
     val scope = rememberCoroutineScope()
     val open = !inline && (asked || (state.phase != KeySetup.Phase.IDLE && state.phase != KeySetup.Phase.RUNNING))
     if (!open) return
+    // The page under it lets go of the keyboard first: a sheet that opens while the keyboard is still closing is laid
+    // out as if it were up, and was seen to close by itself at the next tap.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) {
+        focus.clearFocus()
+        keyboard?.hide()
+    }
     // A window of its own starts with the phone's text size, not with the one set in the app.
     val textSize = LocalDensity.current
     ModalBottomSheet(
