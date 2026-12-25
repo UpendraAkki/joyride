@@ -123,6 +123,14 @@
   .chips button[aria-pressed=true] { background: #fff; color: var(--ink); }
   .stage small { font-size: 14px; color: #DDE7FF; }
 
+  /* The film: wide on a computer, tall on a phone. Nothing but its cover loads before the tap. */
+  .film { padding-bottom: 0; }
+  .film h2 { margin-bottom: 36px; }
+  .film video { display: block; width: 100%; height: auto; border-radius: 34px; background: var(--blue); border: 3px solid var(--ink); box-shadow: 0 8px 0 var(--ink); }
+  .film .tall { display: none; max-width: 400px; margin-inline: auto; }
+  .film .note { margin-top: 26px; }
+  @media (max-width: 640px) { .film .wide { display: none; } .film .tall { display: block; } }
+
   /* Steps */
   .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin: 48px 0 36px; list-style: none; }
   .steps li { background: var(--lilac); border-radius: 34px; padding: 30px 28px 32px; }
@@ -263,6 +271,15 @@
 </header>
 
 <main>
+<section class="film" id="film">
+  <div class="wrap">
+    <h2>See it in 37 seconds.</h2>
+    <video class="wide" controls playsinline preload="none" width="1280" height="720" poster="/phone/film-wide.jpg" src="/phone/film-wide.mp4" aria-label="DoThis bot makes the text on a phone bigger, then sends a message after a yes"></video>
+    <video class="tall" controls playsinline preload="none" width="720" height="1280" poster="/phone/film-tall.jpg" src="/phone/film-tall.mp4" aria-label="DoThis bot makes the text on a phone bigger, then sends a message after a yes"></video>
+    <p class="note">The steps play faster than on a real phone, and Priya is an example. Music: <a href="https://www.jamendo.com/track/1670486" rel="noopener">"Upbeat Corporate"</a> by Soundrider/Dope, <a href="https://creativecommons.org/licenses/by/3.0/" rel="noopener">CC BY 3.0</a>, edited. <a href="/phone/film-credits.txt">All sound credits</a></p>
+  </div>
+</section>
+
 <section id="get">
   <div class="wrap">
     <h2>On your phone in a minute.</h2>

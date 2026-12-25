@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import site, { fill, readRelease, withCard } from "../../site/src/worker";
+import site, { fill, part, readRelease, withCard } from "../../site/src/worker";
 import live from "../wrangler.toml?raw";
 import test from "../wrangler.test.toml?raw";
 import prices from "../prices.json";
@@ -65,6 +65,15 @@ describe("dothis.bot", () => {
       expect(page.match(/property="og:image" content="https:\/\/dothis\.bot\/phone\/share\.png"/g)).toHaveLength(1);
       expect(page).toContain("summary_large_image");
     }
+  });
+
+  it("gives a film in the parts a player asks for", async () => {
+    const film = () => new Response("0123456789", { headers: { "content-type": "video/mp4" } });
+    for (const [range, status, body, at] of [[null, 200, "0123456789", null], ["bytes=0-1", 206, "01", "bytes 0-1/10"], ["bytes=7-", 206, "789", "bytes 7-9/10"], ["bytes=-2", 206, "89", "bytes 8-9/10"], ["bytes=4-99", 206, "456789", "bytes 4-9/10"], ["bytes=20-", 416, "", "bytes */10"], ["junk", 200, "0123456789", null]] as const) {
+      const res = await part(film(), range);
+      expect([res.status, await res.text(), res.headers.get("content-range")]).toEqual([status, body, at]);
+    }
+    expect((await get("/phone/film-wide.mp4", { headers: { range: "bytes=0-4" } })).status).toBe(206);
   });
 
   it("charges what the page says", () => {

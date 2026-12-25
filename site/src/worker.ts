@@ -103,6 +103,22 @@ async function team(url: URL): Promise<Response> {
   return new Response(html, { status: page.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=0, must-revalidate" } });
 }
 
+/** One part of a file. Safari plays a film only from a server that can give it in parts. */
+export async function part(file: Response, range: string | null): Promise<Response> {
+  const headers = new Headers(file.headers);
+  headers.set("accept-ranges", "bytes");
+  const asked = file.status === 200 && /^bytes=(\d*)-(\d*)$/.exec(range ?? "");
+  if (!asked || (!asked[1] && !asked[2])) return new Response(file.body, { status: file.status, headers });
+  const all = await file.arrayBuffer();
+  const size = all.byteLength;
+  const from = asked[1] ? Number(asked[1]) : Math.max(0, size - Number(asked[2]));
+  const to = asked[1] && asked[2] ? Math.min(Number(asked[2]), size - 1) : size - 1;
+  if (from > to) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  headers.set("content-range", `bytes ${from}-${to}/${size}`);
+  headers.set("content-length", String(to - from + 1));
+  return new Response(all.slice(from, to + 1), { status: 206, headers });
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -125,12 +141,14 @@ export default {
       return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${at}</urlset>`, { headers: { "content-type": "application/xml" } });
     }
     if (path.startsWith("/phone/")) {
-      const file = await env.ASSETS.fetch(req);
+      // The whole file: part() cuts it, so a range must not reach the store as well.
+      const file = await env.ASSETS.fetch(path.endsWith(".mp4") ? new Request(req.url, { method: req.method }) : req);
       const headers = new Headers(file.headers);
       headers.set("cache-control", "public, max-age=86400");
       // The thank-you page of a payment, on api.thee.bot, uses the same font.
       headers.set("access-control-allow-origin", "*");
-      return new Response(file.body, { status: file.status, headers });
+      const out = new Response(file.body, { status: file.status, headers });
+      return path.endsWith(".mp4") && req.method === "GET" ? part(out, req.headers.get("range")) : out;
     }
     const page = PAGES[path];
     if (!page) return fetch(req);
