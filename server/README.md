@@ -101,6 +101,8 @@ receipt. The code is `src/dodo.ts`. We keep no email and nothing about how peopl
    `{"IN":{"currency":"INR","dothis_plus_yearly":2499,"dothis_own_it":4999}}`. The app shows US dollars for every country
    that is not listed.
 4. Try all of it on a server of its own first, see below.
+   `node scripts/shop.mjs live` makes the products, the rupee prices and the webhook from `prices.json`, and prints the
+   values for step 5. `node scripts/go-live.mjs` then gives the server its keys.
 5. `wrangler.toml`: `DODO_PRODUCTS = "dothis_plus_monthly=pdt_...,dothis_plus_yearly=pdt_...,..."`, `DODO_PORTAL` = the
    customer portal's login page, `SALES = "web"`.
 6. Webhook: address `https://api.thee.bot/v1/webhooks/dodo`, events `payment.succeeded`, `refund.succeeded`, all
@@ -115,7 +117,7 @@ second one, `wrangler.test.toml`, with its own database:
 
 1. `npx wrangler d1 create dothis-test`, paste the `database_id` into `wrangler.test.toml`, then
    `npx wrangler d1 migrations apply dothis-test --remote -c wrangler.test.toml`.
-2. In Dodo's test mode: the five products and the webhook, with the address of the test server
+2. In Dodo's test mode: the six products and the webhook, with the address of the test server
    (`https://dothis-api-test.<your-subdomain>.workers.dev/v1/webhooks/dodo`). Its product IDs go into `wrangler.test.toml`.
 3. `npx wrangler secret put <NAME> -c wrangler.test.toml` for `GEMINI_API_KEY`, `TOKEN_SECRET` (another one than the live
    server's), `DODO_API_KEY` and `DODO_WEBHOOK_SECRET` (the test ones), then `npx wrangler deploy -c wrangler.test.toml`.
