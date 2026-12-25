@@ -24,7 +24,7 @@ import com.phoneuse.share.TaskLinks
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 
-/** "Share task": sends the request that started [reply] as a thee.bot link. Only the request, never the answer. */
+/** "Share task": sends the request that started [reply] as a dothis.bot link. Only the request, never the answer. */
 @Composable
 internal fun ShareTaskButton(messages: List<ChatMessage>, reply: ChatMessage) {
     val context = LocalContext.current

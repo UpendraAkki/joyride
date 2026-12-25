@@ -1,0 +1,70 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import site, { fill, readRelease } from "../../site/src/worker";
+import live from "../wrangler.toml?raw";
+import test from "../wrangler.test.toml?raw";
+import prices from "../prices.json";
+import home from "../../site/public/index.html?raw";
+import terms from "../../site/public/terms.html?raw";
+
+const RELEASE = { version: "1.2.0", size: 14_200_000, sha256: "a".repeat(64), date: "2026-12-26" };
+const env = {
+  ASSETS: { fetch: async (r: Request) => new Response(`asset ${new URL(r.url).pathname} {{VERSION}}`) },
+  RELEASES: "https://github.test/releases",
+};
+const get = (path: string, init?: RequestInit) => site.fetch(new Request("https://dothis.bot" + path, init), env);
+
+/** What the outside answers, and what was asked for. */
+function outside(release: unknown = RELEASE) {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (r: string | Request) => {
+    const url = typeof r === "string" ? r : r.url;
+    asked.push(url);
+    if (url.endsWith("/latest/download/latest.json")) return release ? Response.json(release) : new Response("", { status: 404 });
+    if (url.endsWith("/DoThis-bot.apk")) return new Response("the app");
+    return new Response('older <a class="logo" href="/"> site');
+  });
+  return asked;
+}
+afterEach(() => vi.unstubAllGlobals());
+
+describe("dothis.bot", () => {
+  it("offers the newest version by itself", async () => {
+    const asked = outside();
+    expect(await (await get("/")).text()).toBe("asset /index.html 1.2.0");
+    const file = await get("/download");
+    expect(asked.at(-1)).toBe("https://github.test/releases/download/v1.2.0/DoThis-bot.apk");
+    expect(file.headers.get("content-disposition")).toContain("DoThis-bot.apk");
+    expect(await file.text()).toBe("the app");
+  });
+
+  it("says so while there is no version, and never gives a broken file", async () => {
+    outside(null);
+    expect((await get("/download")).headers.get("location")).toBe("https://dothis.bot/#get");
+    expect((await get("/latest.json")).status).toBe(404);
+    expect(fill(home, null, "IN")).toContain('data-state="soon"');
+    for (const bad of [{}, { ...RELEASE, version: "1.0/../x" }, { ...RELEASE, sha256: "x" }, { ...RELEASE, size: 0 }]) expect(readRelease(bad)).toBeNull();
+  });
+
+  it("leaves the older product's addresses alone", async () => {
+    const asked = outside();
+    for (const path of ["/release/manifest.json", "/api/verify", "/odds", "/site.css", "/favicon.svg"]) await get(path);
+    await get("/api/install", { method: "POST", body: "{}" });
+    await get("/", { method: "POST", body: "{}" });
+    expect(asked.map((u) => new URL(u).pathname)).toEqual(["/release/manifest.json", "/api/verify", "/odds", "/site.css", "/favicon.svg", "/api/install", "/"]);
+    expect(await (await get("/team")).text()).toContain('href="/team"');
+  });
+
+  it("shows rupees in India and dollars elsewhere, with nothing left to fill in", () => {
+    expect(fill("{{FREE}} {{PACK}} {{PRO_YEAR}}", RELEASE, "IN")).toBe("₹0 ₹199 ₹6,499");
+    expect(fill("{{FREE}} {{PACK}} {{OWN}}", RELEASE, "DE")).toBe("$0 $2.99 $99");
+    for (const page of [home, terms]) expect(fill(page, RELEASE, undefined)).not.toMatch(/\{\{/);
+  });
+
+  it("charges what the page says", () => {
+    for (const toml of [live, test]) {
+      const rupees = JSON.parse(/WEB_PRICES = '(.*)'/.exec(toml)![1]).IN;
+      for (const [id, p] of Object.entries(prices)) if (typeof p === "object") expect(rupees[id]).toBe(p.inr / 100);
+      for (const id of Object.keys(prices)) if (id !== "note") expect(toml).toContain(`${id}=pdt_`);
+    }
+  });
+});

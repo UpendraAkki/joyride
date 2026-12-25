@@ -1,0 +1,22 @@
+# The app's page on dothis.bot. From the server folder: npm run site:deploy
+#
+# dothis.bot also belongs to another worker (dothis-site, the AI team for startups), as its custom domain. This one stands
+# in front of it: it answers the app's own addresses and hands everything else on (src/worker.ts).
+name = "dothis-app-site"
+main = "src/worker.ts"
+compatibility_date = "2024-12-01"
+account_id = "9352cf03e38b96ca848d2b3a55819885"
+workers_dev = false
+routes = [{ pattern = "dothis.bot/*", zone_name = "dothis.bot" }]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+
+[vars]
+# Where the newest published release is: its files are what the page offers, so a new version needs no deploy here.
+RELEASES = "https://github.com/UpendraAkki/joyride/releases"
+# The release key's certificate (SHA-256, with or without colons): lets dothis.bot/do?t=... open the app directly.
+CERT_SHA256 = ""

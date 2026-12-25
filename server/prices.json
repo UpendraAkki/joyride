@@ -1,0 +1,9 @@
+{
+  "note": "What people pay in the web shop, tax included: US cents, and paise for India. Read by scripts/shop.mjs and by the page on dothis.bot.",
+  "dothis_pack_60": { "usd": 299, "inr": 19900 },
+  "dothis_own_it": { "usd": 9900, "inr": 49900 },
+  "dothis_plus_monthly": { "usd": 799, "inr": 14900 },
+  "dothis_plus_yearly": { "usd": 5999, "inr": 39900 },
+  "dothis_pro_monthly": { "usd": 1999, "inr": 59900 },
+  "dothis_pro_yearly": { "usd": 14999, "inr": 649900 }
+}

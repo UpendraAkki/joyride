@@ -28,7 +28,7 @@ jobs:
       - name: Download the release files
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern DoThis-bot.apk --pattern DoThis-bot.apk.sha256
+            --pattern DoThis-bot.apk --pattern DoThis-bot.apk.sha256 --pattern latest.json
 
       - name: Checksum file matches the APK
         run: sha256sum --check --strict DoThis-bot.apk.sha256
@@ -50,3 +50,21 @@ jobs:
             | sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p")"
           echo "versionName: $version, tag: $TAG"
           test "v$version" = "$TAG"
+
+      - name: dothis.bot offers this very file
+        run: |
+          test "v$(jq -r .version latest.json)" = "$TAG"
+          test "$(jq -r .sha256 latest.json)  DoThis-bot.apk" = "$(cat DoThis-bot.apk.sha256)"
+          test "$(jq -r .size latest.json)" = "$(stat -c %s DoThis-bot.apk)"
+          # The page looks for a new version every five minutes. Only the newest release is on it.
+          latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          [ "$latest" = "$TAG" ] || exit 0
+          for i in $(seq 1 14); do
+            now="$(curl -fsS https://dothis.bot/latest.json | jq -r .version || true)"
+            echo "dothis.bot offers: $now"
+            [ "v$now" = "$TAG" ] && break
+            sleep 30
+          done
+          test "v$now" = "$TAG"
+          curl -fsSL https://dothis.bot/download -o from-page.apk
+          cmp from-page.apk DoThis-bot.apk

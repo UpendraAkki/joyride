@@ -21,3 +21,9 @@ keystore.properties
 .env
 galaxy-test/
 third_party/
+
+# Keys on this computer only
+env.local
+.env
+.env.*
+*.env.local

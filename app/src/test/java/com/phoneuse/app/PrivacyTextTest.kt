@@ -12,14 +12,14 @@ class PrivacyTextTest {
 
     @Test
     fun theAppAndTheSiteSayTheSame() {
-        assertEquals(File("../site/privacy.html").readText().replace("\r\n", "\n"), inApp.replace("\r\n", "\n"))
+        assertEquals(File("../site/public/privacy.html").readText().replace("\r\n", "\n"), inApp.replace("\r\n", "\n"))
     }
 
     @Test
     fun theAppShowsTheTextWithoutThePage() {
         val body = privacyBody(inApp)
         assertTrue(body.trimStart().startsWith("<p class=\"muted\">"))
-        assertTrue("support@thee.bot" in body)
+        assertTrue("support@dothis.bot" in body)
         for (part in listOf("<style", "<h1", "<!--", "</main>")) assertFalse(part, part in body)
     }
 

@@ -20,8 +20,10 @@ MAX_CALLS_PER_SETUP_TASK = "80"
 SALES = "web"
 DODO_API = "https://test.dodopayments.com"
 # The product IDs and the page of Dodo's test mode: they are not the live ones.
-DODO_PRODUCTS = ""
-DODO_PORTAL = ""
+DODO_PRODUCTS = "dothis_pack_60=pdt_0NupZpiYgoDSKklc5aD0r,dothis_own_it=pdt_0NupZps7iBE4SHOtUNT2U,dothis_plus_monthly=pdt_0NupZq0s7tb5BT9KqEZih,dothis_plus_yearly=pdt_0NupZq9bokg8KYJK9mejX,dothis_pro_monthly=pdt_0NupZqHVN2ZiqdDYYNdsB,dothis_pro_yearly=pdt_0NupZqPCpSvHMFpdqxRXJ"
+DODO_PORTAL = "https://test.customer.dodopayments.com/login/bus_0NupX2a8Lfs2GxY6JM3nC"
+# India pays in rupees: the same numbers as prices.json, which scripts/shop.mjs gave to the shop.
+WEB_PRICES = '{"IN":{"currency":"INR","dothis_pack_60":199,"dothis_own_it":499,"dothis_plus_monthly":149,"dothis_plus_yearly":399,"dothis_pro_monthly":599,"dothis_pro_yearly":6499}}'
 REGISTRATIONS_PER_IP_PER_DAY = "30"
 TRIALS_PER_HOUR = "20"
 MAX_OUTPUT_TOKENS = "16384"

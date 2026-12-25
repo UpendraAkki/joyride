@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-state="{{STATE}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>A task for DoThis bot</title>
+<link rel="icon" href="/phone/icon.svg" type="image/svg+xml">
+<style>
+  @font-face { font-family: Bricolage; src: url(/phone/bricolage.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100svh; display: grid; place-content: center; justify-items: center; gap: 22px; padding: 28px; background: #2F6BFF; color: #fff; text-align: center; font: 500 19px/1.45 Bricolage, system-ui, sans-serif; }
+  img { width: 84px; }
+  h1 { font-size: 34px; line-height: 1.05; letter-spacing: -.035em; }
+  q { quotes: "“" "”"; background: #fff; color: #17172B; border-radius: 28px 28px 28px 8px; padding: 20px 26px; font-weight: 700; font-size: 23px; line-height: 1.25; max-width: 22em; overflow-wrap: anywhere; }
+  q:empty { display: none; }
+  p { max-width: 24em; }
+  a { color: inherit; }
+  .get { background: #FFD23F; color: #17172B; border: 3px solid #17172B; box-shadow: 0 6px 0 #17172B; border-radius: 34px; padding: 17px 32px; font-weight: 800; font-size: 21px; text-decoration: none; }
+</style>
+</head>
+<body>
+  <img src="/phone/icon.svg" alt="">
+  <h1>Someone shared a task with you</h1>
+  <q id="task"></q>
+  <p>With DoThis bot, your phone does it for you while you watch. Get the app, then open this link again.</p>
+  <a class="get" href="/">Get the app</a>
+  <script>
+    // Shown as text only; nothing runs by itself.
+    document.getElementById("task").textContent = (new URLSearchParams(location.search).get("t") || "").slice(0, 500);
+  </script>
+</body>
+</html>

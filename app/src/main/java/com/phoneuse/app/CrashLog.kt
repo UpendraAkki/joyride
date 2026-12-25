@@ -16,7 +16,7 @@ import java.time.Instant
  */
 object CrashLog {
     private const val FILE = "crash.txt"
-    private const val EMAIL = "support@thee.bot"
+    private const val EMAIL = "support@dothis.bot"
     private const val MAX_FRAMES = 40
     private const val MAX_CAUSES = 4
 

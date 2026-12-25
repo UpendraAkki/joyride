@@ -4,6 +4,9 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-25
+
+- The app has a home on the web: [dothis.bot](https://dothis.bot), with the newest version to download, the privacy page and the terms. A task you share is now a link that opens in the app.
 - **60 tasks, paid once** (web shop): a pack of tasks on our AI with no key to set up, no subscription and no end date. Where it is sold, it is what the plans open with when the free tasks are used up. The code on its receipt brings what is left to another phone. It is not a plan: shortcuts and routines stay as they were.
 - When the tasks on our AI are used up and you have saved a Google key of your own, the app goes on with that key by itself instead of asking you to get one.
 - Plans: closing them while the payment page is still opening stops it. Buying Plus while Pro still runs leaves Pro on to its end, and the page says what becomes of the plan you have. A payment that clears later starts its plan the next time the app is in front. If a renewal failed, that is what you see first. A plan bought on the web can be brought back with its code in the copy from Google Play too.

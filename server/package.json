@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "site:dev": "wrangler dev -c ../site/wrangler.toml",
+    "site:deploy": "wrangler deploy -c ../site/wrangler.toml",
     "db:init:local": "wrangler d1 migrations apply dothis --local",
     "db:init:remote": "wrangler d1 migrations apply dothis --remote",
     "typecheck": "tsc --noEmit",

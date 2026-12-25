@@ -110,6 +110,9 @@ jobs:
           test "$built" = "$VERSION"
           cp "$apk" DoThis-bot.apk
           sha256sum DoThis-bot.apk > DoThis-bot.apk.sha256
+          # What dothis.bot shows and offers: it reads this file of the newest published release (site/src/worker.ts).
+          jq -n --arg version "$VERSION" --argjson size "$(stat -c %s DoThis-bot.apk)" --arg sha256 "$(cut -d' ' -f1 DoThis-bot.apk.sha256)" \
+            --arg date "$(date -u +%Y-%m-%d)" '{version: $version, size: $size, sha256: $sha256, date: $date}' > latest.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -125,5 +128,5 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
             --title "DoThis bot $TAG" --notes-file "$RUNNER_TEMP/notes.md" \
-            DoThis-bot.apk DoThis-bot.apk.sha256
+            DoThis-bot.apk DoThis-bot.apk.sha256 latest.json
           echo "Draft $TAG created. Read it on the Releases page, then publish it." >> "$GITHUB_STEP_SUMMARY"
