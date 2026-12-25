@@ -67,6 +67,7 @@ import com.phoneuse.phone.StoredNotification
 import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.settings.PermissionKey
 import com.phoneuse.ui.settings.Permissions
+import com.phoneuse.ui.setup.NotificationGate
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -177,13 +178,13 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
         ) {
             val items = list
             when {
-                !access && items.isNullOrEmpty() -> AccessCard { Permissions.open(context, PermissionKey.NOTIFICATION_ACCESS) }
+                !access && items.isNullOrEmpty() -> AccessCard { NotificationGate.ask(context) { Permissions.open(context, PermissionKey.NOTIFICATION_ACCESS) } }
                 items == null -> Unit
                 items.isEmpty() -> Lead(tr("No notifications in the last ${DigestText.HOURS} hours.", "최근 ${DigestText.HOURS}시간 동안 받은 알림이 없어요."))
                 else -> {
                     Lead(DigestText.lead(groups.values.sumOf { it.size }, groups[DigestBucket.REPLY]?.size ?: 0))
                     notice?.let { Text(it, Modifier.padding(horizontal = 4.dp), fontSize = 12.5.sp, color = c.textSub) }
-                    if (!access) AccessCard { Permissions.open(context, PermissionKey.NOTIFICATION_ACCESS) }
+                    if (!access) AccessCard { NotificationGate.ask(context) { Permissions.open(context, PermissionKey.NOTIFICATION_ACCESS) } }
                     groups[DigestBucket.REPLY]?.let { reply ->
                         Group(DigestBucket.REPLY.label(), reply.size, labelColor = c.accentText) {
                             reply.take(NotificationTool.MAX_PER_GROUP).forEachIndexed { i, n ->

@@ -64,6 +64,7 @@ import com.phoneuse.phone.MapsIntents
 import com.phoneuse.phone.PhoneUseNotificationListener
 import com.phoneuse.routine.RoutineSystem
 import com.phoneuse.ui.chat.copyToClipboard
+import com.phoneuse.ui.setup.NotificationGate
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.pu
@@ -145,15 +146,22 @@ fun rememberCardActionRunner(onPrompt: (String) -> Unit): (CardAction) -> Unit {
                     else -> null
                 }
                 if (access != null) {
-                    if (request.settings == PermissionCard.SETTINGS_NOTIFICATION_LISTENER) {
-                        Toast.makeText(context, tr("Turn on DoThis bot in the list", "목록에서 DoThis bot를 켜 주세요"), Toast.LENGTH_LONG).show()
+                    val go = {
+                        try {
+                            pendingAccess = PermissionFlow.save(request)
+                            settingsLauncher.launch(access)
+                        } catch (e: ActivityNotFoundException) {
+                            pendingAccess = null
+                            openPermissionSettings(context, request)
+                        }
                     }
-                    try {
-                        pendingAccess = PermissionFlow.save(request)
-                        settingsLauncher.launch(access)
-                    } catch (e: ActivityNotFoundException) {
-                        pendingAccess = null
-                        openPermissionSettings(context, request)
+                    if (request.settings == PermissionCard.SETTINGS_NOTIFICATION_LISTENER) {
+                        NotificationGate.ask(context) {
+                            Toast.makeText(context, tr("Turn on DoThis bot in the list", "목록에서 DoThis bot를 켜 주세요"), Toast.LENGTH_LONG).show()
+                            go()
+                        }
+                    } else {
+                        go()
                     }
                 } else if (PermissionFlow.settingsOnly(request)) {
                     openPermissionSettings(context, request)

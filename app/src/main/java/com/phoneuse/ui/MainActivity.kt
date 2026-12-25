@@ -267,6 +267,7 @@ class MainActivity : ComponentActivity() {
                 KeySheet()
                 // Turning control on, when something that was tapped needs it.
                 ControlSheet()
+                com.phoneuse.ui.setup.NotificationConsent()
                 // The plans, above all of these.
                 PlansOverlay()
             }

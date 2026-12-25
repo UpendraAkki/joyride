@@ -106,6 +106,7 @@ import com.phoneuse.stats.Stats
 import com.phoneuse.stats.Why
 import com.phoneuse.ui.chat.modelDisplayName
 import com.phoneuse.ui.setup.ControlGate
+import com.phoneuse.ui.setup.NotificationGate
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -1326,7 +1327,11 @@ private fun PermissionRows(permissions: List<PermissionStatus>) {
     Group {
         permissions.forEachIndexed { i, p ->
             PermissionRow(p, first = i == 0) {
-                if (p.key == PermissionKey.ACCESSIBILITY && !p.granted) ControlGate.whenOn { } else Permissions.open(context, p.key)
+                when {
+                    p.key == PermissionKey.ACCESSIBILITY && !p.granted -> ControlGate.whenOn { }
+                    p.key == PermissionKey.NOTIFICATION_ACCESS -> NotificationGate.ask(context) { Permissions.open(context, p.key) }
+                    else -> Permissions.open(context, p.key)
+                }
             }
         }
     }

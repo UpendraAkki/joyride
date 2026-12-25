@@ -26,7 +26,8 @@ class ArabicTest {
         for (en in listOf(
             "Lend me your fingertips",
             "What I read goes to the AI you chose, to decide each step. It is never sold or used for ads.",
-            "I ask before I pay, send a message or change anything about security, and before I delete anything you didn't clearly ask for.",
+            "Payments and security changes always wait for your tap. Messages wait for your yes, unless you choose Full Access or let a routine send its own message. I also ask before I delete anything you didn't clearly ask for.",
+            "Let me read your notifications?",
             "Agree and open Settings", "Pick one.\nWatch me do it.", "Get my free key",
         )) assertNotEquals(en, ArabicStrings.translate(en))
     }

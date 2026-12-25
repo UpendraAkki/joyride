@@ -65,18 +65,26 @@ internal val arabicStart: Map<String, String> = mapOf(
         "لينقر ويكتب ويمرّر نيابةً عنك، يستخدم DoThis bot خدمة إمكانية الوصول في أندرويد. تفعّلها مرة واحدة فقط.",
     "Agree and open Settings" to "أوافق، افتح الإعدادات",
     "Not now" to "ليس الآن",
+    // notification access (ui/setup/NotificationConsent.kt)
+    "Let me read your notifications?" to "هل تسمح لي بقراءة إشعاراتك؟",
+    "I read the notifications your apps show, to sum them up and to start routines you made for them." to
+        "أقرأ الإشعارات التي تعرضها تطبيقاتك لألخّصها ولأبدأ الروتينات التي أعددتها لها.",
+    "They are kept on your phone for 7 days." to "تُحفظ على هاتفك لمدة 7 أيام.",
+    "Their text goes to the AI you chose only when a task or routine of yours needs it, or after you turn on ‘Analyze notification content’ in Settings. It is never sold or used for ads." to
+        "لا يُرسَل نصها إلى الذكاء الاصطناعي الذي اخترته إلا عندما تحتاجه مهمة أو روتين لك، أو بعد أن تفعّل تحليل محتوى الإشعارات في الإعدادات. لا يُباع أبداً ولا يُستخدم للإعلانات.",
+    "You can turn this off at any time in Android's settings." to "يمكنك إيقاف ذلك في أي وقت من إعدادات أندرويد.",
     "Almost there" to "اقتربنا",
     "Find DoThis bot in the list (it may be under Downloaded or Installed apps), switch it on and tap Allow. I'll bring you right back." to
         "ابحث عن DoThis bot في القائمة (قد يكون ضمن التطبيقات المنزَّلة أو المثبَّتة)، فعّله ثم انقر «سماح». سأعيدك إلى هنا مباشرةً.",
     "Open Settings" to "افتح الإعدادات",
-    "I read what's on your screen (text, buttons, a screenshot when needed) and tap, type, scroll and open apps for you." to
-        "أقرأ ما على شاشتك (النصوص والأزرار، ولقطة شاشة عند الحاجة) وأنقر وأكتب وأمرّر وأفتح التطبيقات نيابةً عنك.",
-    "Only while a task you started, or a routine you set up, is running." to
-        "فقط أثناء تشغيل مهمة بدأتها أو روتين أعددته.",
+    "With Android's Accessibility service, I read what's on your screen (text, buttons, a screenshot when needed) and tap, type, scroll and open apps for you." to
+        "عبر خدمة إمكانية الوصول في أندرويد، أقرأ ما على شاشتك (النصوص والأزرار، ولقطة شاشة عند الحاجة) وأنقر وأكتب وأمرّر وأفتح التطبيقات نيابةً عنك.",
+    "Only while a task you started, or a routine you set up, is running, and when you ask about the screen you're on or show me how something is done." to
+        "فقط أثناء تشغيل مهمة بدأتها أو روتين أعددته، وعندما تسأل عن الشاشة التي أمامك أو تريني كيف يتم شيء ما.",
     "What I read goes to the AI you chose, to decide each step. It is never sold or used for ads." to
         "يُرسَل ما أقرؤه إلى الذكاء الاصطناعي الذي اخترته لتحديد كل خطوة. لا يُباع أبداً ولا يُستخدم للإعلانات.",
-    "I ask before I pay, send a message or change anything about security, and before I delete anything you didn't clearly ask for." to
-        "أسألك قبل الدفع أو إرسال رسالة أو تغيير أي شيء يخص الأمان، وقبل حذف أي شيء لم تطلب حذفه بوضوح.",
+    "Payments and security changes always wait for your tap. Messages wait for your yes, unless you choose Full Access or let a routine send its own message. I also ask before I delete anything you didn't clearly ask for." to
+        "المدفوعات وتغييرات الأمان تنتظر نقرتك دائماً. الرسائل تنتظر موافقتك، إلا إذا اخترت «وصول كامل» أو سمحت لروتين بإرسال رسالته. وأسألك أيضاً قبل حذف أي شيء لم تطلب حذفه بوضوح.",
     "Greyed out, or “Restricted setting”?" to "الخيار باهت، أو تظهر رسالة عن إعدادات مقيّدة؟",
     "Android does this for apps that didn't come from a store. Once:" to
         "يفعل أندرويد ذلك مع التطبيقات التي لم تأتِ من متجر. مرة واحدة فقط:",

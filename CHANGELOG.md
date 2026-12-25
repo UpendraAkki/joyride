@@ -7,6 +7,8 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 ## [1.0.1] - 2026-12-25
 
 - The app no longer tells Android that it is an "accessibility tool", a label kept for apps made only to help people with disabilities. DoThis bot is for everyone. It works as before, except that it may not see screens which an app shows to such tools alone.
+- Before Android's notification access opens, the app now says what it reads, how long it keeps it and where it goes, and asks for your yes, wherever you came from.
+- The question before Accessibility says more exactly when the screen is read, and when a message can go out without asking.
 
 ## [1.0.0] - 2026-12-25
 

@@ -73,6 +73,7 @@ import com.phoneuse.connectors.GoogleOAuth
 import com.phoneuse.mcp.McpException
 import com.phoneuse.mcp.McpPreset
 import com.phoneuse.mcp.McpServer
+import com.phoneuse.ui.setup.NotificationGate
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.AppFont
@@ -116,7 +117,7 @@ private fun phoneSources(context: Context): List<PhoneSource> {
         PhoneSource(tr("SMS", "문자"), null, granted(context, Manifest.permission.READ_SMS), ::appDetails)
             .takeIf { Declared.has(context, Manifest.permission.READ_SMS) },
         PhoneSource(tr("Notifications", "알림"), null, listeners.contains(context.packageName + "/")) {
-            open(it, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            NotificationGate.ask(it) { open(it, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         },
         PhoneSource(tr("Photos", "사진"), null, granted(context, photos), ::appDetails).takeIf { Declared.photos(context) },
         PhoneSource(tr("Location", "위치"), if (location) tr("While in use", "쓸 때만") else null, location, ::appDetails),

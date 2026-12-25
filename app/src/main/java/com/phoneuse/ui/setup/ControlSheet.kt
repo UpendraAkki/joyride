@@ -373,10 +373,10 @@ private fun Disclosure() {
         Modifier.fillMaxWidth().clip(shape).background(c.sunken).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp),
     ) {
-        Told(tr("I read what's on your screen (text, buttons, a screenshot when needed) and tap, type, scroll and open apps for you.", "화면 내용(글자, 버튼, 필요할 때 스크린샷)을 읽고, 대신 누르고 입력하고 스크롤하고 앱을 열어요."))
-        Told(tr("Only while a task you started, or a routine you set up, is running.", "직접 시작한 작업이나 설정한 루틴이 실행되는 동안에만요."))
+        Told(tr("With Android's Accessibility service, I read what's on your screen (text, buttons, a screenshot when needed) and tap, type, scroll and open apps for you.", "Android 접근성 서비스로 화면 내용(글자, 버튼, 필요할 때 스크린샷)을 읽고, 대신 누르고 입력하고 스크롤하고 앱을 열어요."))
+        Told(tr("Only while a task you started, or a routine you set up, is running, and when you ask about the screen you're on or show me how something is done.", "직접 시작한 작업이나 설정한 루틴이 실행되는 동안, 그리고 보고 있는 화면에 대해 묻거나 방법을 보여 줄 때만요."))
         Told(tr("What I read goes to the AI you chose, to decide each step. It is never sold or used for ads.", "읽은 내용은 각 단계를 정하려고 선택한 AI로 보내요. 팔거나 광고에 쓰지 않아요."))
-        Told(tr("I ask before I pay, send a message or change anything about security, and before I delete anything you didn't clearly ask for.", "결제, 메시지 전송, 보안 설정은 항상 먼저 물어봐요. 분명하게 시키지 않은 삭제도 먼저 물어봐요."))
+        Told(tr("Payments and security changes always wait for your tap. Messages wait for your yes, unless you choose Full Access or let a routine send its own message. I also ask before I delete anything you didn't clearly ask for.", "결제와 보안 설정은 항상 직접 눌러야 해요. 메시지는 전체 허용을 고르거나 루틴이 정해 둔 메시지를 보내게 한 경우가 아니면 먼저 물어봐요. 분명하게 시키지 않은 삭제도 먼저 물어봐요."))
     }
 }
 
