@@ -62,11 +62,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AppGraph
@@ -373,7 +376,7 @@ private fun Disclosure() {
         Told(tr("I read what's on your screen (text, buttons, a screenshot when needed) and tap, type, scroll and open apps for you.", "화면 내용(글자, 버튼, 필요할 때 스크린샷)을 읽고, 대신 누르고 입력하고 스크롤하고 앱을 열어요."))
         Told(tr("Only while a task you started, or a routine you set up, is running.", "직접 시작한 작업이나 설정한 루틴이 실행되는 동안에만요."))
         Told(tr("What I read goes to the AI you chose, to decide each step. It is never sold or used for ads.", "읽은 내용은 각 단계를 정하려고 선택한 AI로 보내요. 팔거나 광고에 쓰지 않아요."))
-        Told(tr("I ask before I pay or change anything about security, and before I send or delete anything you didn't clearly ask for.", "결제나 보안 설정은 항상 먼저 물어봐요. 분명하게 시키지 않은 전송이나 삭제도 먼저 물어봐요."))
+        Told(tr("I ask before I pay, send a message or change anything about security, and before I delete anything you didn't clearly ask for.", "결제, 메시지 전송, 보안 설정은 항상 먼저 물어봐요. 분명하게 시키지 않은 삭제도 먼저 물어봐요."))
     }
 }
 
@@ -438,6 +441,14 @@ private fun Numbered(n: Int, text: String) {
  */
 @Composable
 fun SwitchDemo(done: Boolean, modifier: Modifier = Modifier) {
+    // It is a picture of one phone: it doesn't turn round for Arabic, and large text would burst it.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
+        SwitchStory(done, modifier)
+    }
+}
+
+@Composable
+private fun SwitchStory(done: Boolean, modifier: Modifier) {
     val c = pu
     val glide = remember { Animatable(0f) }
     val press = remember { Animatable(0f) }

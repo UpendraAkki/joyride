@@ -83,9 +83,15 @@ internal object WebShop : Shop {
         return Outcome.None(
             when (answer.status) {
                 404 -> tr("I don't know this code. It looks like pay_… or sub_…", "모르는 코드예요. pay_… 또는 sub_…처럼 생겼어요.")
-                402 -> tr("This plan has ended.", "이 요금제는 끝났어요.")
+                402 -> if (answer.word("state") == ON_HOLD) {
+                    tr(
+                        "The last payment for this plan didn't go through. Change your card with the link in your receipt, then try again.",
+                        "이 요금제의 마지막 결제가 되지 않았어요. 영수증의 링크에서 카드를 바꾼 뒤 다시 해 주세요.",
+                    )
+                } else tr("This plan has ended.", "이 요금제는 끝났어요.")
                 429 -> tr("That's a lot of tries. Try again in an hour.", "너무 여러 번 시도했어요. 한 시간 뒤에 다시 해 주세요.")
-                else -> refused(context, answer)
+                0 -> refused(context, answer)
+                else -> tr("I can't check the code right now. Try again in a minute.", "지금은 코드를 확인할 수 없어요. 잠시 뒤 다시 해 주세요.")
             },
         )
     }
@@ -94,7 +100,10 @@ internal object WebShop : Shop {
     suspend fun manage(activity: Activity): String? {
         val answer = HostedPlan.post(activity, "manage")
         val url = answer.word("url")
-        if (!answer.ok || url == null || !safe(url)) return refused(activity, answer)
+        if (!answer.ok || url == null || !safe(url)) {
+            return if (answer.status == 0) refused(activity, answer)
+            else tr("That page doesn't open right now. The link in your receipt goes there too.", "지금은 그 페이지가 열리지 않아요. 영수증의 링크로도 갈 수 있어요.")
+        }
         return if (show(activity, url)) null else noBrowser()
     }
 
@@ -125,6 +134,7 @@ internal object WebShop : Shop {
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("web_shop", Context.MODE_PRIVATE)
 
+    private const val ON_HOLD = "SUBSCRIPTION_STATE_ON_HOLD"
     private const val ID = "id"
     private const val URL = "url"
     private const val PRODUCT = "product"

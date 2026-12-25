@@ -40,6 +40,17 @@ internal val arabicPlans: Map<String, String> = mapOf(
     "a minute" to "دقيقة",
     "an hour" to "ساعة",
     // the pages (ui/paywall)
+    "Your Plus stays yours for good." to "تبقى خطة بلس لك للأبد.",
+    "The last payment for this plan didn't go through. Change your card with the link in your receipt, then try again." to
+        "لم تتم الدفعة الأخيرة لهذه الخطة. غيّر بطاقتك من الرابط في إيصالك، ثم حاول مرة أخرى.",
+    "I can't check the code right now. Try again in a minute." to "لا يمكنني التحقق من الرمز الآن. حاول مرة أخرى بعد دقيقة.",
+    "That page doesn't open right now. The link in your receipt goes there too." to
+        "لا تُفتح تلك الصفحة الآن. الرابط في إيصالك يوصلك إليها أيضاً.",
+    "You bought this plan on the web. The link in your receipt changes or cancels it." to
+        "اشتريت هذه الخطة على الويب. الرابط في إيصالك يغيّرها أو يلغيها.",
+    "I found no code in what you copied. It starts with pay_ or sub_." to "لم أجد رمزاً فيما نسخته. يبدأ بـ pay_ أو sub_.",
+    "Your old subscription still renews. End it with the link in its receipt, so you don't pay twice." to
+        "اشتراكك القديم ما زال يتجدد. أنهِه من الرابط في إيصاله حتى لا تدفع مرتين.",
     "This is your plan" to "هذه خطتك",
     "Try again" to "حاول مرة أخرى",
     "Google Play doesn't show the plans right now." to "لا يعرض Google Play الخطط الآن.",

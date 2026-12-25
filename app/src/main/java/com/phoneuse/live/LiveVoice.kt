@@ -101,6 +101,11 @@ object LiveVoice {
     private val _paused = MutableStateFlow(false)
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
 
+    private val _inCall = MutableStateFlow(false)
+
+    /** Paused for a call, and not for some other sound. */
+    val inCall: StateFlow<Boolean> = _inCall.asStateFlow()
+
     /**
      * The chat on the app's own screen, while it shows what Live hears (LiveDock): what is said there goes into that
      * chat like typed text, and the answer comes back to it. False when it could not take the words. The pill over
@@ -275,6 +280,7 @@ object LiveVoice {
         _level.value = if (now2.listening) now2.level else 0f
         _listening.value = now2.listening && !sound
         _paused.value = sound
+        _inCall.value = inCall
         if (_notice.value.isNotEmpty() && now >= noticeUntil) _notice.value = ""
         val speaking = now2.partial.isNotBlank()
         // They are talking again: a notice ("go ahead…", "stopped…") gives way to their words.

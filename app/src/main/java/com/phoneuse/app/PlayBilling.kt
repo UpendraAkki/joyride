@@ -2,6 +2,7 @@ package com.phoneuse.app
 
 import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
@@ -34,7 +35,7 @@ import kotlin.coroutines.resume
 
 /**
  * Google Play Billing for the plans, in one place for buying ([com.phoneuse.plans.PlayShop]) and the quiet check on app
- * start ([checkOnStart]). Each purchase goes to our server ([HostedPlan.confirmPurchase], which checks it with Google and
+ * start ([check]). Each purchase goes to our server ([HostedPlan.confirmPurchase], which checks it with Google and
  * moves the plan), then is acknowledged: Google refunds a subscription not acknowledged within 3 days, and the server
  * extends a plan only when the app posts its purchase again after a renewal. Built on the application context so it
  * never holds an Activity; [close] it when done. [scope] runs the answers Play sends to the purchase listener.
@@ -89,7 +90,8 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
             return Outcome.None(tr("Google Play doesn't show the plans right now. Try again in a minute.", "지금 Google Play에서 요금제를 열 수 없어요. 잠시 뒤 다시 해 주세요."))
         }
         // A subscription they pay for already is changed, never paid beside the new one. Google counts what is left of it.
-        val mine = ownedOf(BillingClient.ProductType.SUBS).orEmpty().filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+        // Without that answer nothing is sold: it might be a second subscription.
+        val mine = (ownedOf(BillingClient.ProductType.SUBS) ?: return Outcome.None(unreachable())).filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         val item = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
             .apply { if (!once) setOfferToken(offer!!) }.build()
         val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(item)).apply {
@@ -116,13 +118,15 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         return if (once && outcome is Outcome.Active) outcome.copy(otherRenews = mine.any { it.isAutoRenewing }) else outcome
     }
 
+    private fun unreachable() = tr("Couldn't reach Google Play. Try again in a minute.", "Google Play에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.")
+
     /** Brings back a plan this Google account already has. Always with something to say when there is none. */
     suspend fun restore(): Outcome {
         val owned = (if (ready()) owned() else null)
-            ?: return Outcome.None(tr("Couldn't reach Google Play. Try again in a minute.", "Google Play에 연결하지 못했어요. 잠시 뒤 다시 해 주세요."))
+            ?: return Outcome.None(unreachable())
         val outcome = settle(owned)
         return if (outcome is Outcome.None && outcome.note == null) {
-            Outcome.None(tr("There is no plan on this Google account.", "이 Google 계정에는 요금제가 없어요."))
+            Outcome.None(tr("There is no plan on this Google account.", "이 Google 계정에는 요금제가 없어요."), noPlan = true)
         } else {
             outcome
         }
@@ -131,11 +135,14 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
     /**
      * The quiet check: every subscription this Google account owns goes to our server again (a renewal extends the
      * plan there) and is acknowledged if it was not yet (a payment that went through after the plans were closed, or an
-     * acknowledge that failed). Says nothing; without Play or offline it does nothing.
+     * acknowledge that failed). Says nothing; without Play or offline it does nothing. True when nothing is left to do:
+     * Play answered, no payment is pending, and our server confirmed each one.
      */
-    suspend fun syncOwned() {
-        if (!ready()) return
-        owned()?.let { settle(it) }
+    suspend fun syncOwned(): Boolean {
+        if (!ready()) return false
+        val owned = owned() ?: return false
+        settle(owned)
+        return owned.none { it.purchaseState == Purchase.PurchaseState.PENDING } && unconfirmed == 0
     }
 
     fun close() {
@@ -158,6 +165,10 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /** How many paid plans our server didn't confirm the last time. */
+    @Volatile
+    private var unconfirmed = 0
+
     /**
      * Confirms each paid plan in [purchases] with our server, then acknowledges it. The first now active, or what to
      * tell the person: the payment is still pending, or the server has not confirmed it yet.
@@ -169,11 +180,15 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
             return Outcome.None(if (pending) tr("Your payment is pending. The plan starts as soon as Google Play confirms it.", "결제가 대기 중이에요. Google Play에서 확인되면 요금제가 시작돼요.") else null)
         }
         var active: Product? = null
+        unconfirmed = 0
         for (p in paid) {
             val id = p.products.firstOrNull { it in SUBS || it in ONE_TIME } ?: continue
             // Acknowledged only once our server has it: rather a refund from Google than money kept for no plan.
-            // Not acknowledged now, the next app start tries again.
-            if (!HostedPlan.confirmPurchase(app, p.purchaseToken, id)) continue
+            // Not acknowledged now, the next [check] tries again.
+            if (!HostedPlan.confirmPurchase(app, p.purchaseToken, id)) {
+                unconfirmed++
+                continue
+            }
             if (!p.isAcknowledged) acknowledge(p.purchaseToken)
             if (active == null) active = Product.of(id)
         }
@@ -230,21 +245,28 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
         private val SUBS = Product.entries.filter { it.every != Every.ONCE }.map { it.id } + Product.OLD_PLUS
         private val ONE_TIME = Product.entries.filter { it.every == Every.ONCE && !it.pack }.map { it.id }
 
-        /** Done in this process; a check cut off (the screen recreated) runs again. */
+        /** When [check] may ask again (elapsed time). */
         @Volatile
-        private var checked = false
+        private var again = 0L
 
-        /** [syncOwned] once per process, from the app's first screen. Quiet whatever happens. Only in a copy from Google Play. */
-        suspend fun checkOnStart(context: Context) {
-            if (checked || !HostedPlan.IN_PLAY) return
-            checked = coroutineScope { PlayBilling(context, this).syncQuietly() }
+        /**
+         * [syncOwned] when the app comes to the front, now and then: a payment can clear hours after the plans were
+         * closed. Sooner again while something is still open. Quiet whatever happens; only in a copy from Google Play.
+         */
+        suspend fun check(context: Context) {
+            val now = SystemClock.elapsedRealtime()
+            if (!HostedPlan.IN_PLAY || now < again) return
+            again = now + SOON_MS
+            if (coroutineScope { PlayBilling(context, this).syncQuietly() }) again = now + LATER_MS
         }
+
+        private const val SOON_MS = 10 * 60_000L
+        private const val LATER_MS = 6 * 60 * 60_000L
     }
 
-    /** [syncOwned], then [close]; false when it failed (it runs again next time). */
+    /** [syncOwned], then [close]; false when it failed or something is still open (it runs again soon). */
     private suspend fun syncQuietly(): Boolean = try {
         syncOwned()
-        true
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

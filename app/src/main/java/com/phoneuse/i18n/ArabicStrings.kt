@@ -124,6 +124,9 @@ object ArabicStrings {
         Template(Regex("(.*\\d.*) a month")) { "${it.groupValues[1]} في الشهر" },
         Template(Regex("Later (.*\\d.*)")) { "لاحقاً ${it.groupValues[1]}" },
         Template(Regex("Save (\\d{1,2})%")) { "وفّر ${it.groupValues[1]}%" },
+        Template(Regex("The plan you have stays until (.+) and won't renew\\. The new one is paid today\\.")) {
+            "تبقى خطتك الحالية حتى ${it.groupValues[1]} ولن تتجدد. وتُدفع الجديدة اليوم."
+        },
         Template(Regex("Ends on (.+)")) { "تنتهي في ${it.groupValues[1]}" },
         Template(Regex("Renews on (.+)")) { "تتجدد في ${it.groupValues[1]}" },
         // The plan's name comes in already translated.

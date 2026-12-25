@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">DoThis bot</string>
-    <string name="accessibility_service_description">DoThis bot uses Accessibility to do the tasks you ask for: it reads what is on the screen and taps, types and scrolls in apps for you, only while a task you started (or a routine you set up) is running. To decide each step, what is on the screen is sent to the AI you chose; it is not sold or used for ads. Payments and security changes always wait for your tap. So do sending and deleting, unless that is exactly what you asked for.</string>
+    <string name="accessibility_service_description">DoThis bot is a hands-free helper, made first for people who find a touchscreen hard, slow or painful to use. It uses Accessibility to do the tasks you ask for: it reads what is on the screen and taps, types and scrolls in apps for you, only while a task you started (or a routine you set up) is running. To decide each step, what is on the screen is sent to the AI you chose; it is not sold or used for ads. Payments and security changes always wait for your tap. Messages wait for your yes, and so does deleting unless that is exactly what you asked for.</string>
     <string name="tile_point_label">Point and ask</string>
     <!-- Home-screen widgets: picker label, description and preview text. -->
     <string name="widget_ask_label">Ask bar</string>

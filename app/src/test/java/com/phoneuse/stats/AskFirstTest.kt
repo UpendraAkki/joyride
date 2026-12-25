@@ -16,6 +16,8 @@ class AskFirstTest {
         assertTrue(AskFirst.here(listOf("US", "", ""), "Atlantic/Canary"))
         // Far away, and still the EU.
         assertTrue(AskFirst.here(listOf("RE", "", ""), "Indian/Reunion"))
+        assertTrue(AskFirst.here(listOf("US", "", ""), "Indian/Reunion"))
+        assertTrue(AskFirst.here(listOf("US", "", ""), "Asia/Nicosia"))
     }
 
     @Test

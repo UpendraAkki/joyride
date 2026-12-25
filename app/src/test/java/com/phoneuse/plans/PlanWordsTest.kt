@@ -27,6 +27,19 @@ class PlanWordsTest {
 
     private fun mine(product: Product, goesOn: Bought.GoesOn, at: Long? = null) = Bought(product, web = true, code = "sub_1234", goesOn = goesOn, at = at)
 
+    @Test
+    fun whoChangesPlansIsToldWhatBecomesOfTheOldOne() {
+        val pro = mine(Product.PRO_MONTHLY, Bought.GoesOn.RENEWS, christmas)
+        assertEquals("The plan you have stays until December 24, 2027 and won't renew. The new one is paid today.", PlanWords.change(pro, Product.PLUS_YEARLY, utc))
+        assertEquals("Your Plus stays yours for good.", PlanWords.change(mine(Product.OWN_IT, Bought.GoesOn.FOR_GOOD), Product.PRO_YEARLY, utc))
+        // A pack comes on top, the same plan isn't bought again, and who has none has nothing to lose.
+        assertEquals(null, PlanWords.change(pro, Product.PACK_60, utc))
+        assertEquals(null, PlanWords.change(pro, Product.PRO_MONTHLY, utc))
+        assertEquals(null, PlanWords.change(null, Product.PRO_MONTHLY, utc))
+        Lang.arabic = true
+        assertFalse("renew" in PlanWords.change(pro, Product.PLUS_YEARLY, utc)!!)
+    }
+
     /** Everything that is paid, and how to get out of it, stands beside the button: the stores ask for it, and it is only fair. */
     @Test
     fun theTermsNameTheWholePriceAndTheWayOut() {

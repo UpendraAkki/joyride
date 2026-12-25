@@ -23,13 +23,14 @@
      files equal: change both. -->
 <main>
   <h1>Privacy</h1>
-  <p class="muted">DoThis bot · thee.bot · Effective 24 December 2026</p>
+  <p class="muted">DoThis bot · thee.bot · Effective 25 December 2026</p>
 
   <div class="card">
     <b>In short:</b> DoThis bot reads your screen only to do the tasks you ask for. What it reads goes to the AI you
     chose, to decide each step. It is never sold and never used for ads. Payments and security changes always wait for
-    your tap. So do sending and deleting, unless that is exactly what you asked for. The app also counts steps such as
-    "first task done", so we can make it better, and you can turn that off.
+    your tap. Messages wait for your yes, and so does deleting unless that is exactly what you asked for. Only Full
+    Access, if you turn it on, or a routine message you saved yourself goes without asking. The app also counts steps
+    such as "first task done", so we can make it better, and you can turn that off.
   </div>
 
   <h2>1. What the app does</h2>
@@ -44,18 +45,24 @@
     <li>tap, type, scroll and switch apps for you;</li>
     <li>note your own taps, typing and scrolls after you start "Show me a task", so it can repeat them.</li>
   </ul>
-  <p>It does this only while a task you started, or a routine you set up, is running. It is not used to collect data in
+  <p>It does this only while a task you started, or a routine you set up, is running, and when you tap to point at
+  something or to get ideas for the screen you are on. It is not used to collect data in
   the background, for advertising, or to change settings you did not ask for. The app explains this and asks for your
   consent before you turn the service on. You can turn it off at any time in Settings › Accessibility.</p>
 
   <h2>3. What leaves your phone</h2>
   <ul>
     <li><b>To the AI you chose.</b> Your request, and what is on the screen while the task runs (text, and a screenshot
-    when needed). That is either our own AI, which runs on Google Gemini and is reached through our server at
+    when needed). When it helps with the task, also things you asked it to remember, what you wrote under "About me",
+    the apps you have, your position, your calendar, your notifications, and files you attach. The AI is either our own AI, which runs on Google Gemini and is reached through our server at
     api.thee.bot, or a provider you connect with your own key or plan, such as Google Gemini, OpenAI or Anthropic. Their
     privacy policies apply to what they receive.</li>
+    <li><b>To the same AI, for extras you turn on or ask for.</b> The Today widget sends today's calendar entries,
+    alarm, reminders and routines, and how many notifications wait, about every three hours. Sorting your notifications sends their text, and is off until you
+    turn it on. Ideas for the screen send its text when you tap for them, or each time you open the helper if you choose
+    that in Settings.</li>
     <li><b>To our server, when you use our AI or buy a plan.</b> A random install ID, a count of tasks and of words used,
-    and the times. Your requests pass through to the AI; we do not store them. To stop abuse we also count new installs
+    and the times. When the app opens it also asks our server whether plans are on sale. Your requests pass through to the AI; we do not store them. To stop abuse we also count new installs
     per network address for a day, in a scrambled form that does not show the address.</li>
     <li><b>To OpenStreetMap,</b> when a task needs a place: the place name or your position, to find the address and draw
     the map.</li>
@@ -65,7 +72,9 @@
     details.</li>
     <li><b>To Google Analytics, to see where people get stuck.</b> Steps such as "asked for control", "first task done" or
     "opened the plans"; how a task was started, how long it took and how it ended; whether it was one of our examples, and
-    which; the kind of AI you use; and which pages of this app you open. Google adds a random number for this install, the
+    which; whether you said yes or no when it asked, and about what kind of thing; the kind of AI and the plan you use, and
+    which plan you looked at or bought; whether the app has control of the phone; which store the app came from; and which
+    pages of this app you open. Google adds a random number for this install, the
     phone's model, its Android version and language, and the country and city worked out from the network address, which it
     does not keep. Never what is on your screen, what you say or type, which apps you use or who you write to. No
     advertising ID, and nothing for ads. Google deletes the records after 14 months. In the European Economic Area, the
@@ -79,8 +88,9 @@
 
   <h2>4. What stays on your phone</h2>
   <p>Chats, things you ask it to remember, learned shortcuts, routines and settings are kept on your phone. AI keys are
-  encrypted with the Android Keystore. You can see and clear all of it in Settings › Storage and shortcuts, and removing
-  the app removes it. Only your plan and the random install ID are part of Android's own backup, if you have that turned
+  encrypted with the Android Keystore. Chats, memories, shortcuts, routines and
+  notification history are cleared with "Delete all" in Settings, and one kind at a time under Storage. A key is removed
+  under Settings › Your AI, and a connected service under Connections. Removing the app removes all of it. Only your plan and the random install ID are part of Android's own backup, if you have that turned
   on, so that a new phone knows what you paid for. If the app ever crashes, it keeps a short note of where in its code
   that happened. The note leaves your phone only if you send it.</p>
 
@@ -88,6 +98,7 @@
   <ul>
     <li>Sell or rent your data, or use it for ads or profiles.</li>
     <li>Pay, or change anything about security, without your tap.</li>
+    <li>Save a recording of your voice.</li>
     <li>Type your passwords or card details.</li>
   </ul>
 
@@ -97,7 +108,8 @@
   reminders, nearby devices (routines that start with your car or earphones) and Do Not Disturb.</p>
 
   <h2>7. Children</h2>
-  <p>The app is not meant for children under 13, and we do not knowingly collect their data.</p>
+  <p>The app is not meant for children under 13, and we do not knowingly collect their data. Google gives its
+  free AI key only to people who are 18 or older.</p>
 
   <h2>8. Your choices</h2>
   <p>Clear your data in Settings, take back permissions in Android's settings, or remove the app. When you turn counting

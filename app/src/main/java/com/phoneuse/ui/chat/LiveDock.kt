@@ -108,6 +108,7 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
     val on by LiveVoice.on.collectAsState()
     val listening by LiveVoice.listening.collectAsState()
     val paused by LiveVoice.paused.collectAsState()
+    val inCall by LiveVoice.inCall.collectAsState()
     val heard by LiveVoice.heard.collectAsState()
     val notice by LiveVoice.notice.collectAsState()
     val pending by LiveVoice.pending.collectAsState()
@@ -170,7 +171,7 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
                     DockLine.IDLE -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
                     DockLine.OPENING -> DockWords(tr("One moment…", "잠깐만요…"), tr("Opening the microphone", "마이크를 켜는 중"))
                     DockLine.LISTENING -> DockWords(tr("I'm listening", "듣고 있어요"), tr("Say what you want done", "할 일을 말해 주세요"))
-                    DockLine.PAUSED -> DockWords(tr("Paused", "잠시 멈춤"), tr("Your phone is playing sound", "폰에서 소리가 나고 있어요"))
+                    DockLine.PAUSED -> DockWords(tr("Paused", "잠시 멈춤"), if (inCall) tr("You're on a call", "통화 중이에요") else tr("Your phone is playing sound", "폰에서 소리가 나고 있어요"))
                     DockLine.HEARD -> DockWords(liveTail(words), null)
                     DockLine.NOTICE -> DockWords(note, null)
                 }
@@ -238,7 +239,7 @@ private fun DockWords(title: String, sub: String?) {
             maxLines = if (sub == null) 3 else 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (sub != null) Text(sub, fontSize = 14.sp, lineHeight = 19.sp, color = Color(0xE6FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (sub != null) Text(sub, fontSize = 14.sp, lineHeight = 19.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

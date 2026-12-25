@@ -154,8 +154,8 @@ object Stats {
         }
         starting = false
         if (sink == null) return
-        // A no that came meanwhile holds.
-        if (_allowed.value != true) return
+        // A no that came meanwhile holds, and ends what was just started.
+        if (_allowed.value != true) return sink.forget(stop = true)
         counter.open(sink)
         keepFirsts(context)
     }

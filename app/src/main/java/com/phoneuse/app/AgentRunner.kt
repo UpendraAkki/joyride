@@ -192,10 +192,16 @@ class AgentRunner(
 
     /** How a run ended, for the screens that wait on one (the first run, the key set-up). */
     /** [route]: the name of the route this run saved to be replayed ([AppRoute.task]); null when it saved none. */
-    class RunResult(
+    data class RunResult(
         val task: String, val outcome: RunOutcome, val answer: String?, val steps: Int, val seconds: Int, val route: String? = null,
         /** The person said no to a step of it. */
         val refused: Boolean = false,
+        /** The question the answer ends in; it is part of [answer]. */
+        val followUp: String? = null,
+        /** The person was asked something on the way. */
+        val asked: Boolean = false,
+        /** It didn't run, for want of an AI: the free tasks are used up, or there is no key. */
+        val needsAi: Boolean = false,
     )
 
     private val _lastRun = MutableStateFlow<RunResult?>(null)
@@ -207,6 +213,9 @@ class AgentRunner(
 
     /** [com.phoneuse.stats.CountingGate.refusals] when the run began. */
     @Volatile private var refusalsAtStart = 0
+
+    /** [com.phoneuse.stats.CountingGate.cards] when the run began. */
+    @Volatile private var cardsAtStart = 0
 
     /** Settings "방해하지 않는 시간", kept current; result notifications inside it arrive silently. */
     @Volatile private var quietHours = QuietHours()
@@ -332,6 +341,7 @@ class AgentRunner(
             _lastRun.value = null
             runStartedAt = SystemClock.elapsedRealtime()
             refusalsAtStart = com.phoneuse.stats.CountingGate.refusals.get()
+            cardsAtStart = com.phoneuse.stats.CountingGate.cards.get()
             wentDark = false
             val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) }, onScreenOff = { stopInTheDark() })
             overlay = o
@@ -645,7 +655,7 @@ class AgentRunner(
                 model,
                 ToolExecutor(
                     LiveDeviceController,
-                    com.phoneuse.stats.CountingGate(RoutingUserGate(overlay.gate, chatGate) { overlay.active }).let { gate ->
+                    com.phoneuse.stats.CountingGate(RestingGate(RoutingUserGate(overlay.gate, chatGate) { overlay.active }) { dark -> restScreen(overlay, source, dark) }).let { gate ->
                         // Nobody may be watching a routine: say a question is waiting, and give up after a while.
                         if (source != Source.ROUTINE) {
                             gate
@@ -884,6 +894,23 @@ class AgentRunner(
         val needsAi: Boolean,
     )
 
+    /** The screen may go dark while a question waits for nobody, and is held on again once it is answered. */
+    private fun restScreen(overlay: OverlaySession, source: Source, dark: Boolean) {
+        if (dark) awake.release() else if (overlay.active && running.value) awake.hold(wakeUp = source != Source.ROUTINE)
+    }
+
+    /** Makes the person's own Gemini key their AI again, if one is saved. */
+    private suspend fun ownKeyInstead(): Boolean = try {
+        val saved = settings.providerKey(AuthMode.GEMINI).first().isNotBlank()
+        if (saved) settings.setAuthMode(AuthMode.GEMINI)
+        saved
+    } catch (x: CancellationException) {
+        throw x
+    } catch (x: Exception) {
+        Log.w(TAG, "switching to the own key failed", x)
+        false
+    }
+
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
     private suspend fun endRun(e: EndOfRun, runJob: Job) {
         steering = null
@@ -892,7 +919,11 @@ class AgentRunner(
         e.overlay.releaseTouches()
         endProgress(e.progress)
         val id = e.conversation
-        val answer = if (e.cancelled && !e.serviceLost) stoppedReply() else e.reply
+        val usedUp = !e.cancelled && e.failureCode in NEEDS_KEY
+        // Our AI is used up, but their own key is on this phone: on with that one, and nobody has to fetch another.
+        val toOwnKey = usedUp && ownKeyInstead()
+        val needsAi = !e.cancelled && (e.needsAi || usedUp) && !toOwnKey
+        val answer = if (e.cancelled && !e.serviceLost) stoppedReply() else if (toOwnKey) OWN_KEY_NOW else e.reply
         // Not on the "Stopped" reply of a Stop that came just after the failure.
         val usageLimit = !e.cancelled && e.failureCode == ModelException.PLAN_USAGE_LIMIT
         if (e.outcome == RunOutcome.FINISHED) liftPlanPause()
@@ -901,7 +932,7 @@ class AgentRunner(
                 val extras = e.webSearch.copy(
                     usedMemories = e.usedMemories, remembered = e.remembered, forgotten = e.forgotten,
                     planUsageLimit = usageLimit,
-                    needsAi = !e.cancelled && (e.needsAi || e.failureCode in NEEDS_KEY),
+                    needsAi = needsAi,
                     ended = if (e.cancelled) RunEnd.STOPPED else if (e.outcome == RunOutcome.FINISHED) RunEnd.DONE else RunEnd.FAILED,
                 )
                 // A run that read third-party text flags the conversation in the same write as its reply.
@@ -916,7 +947,10 @@ class AgentRunner(
         val seconds = ((SystemClock.elapsedRealtime() - runStartedAt) / 1000).toInt()
         // The person said no to a step: what the run did is not a flow to save or to offer again.
         val refused = com.phoneuse.stats.CountingGate.refusals.get() != refusalsAtStart
-        _lastRun.value = RunResult(_currentTask.value, if (e.cancelled) RunOutcome.CANCELLED else e.outcome, answer, e.runSteps.size, seconds, refused = refused)
+        _lastRun.value = RunResult(
+            _currentTask.value, if (e.cancelled) RunOutcome.CANCELLED else e.outcome, answer, e.runSteps.size, seconds, refused = refused,
+            followUp = e.followUp?.let(WebSearch::stripMarks), asked = com.phoneuse.stats.CountingGate.cards.get() != cardsAtStart, needsAi = needsAi,
+        )
         guarded("counting") { countEnd(e, seconds) }
         // Also when no reply was stored (or storing it failed): the next run must start tainted.
         if (id != null && e.thirdPartySeen) {
@@ -936,7 +970,7 @@ class AgentRunner(
                     guarded("app route") {
                         routes.addRoute(task, route.actions.toString(), route.slots, route.outline)
                         // The chat can now offer it as a shortcut (KeepOffer).
-                        _lastRun.value?.let { _lastRun.value = RunResult(it.task, it.outcome, it.answer, it.steps, it.seconds, task, it.refused) }
+                        _lastRun.value?.let { _lastRun.value = it.copy(route = task) }
                     }
                 }
             }
@@ -1201,6 +1235,11 @@ class AgentRunner(
         val NOT_SIGNED_IN: String get() = tr(
             "I need an AI to think with. Your own free key from Google does it, and I'll help you get it.",
             "생각할 때 쓸 AI가 필요해요. Google에서 받는 내 무료 키면 충분하고, 받는 건 제가 도와드릴게요.",
+        )
+
+        val OWN_KEY_NOW: String get() = tr(
+            "Your tasks on our AI are used up, so I've switched to your own Google key. Ask me once more.",
+            "우리 AI로 쓸 수 있는 작업을 다 써서 내 Google 키로 바꿨어요. 한 번만 더 말해 주세요.",
         )
 
         /** Our server's answers whose way on is the person's own free key. */

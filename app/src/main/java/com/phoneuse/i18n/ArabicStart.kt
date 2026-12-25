@@ -18,15 +18,31 @@ internal val arabicStart: Map<String, String> = mapOf(
     "I count steps like “first task done” to get better. Never your screen or your words." to
         "أعدّ خطوات مثل «اكتملت أول مهمة» لأتحسّن. ولا أعدّ أبداً ما على شاشتك أو ما تقوله.",
     "May I count steps like “first task done”?" to "هل يمكنني عدّ خطوات مثل «اكتملت أول مهمة»؟",
-    "It shows what I should do better. Never your screen or your words. You can change it in Settings › Privacy." to
-        "يُظهر لي ما يجب أن أحسّنه. ولا يشمل أبداً ما على شاشتك أو ما تقوله. يمكنك تغييره من الإعدادات › الخصوصية.",
+    "They go to Google Analytics with your phone's model and country, so we see what to fix. Never your screen or your words. You can change it in Settings › Privacy." to
+        "تُرسَل إلى Google Analytics مع طراز هاتفك وبلدك، لنرى ما يجب إصلاحه. ولا تشمل أبداً ما على شاشتك أو ما تقوله. يمكنك تغيير ذلك من الإعدادات › الخصوصية.",
     "Yes" to "نعم",
     "No" to "لا",
-    "Count my steps" to "عدّ خطواتي",
+    "Share usage counts to help improve the app" to "شارك أعداد الاستخدام للمساعدة في تحسين التطبيق",
     "Like “first task done”, so I can get better. Never your screen or your words." to
         "مثل «اكتملت أول مهمة»، لأتحسّن. ولا يشمل أبداً ما على شاشتك أو ما تقوله.",
     "Try another one" to "جرّب مهمة أخرى",
     "Done!" to "تمّت!",
+    "Open settings" to "افتح الإعدادات",
+    "Go ahead, I'm still listening…" to "تفضّل، ما زلت أستمع…",
+    "Paused while sound plays" to "متوقّف أثناء تشغيل الصوت",
+    "Listening… say what to do" to "أستمع… قل ما تريد فعله",
+    "Stopped. What should I do instead?" to "توقّفت. ماذا أفعل بدلاً من ذلك؟",
+    "Say a little more, like “open YouTube”" to "قل المزيد، مثل «افتح YouTube»",
+    "Couldn't take that right now" to "لا يمكنني استلام ذلك الآن",
+    "This app won't open?" to "ألا يُفتح هذا التطبيق؟",
+    "Some payment and banking apps won't work while I'm switched on. Switch me off for now, and on again in DoThis bot afterwards." to
+        "بعض تطبيقات الدفع والبنوك لا تعمل وأنا قيد التشغيل. أوقفني الآن، ثم شغّلني مجدداً من DoThis bot بعد ذلك.",
+    "I need the microphone to hear you" to "أحتاج إلى الميكروفون لأسمعك",
+    "Android doesn't let me ask again. In the settings, tap Permissions, then Microphone, and allow it." to
+        "لا يسمح لي Android بالسؤال مرة أخرى. في الإعدادات انقر على «الأذونات» ثم «الميكروفون» واسمح به.",
+    "You're on a call" to "أنت في مكالمة",
+    "Your tasks on our AI are used up, so I've switched to your own Google key. Ask me once more." to
+        "انتهت مهامك على ذكائنا الاصطناعي، لذا انتقلت إلى مفتاح Google الخاص بك. اطلب مني مرة أخرى.",
     "And you only tapped once." to "ولم تنقر سوى مرة واحدة.",
     "Go on without it" to "تابع بدونها",
     "That one beat me" to "لم أنجح في هذه",
@@ -59,8 +75,8 @@ internal val arabicStart: Map<String, String> = mapOf(
         "فقط أثناء تشغيل مهمة بدأتها أو روتين أعددته.",
     "What I read goes to the AI you chose, to decide each step. It is never sold or used for ads." to
         "يُرسَل ما أقرؤه إلى الذكاء الاصطناعي الذي اخترته لتحديد كل خطوة. لا يُباع أبداً ولا يُستخدم للإعلانات.",
-    "I ask before I pay or change anything about security, and before I send or delete anything you didn't clearly ask for." to
-        "أسألك قبل الدفع أو تغيير أي شيء يخص الأمان، وقبل إرسال أو حذف أي شيء لم تطلبه بوضوح.",
+    "I ask before I pay, send a message or change anything about security, and before I delete anything you didn't clearly ask for." to
+        "أسألك قبل الدفع أو إرسال رسالة أو تغيير أي شيء يخص الأمان، وقبل حذف أي شيء لم تطلب حذفه بوضوح.",
     "Greyed out, or “Restricted setting”?" to "الخيار باهت، أو تظهر رسالة عن إعدادات مقيّدة؟",
     "Android does this for apps that didn't come from a store. Once:" to
         "يفعل أندرويد ذلك مع التطبيقات التي لم تأتِ من متجر. مرة واحدة فقط:",
@@ -280,7 +296,8 @@ internal val arabicStart: Map<String, String> = mapOf(
     "Text size" to "حجم النص",
     "Speak by voice" to "التحدث بالصوت",
     "Read answers aloud" to "قراءة الإجابات بصوت عالٍ",
-    "Reads the answer when a task finishes" to "يقرأ الإجابة عند انتهاء المهمة",
+    "Reads answers and questions aloud. Quiet while the phone is on silent or vibrate." to
+        "يقرأ الإجابات والأسئلة بصوت عالٍ. ويصمت حين يكون الهاتف صامتاً أو على الاهتزاز.",
     "Your data" to "بياناتك",
     "Manage memory" to "إدارة الذاكرة",
     "Storage and shortcuts" to "التخزين والاختصارات",
@@ -310,8 +327,8 @@ internal val arabicStart: Map<String, String> = mapOf(
     "Auto" to "تلقائي",
     "Strict" to "صارم",
     "Full Access" to "وصول كامل",
-    "Asks only for payments, installs, and sending or deleting you didn't ask for" to
-        "يسأل فقط عند الدفع والتثبيت، وعند إرسال أو حذف شيء لم تطلبه",
+    "Asks before payments, installs and messages, and before deleting what you didn't ask for" to
+        "يسأل قبل الدفع والتثبيت وإرسال الرسائل، وقبل حذف ما لم تطلب حذفه",
     "Asks before anything that sends, deletes, pays or changes" to "يسأل قبل أي شيء يرسل أو يحذف أو يدفع أو يغيّر",
     "Never asks, except payments and installs" to "لا يسأل أبداً، إلا عند الدفع والتثبيت",
     "Whatever you pick, I ask before payments, installs and security changes, and you type passwords and card numbers yourself. Routines ask as in Strict, except a message you set to send without confirming." to

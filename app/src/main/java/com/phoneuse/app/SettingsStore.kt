@@ -147,6 +147,7 @@ class SettingsStore internal constructor(
     }
 
     suspend fun setProviderKey(mode: AuthMode, v: String) {
+        if (mode == AuthMode.GEMINI) com.phoneuse.usage.DailyQuota.newKey()
         val name = ModelProviders.secretName(mode) ?: return
         if (name == KEY_API) setApiKey(v) else writeSecret(name, v.trim().ifEmpty { null })
     }

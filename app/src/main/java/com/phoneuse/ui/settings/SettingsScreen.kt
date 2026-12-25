@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +82,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.BuildConfig
@@ -246,11 +248,12 @@ fun SettingsScreen(
     val mainScroll = rememberScrollState()
     BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
     LaunchedEffect(page) { Stats.screen(page.place) }
+    val ahead = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     AnimatedContent(
         page,
         modifier.fillMaxSize().background(c.bg),
         transitionSpec = {
-            val way = if (targetState != SettingsPage.MAIN) 1 else -1
+            val way = if (targetState != SettingsPage.MAIN) ahead else -ahead
             val glide = Motion.page(IntOffset.VisibilityThreshold)
             (fadeIn(Motion.fade()) + slideInHorizontally(glide) { way * it / 5 }) togetherWith
                 (fadeOut(Motion.fadeOut()) + slideOutHorizontally(glide) { -way * it / 8 })
@@ -310,7 +313,7 @@ fun SettingsScreen(
                     ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
                     ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
                     ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
-                    SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
+                    SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads answers and questions aloud. Quiet while the phone is on silent or vibrate.", "답과 질문을 읽어 줘요. 무음이나 진동일 때는 읽지 않아요."), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
                 }
 
                 Section(tr("Your data", "내 데이터"))
@@ -589,7 +592,7 @@ private val CONFIRM_MODE_LABELS: List<Pair<ConfirmMode, String>>
 
 private val CONFIRM_MODE_NOTES: List<Pair<ConfirmMode, String>>
     get() = listOf(
-        ConfirmMode.AUTO to tr("Asks only for payments, installs, and sending or deleting you didn't ask for", "결제, 앱 설치, 요청하지 않은 전송이나 삭제만 물어봐요"),
+        ConfirmMode.AUTO to tr("Asks before payments, installs and messages, and before deleting what you didn't ask for", "결제, 앱 설치, 메시지 전송, 그리고 요청하지 않은 삭제 전에 물어봐요"),
         ConfirmMode.STRICT to tr("Asks before anything that sends, deletes, pays or changes", "보내기, 삭제, 결제, 변경 전에는 모두 물어봐요"),
         ConfirmMode.FULL_ACCESS to tr("Never asks, except payments and installs", "결제와 앱 설치 말고는 묻지 않아요"),
     )
@@ -1304,7 +1307,7 @@ internal fun PrivacyPage(onBack: () -> Unit) {
             val allowed by Stats.allowed.collectAsState()
             Group {
                 SwitchRow(
-                    tr("Count my steps", "내 단계 세기"),
+                    tr("Share usage counts to help improve the app", "사용 횟수를 공유해 앱 개선 돕기"),
                     tr("Like “first task done”, so I can get better. Never your screen or your words.", "“첫 작업 완료” 같은 단계예요. 더 나아지는 데 써요. 화면이나 하신 말은 절대 세지 않아요."),
                     checked = allowed == true, first = true,
                 ) { Stats.allow(context, it) }

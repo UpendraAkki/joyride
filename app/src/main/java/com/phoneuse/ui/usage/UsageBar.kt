@@ -35,6 +35,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +44,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AppGraph
@@ -68,7 +71,10 @@ fun rememberUsageMeter(): UsageMeter? {
     val server by HostedPlan.usage.collectAsState()
     val quotaUntil by DailyQuota.until.collectAsState()
     val version by AppGraph.usage.version.collectAsState()
-    val today by produceState(-1, version) { value = AppGraph.usage.daily(1).last().total }
+    // A new day starts at nothing: looked at again each time the app comes to the front.
+    val visible by AppGraph.uiVisible.collectAsState()
+    val day = remember(visible, version) { java.time.LocalDate.now() }
+    val today by produceState(-1, version, day) { value = AppGraph.usage.daily(1).last().total }
     // No AI at all: nothing is used, except by a new install, whose free tasks are all still there.
     val connected by produceState<Boolean?>(null, mode, baseUrl, version) { value = AppGraph.runner.resolveBackend() != null }
     val fresh by settings.noAiChosen.collectAsState(false)
@@ -77,7 +83,9 @@ fun rememberUsageMeter(): UsageMeter? {
         if (mode == null || url == null || today < 0 || connected == null) {
             null
         } else if (connected == false) {
-            if (fresh) UsageMeter.FIRST else null
+            // Our server may already know this install: then what it has counted, not a new start.
+            val known = server
+            if (!fresh) null else if (known == null) UsageMeter.FIRST else UsageMeter.of(hosted = true, server = known, today = today, quotaUntil = 0L, now = System.currentTimeMillis())
         } else {
             val ownGoogleKey = mode == AuthMode.GEMINI
             UsageMeter.of(
@@ -97,6 +105,9 @@ private fun UsageMeter.color(): Color = when {
     low -> pu.money
     else -> pu.accent
 }
+
+/** Draws what fills up from the side where reading starts: from the right in Arabic. */
+internal fun DrawScope.fromTheStart(block: DrawScope.() -> Unit) = scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f, block = block)
 
 /** A few included tasks are drawn as separate pieces, so each one visibly counts; more than this is one long bar. */
 private const val MAX_PIECES = 6
@@ -120,12 +131,14 @@ fun UsageBar(meter: UsageMeter, modifier: Modifier = Modifier, height: Dp = 10.d
                 val gap = if (pieces > 1) size.height * 0.6f else 0f
                 val w = (size.width - gap * (pieces - 1)) / pieces
                 val round = CornerRadius(size.height / 2)
-                for (i in 0 until pieces) {
-                    val x = i * (w + gap)
-                    drawRoundRect(track, Offset(x, 0f), Size(w, size.height), round)
-                    val part = (shown.value * pieces - i).coerceIn(0f, 1f)
-                    // A sliver would look like a scratch: the fill starts as a full dot.
-                    if (part > 0.01f) drawRoundRect(color.value, Offset(x, 0f), Size((w * part).coerceAtLeast(size.height.coerceAtMost(w)), size.height), round)
+                fromTheStart {
+                    for (i in 0 until pieces) {
+                        val x = i * (w + gap)
+                        drawRoundRect(track, Offset(x, 0f), Size(w, size.height), round)
+                        val part = (shown.value * pieces - i).coerceIn(0f, 1f)
+                        // A sliver would look like a scratch: the fill starts as a full dot.
+                        if (part > 0.01f) drawRoundRect(color.value, Offset(x, 0f), Size((w * part).coerceAtLeast(size.height.coerceAtMost(w)), size.height), round)
+                    }
                 }
             },
     )

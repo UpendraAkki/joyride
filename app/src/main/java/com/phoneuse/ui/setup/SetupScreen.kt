@@ -42,6 +42,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +59,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AgentRunner
@@ -106,6 +109,7 @@ import com.phoneuse.ui.theme.TextLink
 import com.phoneuse.ui.theme.enter
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.usage.UsageBar
+import com.phoneuse.ui.usage.fromTheStart
 import com.phoneuse.ui.usage.rememberUsageMeter
 import com.phoneuse.usage.UsageWords
 import kotlinx.coroutines.delay
@@ -171,24 +175,33 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
     LaunchedEffect(step == SetupStep.TASK || step == SetupStep.KEY) {
         if (step == SetupStep.TASK || step == SetupStep.KEY) HostedPlan.refresh(context)
     }
+    // With nothing free left there is no first task to try: what they need is the way on.
+    val firstTask = if (out && !pro) SetupStep.KEY else SetupStep.TASK
     val back = when (step) {
         SetupStep.CONTROL -> SetupStep.HELLO
         SetupStep.TASK -> if (connected) SetupStep.HELLO else SetupStep.CONTROL
-        SetupStep.KEY -> SetupStep.TASK
+        SetupStep.KEY -> if (firstTask == SetupStep.KEY) SetupStep.HELLO else SetupStep.TASK
         else -> null
     }
+    fun goBack() {
+        // What was begun for a key ends with its page, or the bot would go on fetching one behind the others.
+        if (step == SetupStep.KEY) scope.launch { KeySetup.dismiss() }
+        back?.let(::go)
+    }
     // While it works the bot may press Back itself: that must not turn these pages.
-    BackHandler(enabled = busy || back != null) { if (!busy) back?.let(::go) }
+    BackHandler(enabled = busy || back != null) { if (!busy) goBack() }
 
     Box(Modifier.fillMaxSize().background(pu.bg).systemBarsPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         val at = step ?: return@Box
+        // On is to the left where text runs from right to left.
+        val ahead = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
         Column(Modifier.widthIn(max = 520.dp).fillMaxSize()) {
-            Pieces(at, onBack = if (busy || back == null) null else ({ go(back) }))
+            Pieces(at, onBack = if (busy || back == null) null else ::goBack)
             AnimatedContent(
                 at,
                 Modifier.weight(1f).fillMaxWidth(),
                 transitionSpec = {
-                    val way = if (targetState > initialState) 1 else -1
+                    val way = if (targetState > initialState) ahead else -ahead
                     val glide = Motion.page(IntOffset.VisibilityThreshold)
                     (fadeIn(Motion.fade()) + slideInHorizontally(glide) { way * it / 5 }) togetherWith
                         (fadeOut(Motion.fadeOut()) + slideOutHorizontally(glide) { -way * it / 8 })
@@ -196,8 +209,8 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
                 label = "setup",
             ) { shown ->
                 when (shown) {
-                    SetupStep.HELLO -> HelloPage { go(if (connected) SetupStep.TASK else SetupStep.CONTROL) }
-                    SetupStep.CONTROL -> ControlPage(connected, onNext = { go(SetupStep.TASK) }, onLater = { leave(Via.LATER, onDone) })
+                    SetupStep.HELLO -> HelloPage { go(if (connected) firstTask else SetupStep.CONTROL) }
+                    SetupStep.CONTROL -> ControlPage(connected, onNext = { go(firstTask) }, onLater = { leave(Via.LATER, onDone) })
                     SetupStep.TASK -> TaskPage(settings) { go(if (pro || !out) SetupStep.DONE else SetupStep.KEY) }
                     SetupStep.KEY -> KeyPage(settings, onNext = { go(SetupStep.DONE) }, onOtherAi = { leave(Via.OTHER_AI, onOtherAi) })
                     SetupStep.DONE -> DonePage({ leave(Via.TALK, onTalk) }, { leave(Via.LOOK, onDone) })
@@ -223,11 +236,13 @@ private fun Pieces(at: SetupStep, onBack: (() -> Unit)?) {
                 val gap = 7.dp.toPx()
                 val w = (size.width - gap * (COUNTED.size - 1)) / COUNTED.size
                 val round = CornerRadius(size.height / 2)
-                for (n in COUNTED.indices) {
-                    val x = n * (w + gap)
-                    drawRoundRect(c.line, Offset(x, 0f), Size(w, size.height), round, alpha = seen.value)
-                    val part = (full.value - n).coerceIn(0f, 1f)
-                    if (part > 0.01f) drawRoundRect(c.accent, Offset(x, 0f), Size((w * part).coerceAtLeast(size.height), size.height), round, alpha = seen.value)
+                fromTheStart {
+                    for (n in COUNTED.indices) {
+                        val x = n * (w + gap)
+                        drawRoundRect(c.line, Offset(x, 0f), Size(w, size.height), round, alpha = seen.value)
+                        val part = (full.value - n).coerceIn(0f, 1f)
+                        if (part > 0.01f) drawRoundRect(c.accent, Offset(x, 0f), Size((w * part).coerceAtLeast(size.height), size.height), round, alpha = seen.value)
+                    }
                 }
             },
         )
@@ -316,6 +331,8 @@ private fun TaskPage(settings: SettingsStore, onNext: () -> Unit) {
     val result by runner.lastRun.collectAsState()
     // A task was started from this page, and what it was called.
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    // The same task may be picked again after a Stop: each go counts.
+    var goes by rememberSaveable { mutableIntStateOf(0) }
     var preparing by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
@@ -325,6 +342,7 @@ private fun TaskPage(settings: SettingsStore, onNext: () -> Unit) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         ControlGate.whenOn {
             picked = qa.label
+            goes++
             preparing = true
             scope.launch {
                 val wrong = prepareAi(context, settings)
@@ -337,7 +355,7 @@ private fun TaskPage(settings: SettingsStore, onNext: () -> Unit) {
         }
     }
     // The task may end in another app and stay there: after a look at it, the first run goes on.
-    LaunchedEffect(picked) {
+    LaunchedEffect(picked, goes) {
         if (picked == null) return@LaunchedEffect
         runner.running.first { it }
         runner.running.first { !it }
@@ -371,8 +389,8 @@ private fun TaskPage(settings: SettingsStore, onNext: () -> Unit) {
                 onNext()
             }
             TaskView.WORK -> WorkPage(picked.orEmpty())
-            TaskView.GOOD -> GoodPage(kept[0]?.answer, kept[0]?.seconds ?: 0, onNext) { picked = null }
-            TaskView.BAD -> BadPage(kept[0]?.answer, onNext) { picked = null }
+            TaskView.GOOD -> GoodPage(kept[0], onNext) { picked = null }
+            TaskView.BAD -> BadPage(kept[0], onNext) { picked = null }
         }
     }
 }
@@ -444,8 +462,11 @@ private fun WorkPage(task: String) {
 
 /** It worked: say so out loud, show what came of it, and what that used. */
 @Composable
-private fun GoodPage(answer: String?, seconds: Int, onNext: () -> Unit, onAgain: () -> Unit) {
+private fun GoodPage(run: AgentRunner.RunResult?, onNext: () -> Unit, onAgain: () -> Unit) {
     val c = pu
+    val seconds = run?.seconds ?: 0
+    // A question at its end can't be answered here, and would only leave them wondering how.
+    val answer = run?.answer?.trimEnd()?.removeSuffix(run.followUp?.trim().orEmpty())?.trimEnd()
     Box(Modifier.fillMaxSize()) {
         Page(
             buttons = {
@@ -459,7 +480,7 @@ private fun GoodPage(answer: String?, seconds: Int, onNext: () -> Unit, onAgain:
                 if (seconds in 1..600) tr("Done in ${lasted(seconds)}", "${lasted(seconds)} 만에 끝!") else tr("Done!", "끝났어요!"),
                 Modifier.enter(1),
             )
-            Sub(tr("And you only tapped once.", "한 번만 눌렀을 뿐이에요."), Modifier.enter(2))
+            if (run?.asked != true) Sub(tr("And you only tapped once.", "한 번만 눌렀을 뿐이에요."), Modifier.enter(2))
             if (!answer.isNullOrBlank()) {
                 val shape = RoundedCornerShape(24.dp)
                 Box(
@@ -493,9 +514,12 @@ private fun lasted(seconds: Int): String = if (seconds < 90) {
 }
 
 @Composable
-private fun BadPage(answer: String?, onNext: () -> Unit, onAgain: () -> Unit) {
+private fun BadPage(run: AgentRunner.RunResult?, onNext: () -> Unit, onAgain: () -> Unit) {
     val c = pu
-    val out = rememberUsageMeter()?.out == true
+    val answer = run?.answer
+    // Nothing went wrong with the task: it never ran, and what it needs is on the next page.
+    val needsAi = run?.needsAi == true
+    val out = rememberUsageMeter()?.out == true || needsAi
     Page(
         buttons = {
             if (out) {
@@ -506,8 +530,13 @@ private fun BadPage(answer: String?, onNext: () -> Unit, onAgain: () -> Unit) {
             }
         },
     ) {
-        EyeCursor(EyeMood.SAD, Modifier.enter(0, rise = 28.dp).size(96.dp), glow = c.dark)
+        EyeCursor(if (needsAi) EyeMood.HAPPY else EyeMood.SAD, Modifier.enter(0, rise = 28.dp).size(96.dp), glow = c.dark)
         Spacer(Modifier.height(12.dp))
+        if (needsAi) {
+            Title(tr("Let's keep going!", "계속해 볼까요?"), Modifier.enter(1))
+            answer?.let { Sub(it, Modifier.enter(2)) }
+            return@Page
+        }
         Title(tr("That one beat me", "이번엔 못 해냈어요"), Modifier.enter(1))
         Sub(tr("It happens with some screens. Another one usually works.", "가끔 어려운 화면이 있어요. 다른 건 대개 잘 돼요."), Modifier.enter(2))
         if (!answer.isNullOrBlank()) {

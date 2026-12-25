@@ -36,8 +36,8 @@ sealed interface Outcome {
     /** The payment page is open in the browser. */
     data object Paying : Outcome
 
-    /** No plan came of it, and what to say about that; null when they changed their mind. */
-    data class None(val note: String?) : Outcome
+    /** No plan came of it, and what to say about that; null when they changed their mind. [noPlan]: there is none to bring back. */
+    data class None(val note: String?, val noPlan: Boolean = false) : Outcome
 }
 
 /** Google Play, connected only while the plans are open. */

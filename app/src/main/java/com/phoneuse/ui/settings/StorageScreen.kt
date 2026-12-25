@@ -161,7 +161,7 @@ fun StorageScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 if (routes.isNotEmpty()) {
                     Text(
                         tr("Delete all", "모두 삭제"),
-                        Modifier.clip(CircleShape).clickable { confirm = tr("all shortcuts", "모든 바로 하기") to { AppGraph.memories.deleteAllRoutes() } }.padding(horizontal = 8.dp, vertical = 4.dp),
+                        Modifier.clip(CircleShape).clickable { confirm = tr("all shortcuts", "모든 바로 하기") to { deleteShortcuts(context) } }.padding(horizontal = 8.dp, vertical = 4.dp),
                         fontSize = 12.5.sp, color = c.danger, fontWeight = FontWeight.Medium,
                     )
                 }
@@ -266,7 +266,7 @@ private suspend fun measure(context: Context): List<Slice> {
     val routeBytes = routes.sumOf { (it.actions.length + it.outline.length + it.task.length).toLong() }
     return listOf(
         Slice("chats", tr("Chats and memory", "대화와 기억"), tr("Your conversations, what I remember, app tips", "대화, 기억, 앱 사용 팁"), (dbs.bytes() - routeBytes).coerceAtLeast(0), Color(0xFF347AFF), null),
-        Slice("routes", tr("Shortcuts", "바로 하기"), tr("${routes.size} learned tasks", "배운 작업 ${routes.size}개"), routeBytes, Color(0xFF14BD79)) { AppGraph.memories.deleteAllRoutes() },
+        Slice("routes", tr("Shortcuts", "바로 하기"), tr("${routes.size} learned tasks", "배운 작업 ${routes.size}개"), routeBytes, Color(0xFF14BD79)) { deleteShortcuts(context) },
         Slice("attachments", tr("Attachments", "첨부"), tr("Photos and files you sent", "보낸 사진과 파일"), attachments.bytes(), Color(0xFFFE6A20)) {
             withContext(Dispatchers.IO) { attachments.listFiles()?.forEach { it.deleteRecursively() } }
         },
@@ -316,4 +316,10 @@ object StoragePrefs {
             }
         }.apply { priority = Thread.MIN_PRIORITY }.start()
     }
+}
+
+/** Every shortcut goes, and with them their names: the free ones can be saved anew. */
+private suspend fun deleteShortcuts(context: Context) {
+    AppGraph.memories.deleteAllRoutes()
+    com.phoneuse.app.HostedPlan.shortcutDeleted(context, null)
 }

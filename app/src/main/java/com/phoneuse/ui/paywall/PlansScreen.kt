@@ -348,6 +348,9 @@ private fun ChoosePage(state: Plans.State) {
             )
         },
         quiet = {
+            if (!HostedPlan.IN_PLAY && cost != null) {
+                PlanWords.change(mine, pick)?.let { Text(it, Modifier.padding(top = 6.dp), fontSize = 13.5.sp, lineHeight = 18.sp, color = c.text2, textAlign = TextAlign.Center) }
+            }
             Links {
                 if (!state.ownAi && mine == null) TextLink(tr("Get my free key instead", "대신 내 무료 키 받기"), Plans::freeKey, color = c.accentText)
                 if (mine == null) TextLink(tr("Bring my plan back", "내 요금제 되찾기"), { Plans.bringBack(context) })
@@ -442,7 +445,7 @@ private fun PlanTab(name: String, line: String, on: Boolean, modifier: Modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(name, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center)
-        Text(line, fontSize = 13.sp, lineHeight = 17.sp, color = if (on) c.text2 else c.textSub, textAlign = TextAlign.Center)
+        Text(line, fontSize = 13.sp, lineHeight = 17.sp, color = c.text2, textAlign = TextAlign.Center)
     }
 }
 
@@ -557,7 +560,8 @@ private fun MinePage(state: Plans.State) {
     Frame(
         buttons = {
             Note(state.note)
-            if (mine.goesOn != Bought.GoesOn.FOR_GOOD || mine.web) {
+            // The copy from Google Play can't open the web shop's page.
+            if (if (mine.web) !HostedPlan.IN_PLAY else mine.goesOn != Bought.GoesOn.FOR_GOOD) {
                 val label = when {
                     unpaid -> tr("Look at the payment", "결제 확인하기")
                     mine.goesOn == Bought.GoesOn.FOR_GOOD -> tr("See my receipt", "영수증 보기")
@@ -579,6 +583,9 @@ private fun MinePage(state: Plans.State) {
             fontWeight = if (unpaid) FontWeight.SemiBold else FontWeight.Normal, color = if (unpaid) c.danger else c.textSub, textAlign = TextAlign.Center,
         )
         if (mine.goesOn == Bought.GoesOn.ENDS) Sub(tr("Until then everything stays as it is.", "그때까지는 모두 그대로예요."))
+        if (mine.web && HostedPlan.IN_PLAY) {
+            Sub(tr("You bought this plan on the web. The link in your receipt changes or cancels it.", "웹에서 산 요금제예요. 영수증의 링크에서 바꾸거나 해지할 수 있어요."))
+        }
         mine.code?.let { code -> PlanCode(code) { copy(context, code) } }
     }
 }
@@ -624,6 +631,7 @@ private fun CodePage(state: Plans.State) {
     fun go() {
         if (code.isBlank()) code = Bought.codeIn(pasted(context)).orEmpty()
         if (code.isNotBlank()) Plans.restore(context, code)
+        else Plans.say(tr("I found no code in what you copied. It starts with pay_ or sub_.", "복사한 내용에 코드가 없어요. pay_ 또는 sub_로 시작해요."))
     }
     Frame(
         onBack = Plans::back,
@@ -631,7 +639,7 @@ private fun CodePage(state: Plans.State) {
             Note(state.note)
             // One button: it pastes while the box is empty, and then brings the plan back.
             BigButton(if (code.isBlank()) tr("Paste my code", "코드 붙여넣기") else tr("Bring it back", "되찾기"), ::go, loading = state.busy)
-            if (HostedPlan.codePage != null) TextLink(tr("Find my code", "내 코드 찾기"), { activity?.let(Plans::findCode) }, Modifier.padding(top = 2.dp), color = c.accentText)
+            if (HostedPlan.codePage != null && !HostedPlan.IN_PLAY) TextLink(tr("Find my code", "내 코드 찾기"), { activity?.let(Plans::findCode) }, Modifier.padding(top = 2.dp), color = c.accentText)
         },
     ) {
         EyeCursor(EyeMood.IDLE, Modifier.size(92.dp), glow = c.dark)
@@ -714,7 +722,12 @@ private fun DonePage(state: Plans.State) {
                 },
                 Modifier.enter(2),
             )
-            if (state.otherRenews) {
+            if (state.otherOnWeb) {
+                Sub(
+                    tr("Your old subscription still renews. End it with the link in its receipt, so you don't pay twice.", "이전 구독이 아직 갱신돼요. 두 번 내지 않도록 그 영수증의 링크에서 해지해 주세요."),
+                    Modifier.enter(3).padding(top = 10.dp),
+                )
+            } else if (state.otherRenews) {
                 Told(
                     tr("Your old subscription still renews. End it in Google Play, so you don't pay twice.", "이전 구독이 아직 갱신돼요. 두 번 내지 않도록 Google Play에서 해지해 주세요."),
                     tr("Open Google Play", "Google Play 열기"),

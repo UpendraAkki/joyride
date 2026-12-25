@@ -390,7 +390,7 @@ private fun AssistSheet(
             loadingIdeas = false
         } else if (action == AssistAction.SUGGEST && !working) {
             // Opening the sheet sends nothing. The keyboard stays down so the offer is not covered.
-            offerIdeas = PhoneUseAccessibilityService.instance != null && !AppGraph.runner.running.value
+            offerIdeas = PhoneUseAccessibilityService.instance != null && !AppGraph.runner.running.value && AppGraph.runner.unattendedBackend() != null
             if (!offerIdeas) suggestions = AssistSuggestions.NONE
         } else {
             val mayListen = { canListenOnOpen(action, voice.engine != VoiceEngine.Dialog) }
@@ -723,7 +723,8 @@ private suspend fun loadSuggestions(): AssistSuggestions {
         val service = PhoneUseAccessibilityService.instance ?: return none
         // The tree read and sign-in count toward the same 4 s budget as the model call.
         AssistSuggester.suggest {
-            val backend = AppGraph.runner.automaticBackend() ?: return@suggest null
+            // Not on our AI: an idea nobody asked for must not use a free task up.
+            val backend = AppGraph.runner.unattendedBackend() ?: return@suggest null
             val screen = withContext(Dispatchers.Default) {
                 val bounds = service.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
                 TreeCompressor.compress(AccessibilityTreeReader(service).snapshot(bounds.width(), bounds.height())).text

@@ -119,6 +119,8 @@ import com.phoneuse.stats.Step
 import com.phoneuse.stats.Why
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.phoneuse.agent.Personalization
 import com.phoneuse.ui.digest.DigestScreen
 import com.phoneuse.ui.usage.UsageScreen
@@ -167,8 +169,8 @@ private fun SaveableStateHolder.Keep(shown: Screen, content: @Composable () -> U
     if (shown == Screen.CHAT) content() else SaveableStateProvider(shown, content)
 
 /** One screen gliding in for another: a short slide with a fade, both screens moving the same way. */
-private fun AnimatedContentTransitionScope<Screen>.screenChange(): ContentTransform {
-    val way = if (targetState.depth >= initialState.depth) 1 else -1
+private fun AnimatedContentTransitionScope<Screen>.screenChange(ahead: Int): ContentTransform {
+    val way = if (targetState.depth >= initialState.depth) ahead else -ahead
     val glide = Motion.page(IntOffset.VisibilityThreshold)
     return (fadeIn(Motion.fade()) + slideInHorizontally(glide) { way * it / 7 }) togetherWith
         (fadeOut(Motion.fadeOut()) + slideOutHorizontally(glide) { -way * it / 14 })
@@ -254,7 +256,7 @@ class MainActivity : ComponentActivity() {
                             onDone = { finish() },
                             onTalk = {
                                 finish()
-                                LiveVoice.turnOn(this)
+                                com.phoneuse.ui.setup.ControlGate.whenOn { LiveVoice.turnOn(this) }
                             },
                             onOtherAi = { finish(AppScreen.AI) },
                         )
@@ -743,12 +745,6 @@ private fun AppRoot(
     LaunchedEffect(screen, current == null, plansOpen) {
         if (!plansOpen && screen != Screen.SETTINGS) Stats.screen(if (screen == Screen.CHAT && current == null) Place.HOME else screen.place)
     }
-    LaunchedEffect(Unit) {
-        com.phoneuse.app.HostedPlan.refresh(context)
-        // Quietly: owned subscriptions go to our server again (a renewal extends the plan only then) and any not yet
-        // acknowledged is acknowledged, so a payment confirmed after the plans were closed is not refunded by Google.
-        com.phoneuse.app.PlayBilling.checkOnStart(context)
-    }
     // "Do this every day" under a finished task: the routines page takes the draft and opens its builder.
     val keepRoutine by com.phoneuse.ui.chat.KeepOffer.routine.collectAsState()
     LaunchedEffect(keepRoutine) { if (keepRoutine != null) screen = Screen.ROUTINES }
@@ -971,7 +967,8 @@ private fun AppRoot(
             countExpired = { days -> AppGraph.expiredConversations(days) },
         )
 
-        AnimatedContent(screen, Modifier.fillMaxSize(), transitionSpec = { screenChange() }, label = "screen") { shown -> pages.Keep(shown) { when (shown) {
+        val ahead = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+        AnimatedContent(screen, Modifier.fillMaxSize(), transitionSpec = { screenChange(ahead) }, label = "screen") { shown -> pages.Keep(shown) { when (shown) {
             Screen.ROUTINES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 RoutinesScreen(
                     onBack = { screen = Screen.CHAT },

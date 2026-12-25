@@ -129,7 +129,7 @@ object UsageWords {
 
     private fun day(at: Long, zone: ZoneId): String {
         val then = Instant.ofEpochMilli(at).atZone(zone)
-        return if (Lang.korean) then.format(DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)) else then.format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH))
+        return if (Lang.korean) then.format(DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)) else then.format(DateTimeFormatter.ofPattern(if (Lang.arabic) "d MMMM" else "MMMM d", if (Lang.arabic) Locale.forLanguageTag("ar") else Locale.ENGLISH))
     }
 }
 
@@ -151,7 +151,14 @@ object DailyQuota {
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    @Volatile
+    private var app: Context? = null
+
+    /** Another Google key was saved: it has a day of its own. */
+    fun newKey() = app?.let(::available) ?: Unit
+
     fun load(context: Context) {
+        app = context.applicationContext
         _until.value = prefs(context).getLong(UNTIL, 0L)
     }
 

@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -55,10 +56,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.i18n.tr
@@ -130,6 +135,14 @@ internal class Glide(start: Offset) {
  */
 @Composable
 internal fun HelloDemo(modifier: Modifier = Modifier) {
+    // It is a picture of one phone: it doesn't turn round for Arabic, and large text would burst it.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
+        Story(modifier)
+    }
+}
+
+@Composable
+private fun Story(modifier: Modifier) {
     val c = pu
     val said = tr("Someone asks: if it rains tomorrow, wake me earlier. DoThis bot checks the weather and moves the alarm from 7:00 to 6:45.", "누군가 “내일 비 오면 더 일찍 깨워 줘”라고 말하면, DoThis bot이 날씨를 보고 알람을 7:00에서 6:45로 옮겨요.")
     var beat by remember { mutableStateOf(Beat.QUIET) }

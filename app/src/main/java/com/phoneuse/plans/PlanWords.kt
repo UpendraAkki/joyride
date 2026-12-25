@@ -102,6 +102,23 @@ object PlanWords {
         }
     }
 
+    /**
+     * What becomes of the plan they have when they buy [next] on the web; null when there is nothing to say. Our server
+     * ends its renewal, and what is paid stays theirs.
+     */
+    fun change(mine: Bought?, next: Product, zone: ZoneId = ZoneId.systemDefault()): String? {
+        if (mine == null || next.pack || mine.product == next) return null
+        val day = mine.at?.let { day(it, zone) }
+        return when {
+            mine.goesOn == Bought.GoesOn.FOR_GOOD && next.pro -> tr("Your Plus stays yours for good.", "플러스는 평생 그대로 내 거예요.")
+            mine.goesOn == Bought.GoesOn.RENEWS && day != null -> tr(
+                "The plan you have stays until $day and won't renew. The new one is paid today.",
+                "지금 요금제는 ${day}까지 쓰고 갱신되지 않아요. 새 요금제는 오늘 결제돼요.",
+            )
+            else -> null
+        }
+    }
+
     /** A plan someone has, by name and how it is paid. */
     fun name(p: Product): String = if (p.every == Every.ONCE) p.planName else "${p.planName} · ${every(p)}"
 
