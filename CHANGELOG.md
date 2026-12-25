@@ -5,6 +5,12 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 ## [Unreleased]
 
 - **60 tasks, paid once** (web shop): a pack of tasks on our AI with no key to set up, no subscription and no end date. Where it is sold, it is what the plans open with when the free tasks are used up. The code on its receipt brings what is left to another phone. It is not a plan: shortcuts and routines stay as they were.
+- When the tasks on our AI are used up and you have saved a Google key of your own, the app goes on with that key by itself instead of asking you to get one.
+- Plans: closing them while the payment page is still opening stops it. Buying Plus while Pro still runs leaves Pro on to its end, and the page says what becomes of the plan you have. A payment that clears later starts its plan the next time the app is in front. If a renewal failed, that is what you see first. A plan bought on the web can be brought back with its code in the copy from Google Play too.
+- If Android no longer lets the app ask for the microphone, tapping **Live** says so and opens the right settings page. Before, nothing happened.
+- The screen may turn off again when a question has waited a few minutes, or when the phone is handed to you.
+- The privacy page says more exactly what goes where, and the question about counting names Google Analytics.
+- Arabic: page turns, bars and the usage dates run the right way, and Live speaks Arabic throughout.
 - A new home: one question, three tasks that start with a tap, and one big **Live** button at the bottom that is easy to reach.
 - A new first run: see one real task done on your own phone first, then get your own free Gemini key with the app's help, then start.
 - Looking at another AI in **Settings › Your AI** changes nothing. The one you use stays until you save a key, sign in or tap **Use**. Before, a tap on another tab switched at once, and Pro or the free tasks stopped working.
