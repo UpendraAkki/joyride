@@ -60,8 +60,9 @@ object Notifier {
         REMINDERS("phoneuse_reminders", NotificationManager.IMPORTANCE_HIGH, "Reminders", "알림", quietable = false),
         // A routine held while the phone was locked, offered on unlock: high, so it pops up and is one tap away.
         ROUTINE_READY("phoneuse_routine_ready", NotificationManager.IMPORTANCE_HIGH, "Routine ready to start", "시작할 루틴"),
-        // Help at the moment it is needed (a payment app that won't open with the bot on): quiet, and rare.
-        TIPS("phoneuse_tips", NotificationManager.IMPORTANCE_DEFAULT, "Tips", "도움말", silent = true),
+        // Help at the moment it is needed (a payment app that won't open with the bot on): rare, and high, so it
+        // pops up over that app instead of waiting unseen in the shade.
+        TIPS("phoneuse_help", NotificationManager.IMPORTANCE_HIGH, "Tips", "도움말", quietable = false),
         ;
 
         val label: String get() = tr(en, ko)
