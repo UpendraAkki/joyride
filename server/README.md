@@ -11,7 +11,7 @@ The app never sees the key. Request bodies (screen contents) are never logged or
 | plus  | `dothis_plus_monthly`, `dothis_plus_yearly`    | $7.99/mo, $59.99/yr          | none (the app calls Google with the user's key) |
 | plus  | `dothis_own_it` (one-time)                     | $99 once (founder), then $129 | none |
 | pro   | `dothis_pro_monthly`, `dothis_pro_yearly`      | $19.99/mo, $149.99/yr        | 300 tasks per calendar month (UTC) |
-| (no plan) | `dothis_pack_60` (one-time, web shop only) | Rs 199 once in India; $2.99 elsewhere until decided | 60 tasks, no end date |
+| (no plan) | `dothis_pack_60` (one-time, web shop only) | Rs 199 once in India; $2.99 elsewhere | 60 tasks, no end date |
 
 `dothis_pack_60` is a pack of tasks, not a plan: it changes no plan and ends no subscription. Its tasks come after the
 plan's own (the 3 free ones, or Pro's month), the oldest pack first, and are counted per pack (usage row
