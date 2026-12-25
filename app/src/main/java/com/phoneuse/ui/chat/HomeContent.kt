@@ -237,8 +237,8 @@ internal val DEMOS get() = listOf(
     QuickAction(
         tr("What's draining my battery?", "배터리가 왜 빨리 닳을까?"),
         tr(
-            "What's draining my battery? Look at battery usage in Settings, tell me the three apps that used the most since the last charge, and the one change that would help most. Don't change anything.",
-            "배터리가 왜 빨리 닳을까? 설정에서 배터리 사용량을 보고, 마지막 충전 뒤 가장 많이 쓴 앱 3개와 가장 도움이 될 한 가지 변경을 알려줘. 아무것도 바꾸지는 마.",
+            "What's draining my battery? Open the battery page, tell me the three apps that used the most as it shows them, and the one change that would help most. Don't change anything.",
+            "배터리가 왜 빨리 닳을까? 배터리 화면을 열고, 거기 나온 대로 가장 많이 쓴 앱 3개와 가장 도움이 될 한 가지 변경을 알려줘. 아무것도 바꾸지는 마.",
         ),
         { PuIcons.Bolt },
         note = tr("Finds what drains it most", "가장 많이 닳게 하는 걸 찾아요"),

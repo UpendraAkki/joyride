@@ -126,8 +126,8 @@ internal val arabicStart: Map<String, String> = mapOf(
         "لماذا هاتفي بطيء؟ راجع التخزين والبطارية في الإعدادات، واعرف السبب، وأخبرني بأكثر ثلاثة أشياء يمكن حذفها بأمان وكم توفّر كلٌّ منها. لا تحذف أي شيء.",
     "Checks storage and battery, finds the cause" to "يفحص التخزين والبطارية ويجد السبب",
     "What's draining my battery?" to "لماذا تنفد بطاريتي بسرعة؟",
-    "What's draining my battery? Look at battery usage in Settings, tell me the three apps that used the most since the last charge, and the one change that would help most. Don't change anything." to
-        "لماذا تنفد بطاريتي بسرعة؟ راجع استخدام البطارية في الإعدادات، وأخبرني بأكثر ثلاثة تطبيقات استهلاكاً منذ آخر شحن، وبالتغيير الواحد الأكثر فائدة. لا تغيّر أي شيء.",
+    "What's draining my battery? Open the battery page, tell me the three apps that used the most as it shows them, and the one change that would help most. Don't change anything." to
+        "لماذا تنفد بطاريتي بسرعة؟ افتح صفحة البطارية، وأخبرني بأكثر ثلاثة تطبيقات استهلاكاً كما تعرضها، وبالتغيير الواحد الأكثر فائدة. لا تغيّر أي شيء.",
     "Finds what drains it most" to "يجد أكثر ما يستنزفها",
     "Stop the alerts that nag me" to "أوقف الإشعارات المزعجة",
     "Which apps send me the most notifications? Look at the notification settings, show me the five that send the most, and ask me which ones to turn off. Don't turn anything off before I answer." to
