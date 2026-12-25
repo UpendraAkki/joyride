@@ -306,8 +306,9 @@ Before you open one:
 3. Push to `main`, then run the **Release** workflow (Actions → Release → Run workflow, or `gh workflow run release.yml --ref main`). It runs the unit tests and release lint, builds and signs the app with the key in the repository secrets, checks the key's certificate and the version, and creates a draft release `vX.Y.Z` with `DoThis-bot.apk`, `DoThis-bot.apk.sha256` and this version's CHANGELOG section as notes.
 4. The run also keeps `for-google-play`: the `.aab` to upload in the Play Console, and `mapping.txt`. Keep the mapping of every version: without it a crash report cannot be read.
 5. Read the draft on the Releases page and publish it. Publishing creates the tag and starts "Release check", which downloads the two files and checks the checksum, the certificate and that `versionName` matches the tag. If it fails, fix the release before you announce it.
+6. Nothing to do for the website: [dothis.bot](https://dothis.bot) reads `latest.json` of the newest published release and offers that version within five minutes. The same check confirms it.
 
-The workflow needs a signing key, made once and used for every version from then on:
+The workflow needs a signing key, made once and used for every version from then on. `node server/scripts/go-live.mjs` makes it and sets all of this:
 
 - Secrets: `RELEASE_KEYSTORE_BASE64` (the `.jks` file, base64), `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. The build reads the same values from `RELEASE_*` environment variables, or from `~/.openphoneuse/keystore.properties` on the maintainer's machine.
 - Variable: `RELEASE_CERT_SHA256`, the certificate's SHA-256 as 64 small hex digits without colons.
