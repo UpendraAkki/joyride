@@ -4,6 +4,10 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-25
+
+- The app no longer tells Android that it is an "accessibility tool", a label kept for apps made only to help people with disabilities. DoThis bot is for everyone. It works as before, except that it may not see screens which an app shows to such tools alone.
+
 ## [1.0.0] - 2026-12-25
 
 - The app has a home on the web: [dothis.bot](https://dothis.bot), with the newest version to download, the privacy page and the terms. A task you share is now a link that opens in the app.
