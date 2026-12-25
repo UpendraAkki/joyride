@@ -17,6 +17,12 @@ export interface Release {
 }
 
 const PAGES: Record<string, string> = { "/": "/index.html", "/privacy": "/privacy.html", "/terms": "/terms.html", "/do": "/do.html" };
+/** What a shared link to the smaller pages shows; the home has its own words in its file. */
+const CARDS: Record<string, [title: string, line: string]> = {
+  "/privacy": ["Privacy · DoThis bot", "What the app reads, where it goes, and what stays on your phone."],
+  "/terms": ["Terms · DoThis bot", "Prices, cancelling and getting your money back, in plain words."],
+  "/do": ["Someone shared a task with you", "Open it in DoThis bot, and your phone does it while you watch."],
+};
 const APK = "DoThis-bot.apk";
 
 export function readRelease(x: any): Release | null {
@@ -33,6 +39,17 @@ async function latest(env: Env): Promise<Release | null> {
   } catch {
     return null;
   }
+}
+
+/** Adds the picture and words that chats and social apps show for a link. */
+export function withCard(html: string, path: string): string {
+  const card = CARDS[path];
+  if (!card) return html;
+  const [title, line] = card;
+  const image = "https://dothis.bot/phone/share.png";
+  const og = { type: "website", site_name: "DoThis bot", url: `https://dothis.bot${path}`, title, description: line, image, "image:width": "1200", "image:height": "630", "image:alt": "Say it. Your phone does it." };
+  const tags = Object.entries(og).map(([k, v]) => `<meta property="og:${k}" content="${v}">`).join("");
+  return html.replace("</head>", `${tags}<meta name="twitter:card" content="summary_large_image"><link rel="icon" href="/phone/icon.svg" type="image/svg+xml"></head>`);
 }
 
 const money = (n: number, inr: boolean) => (inr ? "₹" + (n / 100).toLocaleString("en-IN") : "$" + (n / 100).toFixed(n % 100 ? 2 : 0));
@@ -111,6 +128,8 @@ export default {
       const file = await env.ASSETS.fetch(req);
       const headers = new Headers(file.headers);
       headers.set("cache-control", "public, max-age=86400");
+      // The thank-you page of a payment, on api.thee.bot, uses the same font.
+      headers.set("access-control-allow-origin", "*");
       return new Response(file.body, { status: file.status, headers });
     }
     const page = PAGES[path];
@@ -118,7 +137,7 @@ export default {
 
     const [html, release] = await Promise.all([env.ASSETS.fetch(new Request(new URL(page, url.origin))).then((r) => r.text()), path === "/" || path === "/do" ? latest(env) : null]);
     const country = (req as unknown as { cf?: { country?: string } }).cf?.country;
-    return new Response(req.method === "HEAD" ? null : fill(html, release, country), {
+    return new Response(req.method === "HEAD" ? null : withCard(fill(html, release, country), path), {
       headers: {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "private, max-age=0, must-revalidate",

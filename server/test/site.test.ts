@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import site, { fill, readRelease } from "../../site/src/worker";
+import site, { fill, readRelease, withCard } from "../../site/src/worker";
 import live from "../wrangler.toml?raw";
 import test from "../wrangler.test.toml?raw";
 import prices from "../prices.json";
@@ -58,6 +58,13 @@ describe("dothis.bot", () => {
     expect(fill("{{FREE}} {{PACK}} {{PRO_YEAR}}", RELEASE, "IN")).toBe("₹0 ₹199 ₹6,499");
     expect(fill("{{FREE}} {{PACK}} {{OWN}}", RELEASE, "DE")).toBe("$0 $2.99 $99");
     for (const page of [home, terms]) expect(fill(page, RELEASE, undefined)).not.toMatch(/\{\{/);
+  });
+
+  it("shows a picture for every page that is shared", () => {
+    for (const page of [home, withCard(terms, "/terms"), withCard("<head></head>", "/privacy"), withCard("<head></head>", "/do")]) {
+      expect(page.match(/property="og:image" content="https:\/\/dothis\.bot\/phone\/share\.png"/g)).toHaveLength(1);
+      expect(page).toContain("summary_large_image");
+    }
   });
 
   it("charges what the page says", () => {
