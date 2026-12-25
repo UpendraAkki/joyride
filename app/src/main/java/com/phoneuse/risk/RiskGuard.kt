@@ -352,6 +352,10 @@ object RiskGuard {
         "com.sbi.lotusintouch", // YONO SBI
         "com.snapwork.hdfc", // HDFC Bank
         "com.axis.mobile", // Axis Bank
+        "money.jupiter", // Jupiter
+        "com.epifi.paisa", // Fi Money
+        "com.freecharge.android", // Freecharge
+        "com.mobikwik_new", // MobiKwik
         "com.venmo", "com.squareup.cash", "com.revolut.revolut", "com.transferwise.android", "co.uk.getmondo", "de.number26.android",
         "com.chase.sig.android", "com.infonow.bofa", "com.wf.wellsfargomobile", "com.citi.citimobile",
         "com.binance.dev", "com.coinbase.android", "com.eg.android.alipaygphone",
