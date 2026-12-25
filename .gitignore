@@ -24,6 +24,9 @@ third_party/
 
 # Keys on this computer only
 env.local
+.dev.vars
 .env
 .env.*
 *.env.local
+server/wrangler.local.toml
+.wrangler/
