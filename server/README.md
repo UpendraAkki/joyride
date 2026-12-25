@@ -11,6 +11,13 @@ The app never sees the key. Request bodies (screen contents) are never logged or
 | plus  | `dothis_plus_monthly`, `dothis_plus_yearly`    | $7.99/mo, $59.99/yr          | none (the app calls Google with the user's key) |
 | plus  | `dothis_own_it` (one-time)                     | $99 once (founder), then $129 | none |
 | pro   | `dothis_pro_monthly`, `dothis_pro_yearly`      | $19.99/mo, $149.99/yr        | 300 tasks per calendar month (UTC) |
+| (no plan) | `dothis_pack_60` (one-time, web shop only) | Rs 199 once in India; $2.99 elsewhere until decided | 60 tasks, no end date |
+
+`dothis_pack_60` is a pack of tasks, not a plan: it changes no plan and ends no subscription. Its tasks come after the
+plan's own (the 3 free ones, or Pro's month), the oldest pack first, and are counted per pack (usage row
+`pack:<hash>`/`pack`), so the code on its receipt moves what is left to another phone and never a new sixty. A refund
+takes it away. A pack task makes at most `MAX_CALLS_PER_TRIAL_TASK` model calls, like a free one. It never unlocks
+shortcuts or routines. The app offers it only when `/v1/config` lists it, so it is on sale once it is in `DODO_PRODUCTS`.
 
 Tasks on the user's own key are free and never touch this server. Plus pays for what a key can't do: unlimited
 shortcuts and routines that work the phone. `dothis_byok_monthly` is Plus's old product, still honoured.
@@ -88,9 +95,9 @@ receipt. The code is `src/dodo.ts`. We keep no email and nothing about how peopl
    terms and how money is given back on it (`site/terms.html`), beside the privacy page.
 2. Open an account, pass its checks (identity, bank) and ask its support whether an app that works the phone for people
    may be sold there.
-3. Products: create the five from the table above with the same prices, and switch on **tax inclusive pricing** for each:
+3. Products: create the five plans from the table above with the same prices, and switch on **tax inclusive pricing** for each:
    the app says that its price is all that is paid. Subscriptions repeat monthly or yearly; `dothis_own_it` is a one-time
-   product. For other currencies set local prices there and the same numbers in `WEB_PRICES` here:
+   product, and so is the pack `dothis_pack_60` (add `"dothis_pack_60":199` to India's `WEB_PRICES`). For other currencies set local prices there and the same numbers in `WEB_PRICES` here:
    `{"IN":{"currency":"INR","dothis_plus_yearly":2499,"dothis_own_it":4999}}`. The app shows US dollars for every country
    that is not listed.
 4. Try all of it on a server of its own first, see below.
@@ -139,8 +146,8 @@ Auth: send the install token as `Authorization: Bearer <token>`. `x-goog-api-key
 |---|---|---|
 | GET  | `/` | health check |
 | POST | `/v1/register` | no auth. Returns `{token, install_id, plan, used, limit, resets_at}`. Call once per install, keep the token in encrypted storage. 10/min per IP; past the day's share of its IP or the hourly trial cap `used` = `limit` (nothing free). |
-| GET  | `/v1/config` | no auth. `{sales}`; for the web shop also `prices` (`{currency, <product>: number}` where they differ from the US dollar prices, else null) and `portal` (where buyers find their code, or null) |
-| GET  | `/v1/usage` | `{plan, used, limit, resets_at, sales, expires_at?, bought?}`; `resets_at` is ISO time or null. `bought`: `{product, shop, code?, goes_on, at?}`, where `goes_on` is `renews` or `ends` (`at`), `for_good`, or `unpaid` (a renewal didn't go through) |
+| GET  | `/v1/config` | no auth. `{sales}`; for the web shop also `prices` (`{currency, <product>: number}` where they differ from the US dollar prices, else null), `portal` (where buyers find their code, or null) and `products` (the IDs that can be bought now) |
+| GET  | `/v1/usage` | `{plan, used, limit, resets_at, sales, expires_at?, bought?, pack_tasks?}`; `resets_at` is ISO time or null. `pack_tasks`: the tasks of the packs they have, used or not, which are part of `limit` (and what is used of them part of `used`). `bought`: `{product, shop, code?, goes_on, at?}`, where `goes_on` is `renews` or `ends` (`at`), `for_good`, or `unpaid` (a renewal didn't go through) |
 | POST | `/v1/purchase` | body `{purchaseToken, productId}` after a Play purchase (renewals are re-checked by the server itself). Returns what `/v1/usage` does. Moves the subscription to this install (with its month's count); the previous install drops to trial. |
 | POST | `/v1/checkout` | body `{productId}`. Opens a web checkout: `{id, url}`. 403 `not_on_sale` (always for a copy that sells in Google Play), 409 `already_bought` (the same subscription, or Plus for whoever has it for good) |
 | POST | `/v1/checkout/check` | body `{id}`. Asks the web shop about that checkout and returns what `/v1/usage` does, with `done`: whether it is paid |

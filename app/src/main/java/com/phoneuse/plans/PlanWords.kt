@@ -15,10 +15,15 @@ object PlanWords {
     /** What the plan for good will cost once the founder price is over. */
     val LATER = Price(129_000_000, "USD")
 
-    /** The first lines, by what opened the plans. [saved]: the time the bot has saved so far ("14 minutes"), if any. */
-    fun opening(why: Why, saved: String?): Pair<String, String> = when (why) {
+    /**
+     * The first lines, by what opened the plans. [saved]: the time the bot has saved so far ("14 minutes"), if any.
+     * [packUsed]: what ran out was a pack they bought, not the free tasks.
+     */
+    fun opening(why: Why, saved: String?, packUsed: Boolean = false): Pair<String, String> = when (why) {
         Why.USED_UP -> tr("Let's keep going!", "계속 같이 해요!") to
-            if (saved == null) {
+            if (packUsed) {
+                tr("Your tasks are used up. Choose how we go on.", "작업을 다 썼어요. 어떻게 계속할지 골라 주세요.")
+            } else if (saved == null) {
                 tr("Your free tasks are done. Choose how we go on.", "무료 작업을 다 했어요. 어떻게 계속할지 골라 주세요.")
             } else {
                 tr("Your free tasks are done, and I've saved you about $saved so far. Choose how we go on.", "무료 작업을 다 했고, 지금까지 약 $saved 아꼈어요. 어떻게 계속할지 골라 주세요.")
@@ -45,8 +50,17 @@ object PlanWords {
         )
     }
 
-    /** What each plan gives, in three short lines. [ownAi]: their tasks already run on an AI of their own. */
-    fun gives(pro: Boolean, ownAi: Boolean): List<String> = if (pro) {
+    /**
+     * What each plan gives, in three short lines. [ownAi]: their tasks already run on an AI of their own. [pack]: what
+     * is picked is that pack of tasks, which is no plan.
+     */
+    fun gives(pro: Boolean, ownAi: Boolean, pack: Product? = null): List<String> = if (pack != null && pro) {
+        listOf(
+            tr("I run on our own AI, right away", "우리 AI로 바로 움직여요"),
+            tr("${pack.tasks} tasks, to use whenever you like", "작업 ${pack.tasks}개, 원할 때 쓰세요"),
+            tr("No key to set up, and no end date", "키 설정도, 기한도 없어요"),
+        )
+    } else if (pro) {
         listOf(
             tr("I run on our own AI, right away", "우리 AI로 바로 움직여요"),
             tr("${HostedPlan.PRO_TASKS} tasks every month", "매달 작업 ${HostedPlan.PRO_TASKS}개"),
@@ -63,8 +77,14 @@ object PlanWords {
     fun every(p: Product): String = when (p.every) {
         Every.YEAR -> tr("Yearly", "1년마다")
         Every.MONTH -> tr("Monthly", "매달")
-        Every.ONCE -> tr("Once, for good", "한 번에 평생")
+        Every.ONCE -> if (p.pack) p.planName else tr("Once, for good", "한 번에 평생")
     }
+
+    /** The small line under a way to pay that isn't about its price. */
+    fun aside(p: Product): String? = if (p.pack) tr("No subscription", "구독이 아니에요") else null
+
+    /** The first line once something is bought. */
+    fun started(p: Product): String = if (p.pack) tr("${p.tasks} tasks are yours!", "작업 ${p.tasks}개가 생겼어요!") else tr("${p.planName} is on!", "${p.planName}가 켜졌어요!")
 
     fun per(p: Product): String = when (p.every) {
         Every.YEAR -> tr("a year", "1년")

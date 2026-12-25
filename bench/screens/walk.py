@@ -764,6 +764,43 @@ def used_up_then_bought():
         shot("key-after-plus")
 
 
+def buy_a_pack():
+    """Where the pack of tasks is sold, it is what someone out of free tasks sees picked: paid once, and they go on."""
+    new_person(sales="on", used=3, pack="on")
+    quick_start()
+    before = count("used up")
+    fetch = ask("check my battery", "pack-plans-open", 14)
+    if fetch is None:
+        return
+    if not wait_for("used up", before, 15):
+        problem("a fourth free task was not refused")
+    fetch()
+    if not find("Let's keep going!", 8):
+        return problem("with the free tasks used up, the plans don't open by themselves")
+    shot("plans-pack")
+    if not (find("60 tasks", 4) and find("Get 60 tasks", 4)):
+        return problem("the pack of tasks isn't the one picked when the free tasks are used up")
+    if not find("No subscription", 2):
+        problem("the pack doesn't say that it is no subscription")
+    if to_checkout("Get 60 tasks"):
+        time.sleep(3)
+        pay("pack")
+    if not find("60 tasks are yours!", 15):
+        problem("a paid pack isn't shown as theirs")
+    shot("pack-is-yours")
+    tap("Let's go")
+    time.sleep(2)
+    shot("home-with-pack")
+    # The task that was refused now runs: on our AI, counted against the pack.
+    before = count("call")
+    fetch = ask("check my battery", "pack-task", 14)
+    if fetch is None:
+        return
+    if not wait_for("call", before, 20):
+        problem("with a pack bought, a task still doesn't run")
+    fetch()
+
+
 def bring_back():
     """A new phone: a wrong code says so, the right one brings the plan."""
     new_person(sales="on")
@@ -856,7 +893,7 @@ PARTS = {
     "first": (first_run, first_task, all_set, home),
     "work": (quick_start, thinking, question, approval, used_up),
     "looks": (quick_start, stop, settings_pages, small_and_large, first_run_small, speed),
-    "buy": (buy_instead_of_a_key, my_plan, used_up_then_bought, bring_back, plans_everywhere),
+    "buy": (buy_instead_of_a_key, my_plan, used_up_then_bought, bring_back, plans_everywhere, buy_a_pack),
 }
 for part in (install, *(PARTS[PART] if PART else sum(PARTS.values(), ())), crashes):
     scene(part)

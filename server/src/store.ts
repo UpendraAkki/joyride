@@ -159,12 +159,14 @@ export async function pruneRate(db: D1Database, beforeMinute: number): Promise<v
 }
 
 const PRO_PRODUCTS = Object.keys(PRODUCTS).filter((id) => PRODUCTS[id].plan === "pro").map((id) => `'${id}'`).join(", ");
+/** Packs of tasks: purchases that are no plan. */
+const PACK_PRODUCTS = Object.keys(PRODUCTS).filter((id) => PRODUCTS[id].kind === "pack").map((id) => `'${id}'`).join(", ");
 /** A subscription that waits for its buyer: off, but it may go on, so it is asked about again. */
 const ON_HOLD = "'SUBSCRIPTION_STATE_ON_HOLD'";
 
 /**
  * Gives the installs that match `where` the best plan among their purchases: Pro before Plus, then the one that runs
- * longest; without any, the trial. So Plus bought for good comes back when Pro ends.
+ * longest; without any, the trial. So Plus bought for good comes back when Pro ends. A pack of tasks is no plan.
  */
 function bestPlan(db: D1Database, now: number, where: string, ...binds: string[]): D1PreparedStatement {
   return db
@@ -173,7 +175,7 @@ function bestPlan(db: D1Database, now: number, where: string, ...binds: string[]
          SELECT plan, expires_at, product_id, purchase_token FROM (
            SELECT CASE WHEN product_id IN (${PRO_PRODUCTS}) THEN 'pro' ELSE 'plus' END AS plan, expires_at, product_id, purchase_token,
              expires_at > ? AS runs
-           FROM purchases WHERE install_id = installs.id AND (expires_at > ? OR state = ${ON_HOLD})
+           FROM purchases WHERE install_id = installs.id AND product_id NOT IN (${PACK_PRODUCTS}) AND (expires_at > ? OR state = ${ON_HOLD})
            UNION ALL SELECT 'trial', NULL, NULL, NULL, -1)
          ORDER BY runs DESC, plan = 'pro' DESC, expires_at DESC LIMIT 1)
        WHERE ${where}`,
@@ -246,10 +248,19 @@ export async function getPurchase(db: D1Database, purchaseToken: string): Promis
   return db.prepare("SELECT * FROM purchases WHERE purchase_token = ?").bind(purchaseToken).first<PurchaseRow>();
 }
 
-/** The purchases of an install that run now, and the subscriptions that wait for their buyer. */
+/** The plans an install has bought that run now, and the subscriptions that wait for their buyer. */
 export async function livePurchases(db: D1Database, installId: string, now: number): Promise<PurchaseRow[]> {
   const found = await db
-    .prepare(`SELECT * FROM purchases WHERE install_id = ? AND (expires_at > ? OR state = ${ON_HOLD})`)
+    .prepare(`SELECT * FROM purchases WHERE install_id = ? AND product_id NOT IN (${PACK_PRODUCTS}) AND (expires_at > ? OR state = ${ON_HOLD})`)
+    .bind(installId, now)
+    .all<PurchaseRow>();
+  return found.results;
+}
+
+/** The packs of tasks an install has whose money is still here, the oldest first: that one is used up first. */
+export async function livePacks(db: D1Database, installId: string, now: number): Promise<PurchaseRow[]> {
+  const found = await db
+    .prepare(`SELECT * FROM purchases WHERE install_id = ? AND product_id IN (${PACK_PRODUCTS}) AND expires_at > ? ORDER BY rowid`)
     .bind(installId, now)
     .all<PurchaseRow>();
   return found.results;

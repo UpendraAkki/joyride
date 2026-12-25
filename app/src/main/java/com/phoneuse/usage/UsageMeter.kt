@@ -27,7 +27,8 @@ data class UsageMeter(
     /** Nothing is left (until [resetsAt], if it starts over). */
     val out: Boolean = false,
 ) {
-    enum class Plan { FREE_TASKS, PRO, OWN_KEY }
+    /** [PACK]: tasks on our AI that were bought as a pack; they never start over, and never end with time. */
+    enum class Plan { FREE_TASKS, PACK, PRO, OWN_KEY }
 
     /** How full the bar is, 0..1; null when there is no limit to draw it against. */
     val fraction: Float?
@@ -58,7 +59,12 @@ data class UsageMeter(
             }
             if (server == null || server.limit <= 0) return null
             return UsageMeter(
-                plan = if (server.plan == "trial") Plan.FREE_TASKS else Plan.PRO,
+                plan = when {
+                    server.plan == "pro" -> Plan.PRO
+                    server.packTasks > 0 -> Plan.PACK
+                    server.plan == "trial" -> Plan.FREE_TASKS
+                    else -> Plan.PRO
+                },
                 used = server.used.coerceIn(0, server.limit),
                 limit = server.limit,
                 resetsAt = server.resetsAt,
@@ -74,6 +80,9 @@ object UsageWords {
         UsageMeter.Plan.FREE_TASKS ->
             if (m.out) tr("All ${m.limit} free tasks used", "무료 작업 ${m.limit}개를 다 썼어요")
             else tr("${m.used} of ${m.limit} free tasks used", "무료 작업 ${m.limit}개 중 ${m.used}개 사용")
+        UsageMeter.Plan.PACK ->
+            if (m.out) tr("All your tasks are used", "작업을 다 썼어요")
+            else tr("${m.left} of your tasks left", "작업 ${m.left}개 남았어요")
         UsageMeter.Plan.PRO ->
             if (m.out) tr("All ${m.limit} tasks used this month", "이번 달 작업 ${m.limit}개를 다 썼어요")
             else tr("${m.used} of ${m.limit} tasks this month", "이번 달 작업 ${m.limit}개 중 ${m.used}개 사용")
@@ -89,6 +98,9 @@ object UsageWords {
         UsageMeter.Plan.FREE_TASKS ->
             if (m.out) tr("Add your own free key and I keep going.", "내 무료 키를 넣으면 계속할 수 있어요.")
             else tr("After these, your own free key keeps me going.", "그다음은 내 무료 키로 계속할 수 있어요.")
+        UsageMeter.Plan.PACK ->
+            if (m.out) tr("Get more tasks, or add your own free key and I keep going.", "작업을 더 받거나, 내 무료 키를 넣으면 계속할 수 있어요.")
+            else tr("They wait for you: there is no end date.", "기한 없이 그대로 남아 있어요.")
         UsageMeter.Plan.PRO -> m.resetsAt?.let {
             if (m.out) tr("Starts over on ${day(it, zone)}. Until then your own free key keeps me going.", "${day(it, zone)}에 새로 시작해요. 그때까지는 내 무료 키로 계속할 수 있어요.")
             else tr("Starts over on ${day(it, zone)}", "${day(it, zone)}에 새로 시작해요")
@@ -101,7 +113,7 @@ object UsageWords {
     /** The few words of the home's small pill. */
     fun pill(m: UsageMeter): String = when (m.plan) {
         UsageMeter.Plan.FREE_TASKS -> tr("${m.left} free left", "무료 ${m.left}개 남음")
-        UsageMeter.Plan.PRO -> tr("${m.left} left", "${m.left}개 남음")
+        UsageMeter.Plan.PACK, UsageMeter.Plan.PRO -> tr("${m.left} left", "${m.left}개 남음")
         UsageMeter.Plan.OWN_KEY -> if (m.out) tr("Used up today", "오늘 다 씀") else tr("${m.used} today", "오늘 ${m.used}개")
     }
 

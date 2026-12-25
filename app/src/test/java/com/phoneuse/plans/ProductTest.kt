@@ -29,6 +29,19 @@ class ProductTest {
         assertEquals(Product.PLUS_YEARLY, Product.like(Product.PRO_YEARLY, pro = false, has = Product.PLUS_MONTHLY))
     }
 
+    /** A pack of tasks is the smallest thing to pay, so it comes first; and it is only there where it is sold. */
+    @Test
+    fun aPackOfTasksIsOfferedOnlyWhereItIsSold() {
+        assertEquals(listOf(Product.PACK_60, Product.PRO_YEARLY, Product.PRO_MONTHLY), Product.offers(pro = true, packs = true))
+        assertFalse(Product.offers(pro = false, packs = true).any { it.pack })
+        assertEquals(listOf(Product.OWN_IT), Product.offers(pro = false, has = Product.OWN_IT, packs = true))
+        // Looking over from the other plan never lands on it; looking away from it lands on that plan's first way to pay.
+        assertEquals(Product.PRO_YEARLY, Product.like(Product.OWN_IT, pro = true))
+        assertEquals(Product.PLUS_YEARLY, Product.like(Product.PACK_60, pro = false))
+        assertEquals("$2.99", Product.PACK_60.listPrice.shown(Locale.US))
+        assertEquals(mapOf(Product.PACK_60 to Price(199_000_000, "INR")), webPrices(json("""{"currency":"INR","dothis_pack_60":199}""")))
+    }
+
     @Test
     fun lookingAtTheOtherPlanKeepsTheWayToPay() {
         assertEquals(Product.PLUS_MONTHLY, Product.like(Product.PRO_MONTHLY, pro = false))

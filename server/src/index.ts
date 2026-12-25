@@ -26,12 +26,14 @@ import {
   DAY_MINUTES,
   HOUR_MINUTES,
   ONE_TIME_RECHECK_MS,
+  PACK_PERIOD,
   SETUP_PERIOD,
   effectivePlan,
   ipRateKey,
   maxCalls,
   minuteBucket,
   ownKeyRefusal,
+  packTasks,
   paidPlan,
   period,
   productKind,
@@ -47,9 +49,12 @@ import {
   validTaskId,
   webPrices,
   windowEnd,
+  withPacks,
   type Limits,
   type Plan,
+  type Reserved,
   type Shop,
+  type UsageView,
 } from "./plans";
 import { BadRequest, DEFAULT_MAX_OUTPUT_TOKENS, MAX_BODY_BYTES, forward, prepare, type Forwarded, type Route } from "./proxy";
 import { paidPage } from "./page";
@@ -139,6 +144,30 @@ interface Caller {
 /** The usage owner of a paid plan: one per Play subscription. */
 async function subscriptionOwner(purchaseToken: string): Promise<string> {
   return `sub:${await sha256Hex(purchaseToken)}`;
+}
+
+/** A pack of tasks an install has: its usage row, and what is used of it. */
+interface Pack {
+  owner: string;
+  tasks: number;
+  used: number;
+}
+
+/** The packs of an install, the one used first in front. Counted per pack, so one that moves to another phone keeps its count. */
+async function packsOf(env: Env, installId: string, now: number): Promise<Pack[]> {
+  const bought = await store.livePacks(env.DB, installId, now);
+  return Promise.all(
+    bought.map(async (p) => {
+      const owner = `pack:${await sha256Hex(p.purchase_token)}`;
+      return { owner, tasks: packTasks(p.product_id), used: await store.tasksUsed(env.DB, owner, PACK_PERIOD) };
+    }),
+  );
+}
+
+/** What a caller has used and may use: the plan's own tasks, and the packs on top. */
+async function allowance(c: Caller, env: Env, now: number, packs?: Pack[]): Promise<UsageView> {
+  const used = await store.tasksUsed(env.DB, c.owner, c.period);
+  return withPacks(usageView(c.plan, used, limitsOf(env), now), packs ?? (await packsOf(env, c.installId, now)));
 }
 
 /** Whether plans are on sale for copies of the app that sell in `shop`. */
@@ -261,8 +290,7 @@ async function register(req: Request, env: Env, now: number): Promise<Response> 
 }
 
 async function usage(c: Caller, env: Env, now: number, also: Record<string, unknown> = {}): Promise<Response> {
-  const used = await store.tasksUsed(env.DB, c.owner, c.period);
-  const body: Record<string, unknown> = { ...usageView(c.plan, used, limitsOf(env), now), sales: onSale(env, c.shop), ...also };
+  const body: Record<string, unknown> = { ...(await allowance(c, env, now)), sales: onSale(env, c.shop), ...also };
   if (c.plan !== "trial" && c.install.plan_expires_at) body.expires_at = new Date(c.install.plan_expires_at).toISOString();
   const bought = c.install.purchase_token ? await store.getPurchase(env.DB, c.install.purchase_token) : null;
   if (bought) body.bought = boughtView(bought, c.plan !== "trial");
@@ -295,7 +323,8 @@ async function purchase(req: Request, c: Caller, env: Env, now: number): Promise
   const { purchaseToken: token, productId } = body;
   // What is bought on the web is never taken from the app's word.
   if (typeof token !== "string" || !token || token.length > 4096 || isWeb(token)) return err(400, "bad_purchase_token");
-  if (typeof productId !== "string" || !productPlan(productId)) return err(400, "unknown_product");
+  // A pack of tasks is sold on the web only.
+  if (typeof productId !== "string" || !productPlan(productId) || productKind(productId) === "pack") return err(400, "unknown_product");
   try {
     const { active, expiresAt, state, replaced } = await shopStatus(env, productId, token, now);
     if (!active) return err(402, "purchase_inactive", { state });
@@ -359,7 +388,9 @@ async function webRoute(path: string, req: Request, c: Caller, env: Env, now: nu
     const subs = live.filter((p) => isWeb(p.purchase_token) && productKind(p.product_id) === "subs");
     const same = subs.some((p) => p.product_id === productId && RENEWING.has(p.state));
     if (same || (forGood && productPlan(productId) === "plus")) return err(409, "already_bought");
-    const replaces = subs.filter((p) => RENEWING.has(p.state) || UNPAID.has(p.state)).map((p) => webCode(p.purchase_token));
+    // A pack of tasks comes on top of whatever they have: it takes no plan's place.
+    const pack = productKind(productId) === "pack";
+    const replaces = pack ? [] : subs.filter((p) => RENEWING.has(p.state) || UNPAID.has(p.state)).map((p) => webCode(p.purchase_token));
     return Response.json(await openCheckout(shop, productId, c.installId, replaces, new URL("/paid", req.url).href));
   }
   if (path === "/v1/checkout/check") {
@@ -399,21 +430,42 @@ async function proxy(req: Request, route: Route, c: Caller, env: Env, ctx: Execu
   const limits = limitsOf(env);
   // The bot fetching the person's own free Gemini key: a few per install, on any plan, never a demo task.
   const setup = taskKind(req.headers.get("x-task-kind")) === "setup";
-  if (c.plan === "plus" && !setup) {
-    const r = ownKeyRefusal(limits, now);
-    return Response.json(r.body, { status: r.status });
-  }
   // The task and the call are reserved BEFORE anything goes to Google, in single statements, so parallel calls
   // cannot open more tasks or make more calls than the plan allows.
-  const slot: store.Slot = setup
+  let slot: store.Slot = setup
     ? { installId: c.installId, taskId, owner: c.installId, period: SETUP_PERIOD }
     : { installId: c.installId, taskId, owner: c.owner, period: c.period };
-  const reserved = await store.reserveCall(env.DB, {
-    ...slot,
-    taskLimit: setup ? limits.setupTasks : taskLimit(c.plan, limits),
-    maxCalls: setup ? limits.maxCallsPerSetupTask : maxCalls(c.plan, limits),
-    now,
-  });
+  // Plus has no tasks of its own on our AI: it works on the person's key.
+  let reserved: Reserved =
+    c.plan === "plus" && !setup
+      ? { kind: "limit", used: 0 }
+      : await store.reserveCall(env.DB, {
+          ...slot,
+          taskLimit: setup ? limits.setupTasks : taskLimit(c.plan, limits),
+          maxCalls: setup ? limits.maxCallsPerSetupTask : maxCalls(c.plan, limits),
+          now,
+        });
+  // Nothing left of the plan's own tasks: the packs they bought come next, the oldest first. A task goes on in
+  // whichever it was started in (reserveCall knows it by its id).
+  let packs: Pack[] = [];
+  if (!setup && reserved.kind === "limit") {
+    packs = await packsOf(env, c.installId, now);
+    for (const pack of packs) {
+      const inPack: store.Slot = { installId: c.installId, taskId, owner: pack.owner, period: PACK_PERIOD };
+      const got = await store.reserveCall(env.DB, { ...inPack, taskLimit: pack.tasks, maxCalls: limits.maxCallsPerTrialTask, now });
+      if (got.kind === "limit") continue;
+      slot = inPack;
+      reserved = got;
+      break;
+    }
+  }
+  if (reserved.kind === "limit" && !setup) {
+    if (c.plan === "plus") {
+      const r = ownKeyRefusal(limits, now);
+      return Response.json(r.body, { status: r.status });
+    }
+    if (packs.length > 0) return Response.json({ error: "limit", ...(await allowance(c, env, now)) }, { status: 402 });
+  }
   const refused = setup ? setupRefusal(reserved, limits) : refusal(c.plan, reserved, limits, now);
   if (refused) return Response.json(refused.body, { status: refused.status });
   // A call Google does not answer gives its reservation back: a failed first call never uses up a task.
@@ -439,7 +491,9 @@ async function proxy(req: Request, route: Route, c: Caller, env: Env, ctx: Execu
   ctx.waitUntil(
     quietly("meter", async () => {
       const t = await fwd.tokens;
-      await store.bumpUsage(env.DB, c.owner, c.period, { calls: 1, input: t.input, output: t.output });
+      // What a pack's tasks cost us is counted with the pack.
+      const row = slot.period === PACK_PERIOD ? slot : c;
+      await store.bumpUsage(env.DB, row.owner, row.period, { calls: 1, input: t.input, output: t.output });
     }),
   );
   return fwd.response;
@@ -460,6 +514,8 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (shop === "web" && body.sales) {
       body.prices = webPrices(env.WEB_PRICES, req.headers.get("cf-ipcountry"));
       body.portal = env.DODO_PORTAL || null;
+      // What can be bought here now: the app offers nothing else.
+      body.products = [...(webShop(env)?.products.keys() ?? [])];
     }
     return Response.json(body, { headers: { "cache-control": "private, max-age=300", vary: "X-Shop" } });
   }

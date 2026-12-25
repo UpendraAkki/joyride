@@ -88,7 +88,7 @@ enum class Task { OWN, KEY, SLOW_PHONE, CAFE, RAIN, CATCH_UP, WEEKEND, RIDE_HOME
 
 /** The plan someone has or picks. */
 enum class Plan {
-    NONE, FREE, PLUS_MONTHLY, PLUS_YEARLY, OWN_IT, PRO_MONTHLY, PRO_YEARLY, PLUS, PRO;
+    NONE, FREE, PLUS_MONTHLY, PLUS_YEARLY, OWN_IT, PRO_MONTHLY, PRO_YEARLY, PLUS, PRO, PACK;
 
     companion object {
         /** The plan our server names; it doesn't say monthly or yearly. */

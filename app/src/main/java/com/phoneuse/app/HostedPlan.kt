@@ -14,8 +14,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -47,8 +49,11 @@ object HostedPlan {
     /** Shortcuts a free install may save; past it, saving opens the plans (shortcuts already saved keep working). */
     const val FREE_SHORTCUTS = 3
 
-    /** The server's count for this install or plan. [resetsAt] (epoch ms) is when it starts over; null when it never does. */
-    data class Usage(val plan: String, val used: Int, val limit: Int, val resetsAt: Long? = null)
+    /**
+     * The server's count for this install or plan. [resetsAt] (epoch ms) is when it starts over; null when it never does.
+     * [packTasks]: the tasks of the packs they bought, used or not; they are part of [limit].
+     */
+    data class Usage(val plan: String, val used: Int, val limit: Int, val resetsAt: Long? = null, val packTasks: Int = 0)
 
     private val _usage = MutableStateFlow<Usage?>(null)
     val usage: StateFlow<Usage?> = _usage
@@ -62,6 +67,25 @@ object HostedPlan {
 
     /** What the web shop asks in this country, where that isn't the price list; null until our server was asked. */
     val webPrices: StateFlow<Map<Product, Price>?> = _webPrices
+
+    /** What the web shop sells now, by [Product.id]; null until our server said so (then what was kept holds). */
+    @Volatile
+    private var onSale: Set<String>? = null
+
+    /**
+     * Whether a pack of tasks can be bought here: only on the web, and only once our server says its shop has it.
+     * Never beside Plus, whose tasks run on the person's own key.
+     */
+    fun sellsPack(context: Context, pack: Product = Product.PACK_60): Boolean {
+        if (IN_PLAY || !salesOpen(context)) return false
+        val sold = onSale ?: prefs(context).getStringSet("products", emptySet()).orEmpty()
+        return pack.id in sold && _bought.value?.product?.pro != false
+    }
+
+    /** Tests: what the shop sells (null: not asked yet). */
+    internal fun overrideOnSale(ids: Set<String>?) {
+        onSale = ids
+    }
 
     /** The web shop's page where buyers find their plan's code; null while there is none. */
     @Volatile
@@ -118,7 +142,7 @@ object HostedPlan {
             if (_sales.value == null) _sales.value = p.getBoolean("sales", false)
             // The last count, so the bar is there at once after a start and offline; [refresh] corrects it.
             if (_usage.value == null) p.getString("plan", null)?.takeIf { p.contains("limit") }?.let { plan ->
-                _usage.compareAndSet(null, Usage(plan, p.getInt("used", 0), p.getInt("limit", 0), p.getLong("resets_at", 0L).takeIf { it > 0 }))
+                _usage.compareAndSet(null, Usage(plan, p.getInt("used", 0), p.getInt("limit", 0), p.getLong("resets_at", 0L).takeIf { it > 0 }, p.getInt("pack_tasks", 0)))
                 _bought.compareAndSet(null, p.getString("bought", null)?.let { b -> runCatching { Bought.of(json.parseToJsonElement(b).jsonObject) }.getOrNull() })
             }
         }
@@ -252,6 +276,9 @@ object HostedPlan {
                 config.word("sales")?.let { sales -> setSales(sales == "true") }
                 _webPrices.value = com.phoneuse.plans.webPrices(config["prices"] as? JsonObject)
                 codePage = config.word("portal")
+                val sold = (config["products"] as? JsonArray)?.mapNotNull { id -> (id as? JsonPrimitive)?.contentOrNull }?.toSet().orEmpty()
+                onSale = sold
+                prefs(context).edit().putStringSet("products", sold).apply()
             }
         }
         readUsage(context)
@@ -329,12 +356,13 @@ object HostedPlan {
     private fun read(o: JsonObject) {
         o.word("sales")?.let { setSales(it == "true") }
         val plan = o.word("plan") ?: return
-        val now = Usage(plan, o.word("used")?.toIntOrNull() ?: 0, o.word("limit")?.toIntOrNull() ?: 0, o.time("resets_at"))
+        val now = Usage(plan, o.word("used")?.toIntOrNull() ?: 0, o.word("limit")?.toIntOrNull() ?: 0, o.time("resets_at"), o.word("pack_tasks")?.toIntOrNull() ?: 0)
         val mine = o["bought"] as? JsonObject
         _bought.value = Bought.of(mine)
         _usage.value = now
         appContext?.let {
             prefs(it).edit().putString("plan", plan).putInt("used", now.used).putInt("limit", now.limit).putLong("resets_at", now.resetsAt ?: 0L)
+                .putInt("pack_tasks", now.packTasks)
                 .putString("bought", mine?.toString())
                 .apply { if (plan == "pro" && now.used >= now.limit) putLong(OUT_UNTIL, now.resetsAt ?: 0L) }
                 .apply()

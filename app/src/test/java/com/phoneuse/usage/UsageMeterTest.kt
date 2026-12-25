@@ -67,6 +67,22 @@ class UsageMeterTest {
     }
 
     @Test
+    fun aPackOfTasksCountsDownAndNeverStartsOver() {
+        val m = UsageMeter.of(true, HostedPlan.Usage("trial", 13, 63, packTasks = 60), 0, 0L, now)!!
+        assertEquals(UsageMeter.Plan.PACK, m.plan)
+        assertEquals("50 of your tasks left", UsageWords.title(m))
+        assertEquals("50 left", UsageWords.pill(m))
+        assertEquals("They wait for you: there is no end date.", UsageWords.sub(m, now, india))
+        val out = UsageMeter.of(true, HostedPlan.Usage("trial", 63, 63, packTasks = 60), 0, 0L, now)!!
+        assertTrue(out.out)
+        assertEquals("All your tasks are used", UsageWords.title(out))
+        assertEquals("Get more tasks, or add your own free key and I keep going.", UsageWords.sub(out, now, india))
+        // While Pro is on, its month is what is shown. Plus has no tasks of its own on our AI: there the pack is all there is.
+        assertEquals(UsageMeter.Plan.PRO, UsageMeter.of(true, HostedPlan.Usage("pro", 10, 360, packTasks = 60), 0, 0L, now)!!.plan)
+        assertEquals(UsageMeter.Plan.PACK, UsageMeter.of(true, HostedPlan.Usage("plus", 0, 60, packTasks = 60), 0, 0L, now)!!.plan)
+    }
+
+    @Test
     fun anUnknownCountShowsNoBar() {
         assertNull(UsageMeter.of(true, null, 5, 0L, now))
         assertNull(UsageMeter.of(true, HostedPlan.Usage("plus", 0, 0), 5, 0L, now))

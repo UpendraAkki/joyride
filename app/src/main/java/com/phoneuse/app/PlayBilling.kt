@@ -228,7 +228,7 @@ class PlayBilling(context: Context, private val scope: CoroutineScope) {
     companion object {
         private const val TAG = "PlayBilling"
         private val SUBS = Product.entries.filter { it.every != Every.ONCE }.map { it.id } + Product.OLD_PLUS
-        private val ONE_TIME = Product.entries.filter { it.every == Every.ONCE }.map { it.id }
+        private val ONE_TIME = Product.entries.filter { it.every == Every.ONCE && !it.pack }.map { it.id }
 
         /** Done in this process; a check cut off (the screen recreated) runs again. */
         @Volatile

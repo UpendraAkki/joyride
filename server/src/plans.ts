@@ -19,12 +19,18 @@ export interface Limits {
   maxCallsPerSetupTask: number;
 }
 
-/** subs: a Play subscription. inapp: a one-time Play product (Own it), checked again every ONE_TIME_RECHECK_MS. */
-export type ProductKind = "subs" | "inapp";
+/**
+ * subs: a subscription. inapp: a one-time product that is a plan for good (Own it), checked again every
+ * ONE_TIME_RECHECK_MS in Play. pack: a one-time number of tasks on our AI, sold on the web only; it is no plan.
+ */
+export type ProductKind = "subs" | "inapp" | "pack";
 
 export interface Product {
+  /** The plan it turns on; a pack leaves the plan as it is ("trial"). */
   plan: Plan;
   kind: ProductKind;
+  /** A pack's tasks. */
+  tasks?: number;
 }
 
 export const PRODUCTS: Record<string, Product> = {
@@ -34,7 +40,17 @@ export const PRODUCTS: Record<string, Product> = {
   dothis_pro_monthly: { plan: "pro", kind: "subs" }, // $19.99 / month, hosted AI
   dothis_pro_yearly: { plan: "pro", kind: "subs" }, // $149.99 / year, hosted AI
   dothis_byok_monthly: { plan: "plus", kind: "subs" }, // the old own-key plan; buyers keep Plus
+  dothis_pack_60: { plan: "trial", kind: "pack", tasks: 60 }, // Rs 199 once in India: 60 tasks on our AI, no key, no end date
 };
+
+/** The tasks a pack holds; 0 for anything that is no pack. */
+export function packTasks(productId: string): number {
+  const p = PRODUCTS[productId];
+  return p?.kind === "pack" ? (p.tasks ?? 0) : 0;
+}
+
+/** The usage row of a pack: one for all its time, whichever install has it. */
+export const PACK_PERIOD = "pack";
 
 /**
  * A one-time purchase never expires, but it can be refunded: its plan runs this long past each check with Play,
@@ -135,6 +151,22 @@ export interface UsageView {
   used: number;
   limit: number;
   resets_at: string | null;
+  /** The tasks of the packs someone has, used or not; they are part of `limit`. Left out without a pack. */
+  pack_tasks?: number;
+}
+
+/** What is used of one pack. */
+export interface PackUse {
+  tasks: number;
+  used: number;
+}
+
+/** A plan's count with the packs someone bought on top: their tasks come after the plan's own. */
+export function withPacks(view: UsageView, packs: PackUse[]): UsageView {
+  if (packs.length === 0) return view;
+  const tasks = packs.reduce((sum, p) => sum + p.tasks, 0);
+  const used = packs.reduce((sum, p) => sum + Math.min(p.used, p.tasks), 0);
+  return { ...view, used: Math.min(view.used, view.limit) + used, limit: view.limit + tasks, pack_tasks: tasks };
 }
 
 export function usageView(plan: Plan, used: number, limits: Limits, now: number): UsageView {

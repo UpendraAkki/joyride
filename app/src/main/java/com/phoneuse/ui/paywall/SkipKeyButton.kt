@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.phoneuse.app.HostedPlan
 import com.phoneuse.i18n.tr
@@ -23,8 +24,10 @@ fun SkipKeyButton(modifier: Modifier = Modifier) {
     val usage by HostedPlan.usage.collectAsState()
     val bought by HostedPlan.bought.collectAsState()
     if (sales != true || usage?.plan == "pro" || bought?.holds == true) return
+    // Where a pack of tasks is sold, it is the first thing they are shown: no plan is named for it.
+    val pack = HostedPlan.sellsPack(LocalContext.current)
     PuButton(
-        tr("Skip the key with Pro", "프로로 키 없이 쓰기"), { Plans.open(Why.NO_KEY) },
+        if (pack) tr("Keep going without a key", "키 없이 계속하기") else tr("Skip the key with Pro", "프로로 키 없이 쓰기"), { Plans.open(Why.NO_KEY) },
         modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, height = 52.dp, radius = 26.dp, fontSize = 16,
     )
 }

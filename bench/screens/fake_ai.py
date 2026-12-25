@@ -57,7 +57,10 @@ used = set()      # task ids that count as a free task
 started = time.time()
 
 # The shop: walk.py opens and empties it with /switch. A checkout is paid with one tap on its page; no money anywhere.
-shop = {"sales": False, "bought": None, "opened": {}, "paid": set()}
+# "pack": whether the pack of tasks is sold too; "tasks": what this person has bought in packs.
+shop = {"sales": False, "bought": None, "opened": {}, "paid": set(), "pack": False, "tasks": 0}
+PLANS = ["dothis_plus_monthly", "dothis_plus_yearly", "dothis_own_it", "dothis_pro_monthly", "dothis_pro_yearly"]
+PACK = "dothis_pack_60"
 RESTORES = "pay_Restore1234"
 RETURN_PAGE = pathlib.Path(__file__).resolve().parents[2] / "server" / "src" / "page.ts"
 
@@ -176,7 +179,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def usage(self, **also):
         mine = shop["bought"]
-        view = {"plan": "trial", "used": min(len(used), LIMIT), "limit": LIMIT, "resets_at": None, "sales": shop["sales"]}
+        limit = LIMIT + shop["tasks"]
+        view = {"plan": "trial", "used": min(len(used), limit), "limit": limit, "resets_at": None, "sales": shop["sales"]}
+        if shop["tasks"]:
+            view["pack_tasks"] = shop["tasks"]
         if mine:
             pro = mine["product"].startswith("dothis_pro")
             view.update(plan="pro" if pro else "plus", used=len(used) if pro else 0, limit=300 if pro else 0,
@@ -193,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
             now = {k: v[0] for k, v in parse_qs(address.query, keep_blank_values=True).items()}
             shop["sales"] = now.get("sales") == "on"
             shop["bought"] = bought(now["bought"], "sub_Test12345") if now.get("bought") else None
+            shop["pack"] = now.get("pack") == "on"
+            shop["tasks"] = 0
             used.clear()
             used.update(f"before-{i}" for i in range(int(now.get("used", 0))))
             note("switch", address.query)
@@ -202,7 +210,11 @@ class Handler(BaseHTTPRequestHandler):
             if path.endswith("/done"):
                 shop["paid"].add(checkout)
                 product = shop["opened"][checkout]
-                shop["bought"] = bought(product, ("pay_" if product == "dothis_own_it" else "sub_") + checkout.replace("_", ""))
+                if product == PACK:
+                    # No plan: sixty more tasks.
+                    shop["tasks"] += 60
+                else:
+                    shop["bought"] = bought(product, ("pay_" if product == "dothis_own_it" else "sub_") + checkout.replace("_", ""))
                 note("paid", product)
                 return self.html(return_page())
             note("pay page", shop["opened"].get(checkout, "unknown"))
@@ -213,7 +225,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/config":
             if self.headers.get("X-Shop") != "web":
                 note("no shop", str(self.headers.get("X-Shop")))
-            return self.answer({"sales": shop["sales"], "prices": None, "portal": HERE + "/portal"})
+            products = PLANS + ([PACK] if shop["pack"] else [])
+            return self.answer({"sales": shop["sales"], "prices": None, "portal": HERE + "/portal", "products": products})
         if path == "/v1/usage":
             return self.answer(self.usage())
         if path == "/v1/openai/models":
@@ -256,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
         names = {t["function"]["name"] for t in request.get("tools") or []}
         task = self.headers.get("X-Task-Id") or "none"
         if "open_app" in names:
-            if task not in used and not shop["bought"] and len(used) >= LIMIT:
+            if task not in used and not shop["bought"] and len(used) >= LIMIT + shop["tasks"]:
                 note("used up")
                 return self.answer({"error": "limit", **self.usage()}, 402)
             used.add(task)

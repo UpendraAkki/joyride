@@ -162,7 +162,8 @@ export async function lookUp(shop: WebShop, ids: WebIds): Promise<WebPurchase | 
   const subscriptionId = named?.subscription_id ?? ids.subscriptionId;
   if (!subscriptionId) {
     const productId = shop.known.get(named?.product_cart?.[0]?.product_id);
-    if (!productId || productKind(productId) !== "inapp") return null;
+    // Paid once: a plan for good, or a pack of tasks. Only money that went back ends either.
+    if (!productId || productKind(productId) === "subs") return null;
     const paid = !moneyBack(named);
     const status = paid ? { active: true, expiresAt: FOR_GOOD, state: "SUBSCRIPTION_STATE_ACTIVE", needsAck: false } : GONE;
     return { token: webToken(named.payment_id), productId, status, paid, goesOn: false, askedAt, ...buyerOf(named) };

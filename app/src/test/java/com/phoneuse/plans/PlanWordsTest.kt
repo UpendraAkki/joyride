@@ -59,13 +59,37 @@ class PlanWordsTest {
         assertEquals("Plus", PlanWords.name(Product.OWN_IT))
     }
 
+    /** A pack is no plan: it is named by its tasks, and nothing a plan gives is promised with it. */
+    @Test
+    fun aPackOfTasksIsNamedByWhatItHolds() {
+        val pack = Product.PACK_60
+        assertEquals("60 tasks", PlanWords.every(pack))
+        assertEquals("No subscription", PlanWords.aside(pack))
+        assertEquals(null, PlanWords.aside(Product.OWN_IT))
+        assertEquals("60 tasks are yours!", PlanWords.started(pack))
+        assertEquals("Pro is on!", PlanWords.started(Product.PRO_YEARLY))
+        val gives = PlanWords.gives(pro = true, ownAi = false, pack = pack)
+        assertTrue("60 tasks, to use whenever you like" in gives)
+        assertFalse(gives.any { "shortcuts" in it || "every month" in it })
+        assertEquals(3, gives.size)
+        // The other plan's lines stay what they are while the pack is picked.
+        assertEquals(PlanWords.gives(pro = false, ownAi = false), PlanWords.gives(pro = false, ownAi = false, pack = pack))
+        assertEquals("Your tasks are used up. Choose how we go on.", PlanWords.opening(Why.USED_UP, "14 minutes", packUsed = true).second)
+        val rupees = Price(199_000_000, "INR")
+        assertEquals("${rupees.shown()} once. No subscription, nothing more to pay.", PlanWords.terms(pack, rupees))
+    }
+
     /** Nobody should have to pay in a language they didn't choose. */
     @Test
     fun everythingAroundAPriceIsInArabicToo() {
         fun all(): List<String> = buildList {
             for (why in Why.entries) for (saved in listOf(null, "14 minutes")) addAll(PlanWords.opening(why, saved).toList())
             for (pro in listOf(true, false)) for (own in listOf(true, false)) addAll(PlanWords.gives(pro, own))
+            addAll(PlanWords.gives(pro = true, ownAi = false, pack = Product.PACK_60))
+            add(PlanWords.opening(Why.USED_UP, null, packUsed = true).second)
+            add(PlanWords.aside(Product.PACK_60)!!)
             for (p in Product.entries) {
+                add(PlanWords.started(p))
                 add(PlanWords.every(p))
                 add(PlanWords.per(p))
                 add(PlanWords.terms(p, p.listPrice))

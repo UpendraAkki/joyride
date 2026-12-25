@@ -112,6 +112,12 @@ object ArabicStrings {
             "حفظت ${plural(it.groupValues[1].toInt(), "اختصاراً واحداً", "اختصارين", "اختصارات", "اختصاراً")}، وهو العدد المجاني. ستبقى تعمل في كل الأحوال."
         },
         Template(Regex("(\\d{1,9}) tasks every month")) { "${it.groupValues[1]} مهمة كل شهر" },
+        Template(Regex("(\\d{1,9}) tasks")) { "${it.groupValues[1]} مهمة" },
+        Template(Regex("(\\d{1,9}) tasks, to use whenever you like")) { "${it.groupValues[1]} مهمة، تستخدمها متى شئت" },
+        Template(Regex("(\\d{1,9}) tasks are yours!")) { "${it.groupValues[1]} مهمة صارت لك!" },
+        Template(Regex("(\\d{1,9}) of your tasks left")) { "بقي ${it.groupValues[1]} من مهامك" },
+        // A pack's name comes in already translated, like a plan's.
+        Template(Regex("Get (\\d{1,9} مهمة)")) { "احصل على ${it.groupValues[1]}" },
         Template(Regex("(.+) a year until you cancel, whenever you like\\.")) { "${it.groupValues[1]} في السنة حتى تلغي، متى شئت." },
         Template(Regex("(.+) a month until you cancel, whenever you like\\.")) { "${it.groupValues[1]} في الشهر حتى تلغي، متى شئت." },
         Template(Regex("(.+) once\\. No subscription, nothing more to pay\\.")) { "${it.groupValues[1]} مرة واحدة. بلا اشتراك ولا مدفوعات أخرى." },

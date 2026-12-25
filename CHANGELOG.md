@@ -4,6 +4,7 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+- **60 tasks, paid once** (web shop): a pack of tasks on our AI with no key to set up, no subscription and no end date. Where it is sold, it is what the plans open with when the free tasks are used up. The code on its receipt brings what is left to another phone. It is not a plan: shortcuts and routines stay as they were.
 - A new home: one question, three tasks that start with a tap, and one big **Live** button at the bottom that is easy to reach.
 - A new first run: see one real task done on your own phone first, then get your own free Gemini key with the app's help, then start.
 - Looking at another AI in **Settings › Your AI** changes nothing. The one you use stays until you save a key, sign in or tap **Use**. Before, a tap on another tab switched at once, and Pro or the free tasks stopped working.

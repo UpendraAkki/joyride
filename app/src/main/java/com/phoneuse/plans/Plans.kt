@@ -76,13 +76,15 @@ object Plans {
         _state.value = State(
             open = true, why = why,
             page = if (mine != null && (why == Why.SETTINGS || HostedPlan.sales.value != true)) Page.MINE else Page.CHOOSE,
+            // Out of tasks, or without a key: the smallest thing that gets them going again comes first.
+            pick = if (why in PACK_FIRST && app?.let { HostedPlan.sellsPack(it) } == true) Product.PACK_60 else Product.PRO_MONTHLY,
         )
         Stats.count(Step.PLANS_SHOWN, Fact.why(why))
         Stats.screen(Place.PLANS)
         // On an AI of their own, Plus is what they lack; without one, or with its day used up, Pro just works.
         scope.launch {
             if (!runCatching { ownAi() }.getOrDefault(false)) return@launch
-            _state.update { it.copy(ownAi = true, pick = if (why == Why.DAY_USED_UP || mine != null) it.pick else Product.PLUS_MONTHLY) }
+            _state.update { it.copy(ownAi = true, pick = if (why == Why.DAY_USED_UP || mine != null || it.pick.pack) it.pick else Product.PLUS_MONTHLY) }
         }
     }
 
@@ -287,6 +289,9 @@ object Plans {
         val ours = settings.authMode.first() == AuthMode.COMPATIBLE && HostedPlan.isHosted(settings.compatibleBaseUrl.first())
         return !ours && AppGraph.runner.resolveBackend() != null
     }
+
+    /** What opens the plans with the pack of tasks picked. */
+    private val PACK_FIRST = setOf(Why.USED_UP, Why.DAY_USED_UP, Why.NO_KEY)
 
     /** Every so many looks at our server, the seller itself is asked. */
     private const val ASK_EVERY = 6

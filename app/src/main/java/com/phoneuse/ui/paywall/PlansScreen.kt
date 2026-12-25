@@ -316,8 +316,11 @@ private fun ChoosePage(state: Plans.State) {
     fun price(p: Product): Price? = prices?.get(p) ?: p.listPrice.takeIf { !HostedPlan.IN_PLAY && (asked || prices != null) }
     val saved by TimeSaved.seconds.collectAsState()
     LaunchedEffect(Unit) { TimeSaved.load(context) }
-    val (title, line) = PlanWords.opening(state.why, saved?.let(TimeSaved::label))
+    val usage by HostedPlan.usage.collectAsState()
+    val (title, line) = PlanWords.opening(state.why, saved?.let(TimeSaved::label), packUsed = (usage?.packTasks ?: 0) > 0)
     val pick = state.pick
+    // The pack of tasks, where it is sold. One that is picked stays on the page whatever is learnt meanwhile.
+    val packs = pick.pack || remember(mine, prices, asked) { HostedPlan.sellsPack(context) }
     val cost = price(pick)
     // What goes on by itself isn't bought twice.
     val has = mine?.takeIf { it.holds }?.product
@@ -366,12 +369,12 @@ private fun ChoosePage(state: Plans.State) {
                 val seen = pro == pick.pro
                 Column(Modifier.fillMaxWidth().beside(seen, if (pro) -ahead else ahead) { if (pro) at.value else 1f - at.value }) {
                     Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        PlanWords.gives(pro, state.ownAi).forEach { Given(it) }
+                        PlanWords.gives(pro, state.ownAi, pick.takeIf { it.pack }).forEach { Given(it) }
                     }
                     val month = price(if (pro) Product.PRO_MONTHLY else Product.PLUS_MONTHLY)
                     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         // Whoever has Plus for good needs no other way to pay for it.
-                        Product.offers(pro, has).forEach { p -> Offer(p, price(p), month, picked = p == pick, mine = p == has, enabled = seen) { Plans.pick(p) } }
+                        Product.offers(pro, has, packs).forEach { p -> Offer(p, price(p), month, picked = p == pick, mine = p == has, enabled = seen) { Plans.pick(p) } }
                     }
                 }
             }
@@ -464,10 +467,11 @@ private fun Offer(p: Product, price: Price?, month: Price?, picked: Boolean, min
     val fill by animateColorAsState(if (picked) c.accentSoft else c.surface, Motion.fade(), label = "offerFill")
     val badge = if (mine) tr("Yours", "내 요금제") else when (p.every) {
         Every.YEAR -> if (price != null && month != null) Price.saving(price, month)?.let { tr("Save $it%", "$it% 절약") } else null
-        Every.ONCE -> tr("Founder price", "첫 고객 가격")
+        Every.ONCE -> if (p.pack) null else tr("Founder price", "첫 고객 가격")
         Every.MONTH -> null
     }
     val small = when {
+        p.pack -> PlanWords.aside(p)
         p.every == Every.YEAR && price != null -> tr("${price.aMonth().shown()} a month", "한 달에 ${price.aMonth().shown()}")
         // Said only beside the price it is about.
         p.every == Every.ONCE && price == p.listPrice -> tr("Later ${PlanWords.LATER.shown()}", "나중에는 ${PlanWords.LATER.shown()}")
@@ -670,10 +674,14 @@ private fun PayPage(state: Plans.State) {
         Spacer(Modifier.height(14.dp))
         Headline(tr("Waiting for your payment", "결제를 기다리고 있어요"), Modifier.semantics { heading() })
         Sub(
-            tr(
-                "You pay in your browser. The moment it's through, ${state.pick.planName} switches on here by itself.",
-                "결제는 브라우저에서 해요. 끝나는 즉시 여기서 ${state.pick.planName}가 저절로 켜져요.",
-            ),
+            if (state.pick.pack) {
+                tr("You pay in your browser. The moment it's through, your tasks are here by themselves.", "결제는 브라우저에서 해요. 끝나는 즉시 작업이 여기에 저절로 생겨요.")
+            } else {
+                tr(
+                    "You pay in your browser. The moment it's through, ${state.pick.planName} switches on here by itself.",
+                    "결제는 브라우저에서 해요. 끝나는 즉시 여기서 ${state.pick.planName}가 저절로 켜져요.",
+                )
+            },
         )
     }
 }
@@ -684,7 +692,6 @@ private fun DonePage(state: Plans.State) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(Unit) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
-    val name = state.pick.planName
     Box(Modifier.fillMaxSize()) {
         Frame(
             buttons = {
@@ -698,7 +705,7 @@ private fun DonePage(state: Plans.State) {
         ) {
             EyeCursor(EyeMood.HAPPY, Modifier.enter(0, rise = 34.dp).size(120.dp), glow = c.dark)
             Spacer(Modifier.height(16.dp))
-            Headline(if (state.restored) tr("Welcome back!", "다시 만나 반가워요!") else tr("$name is on!", "${name}가 켜졌어요!"), Modifier.enter(1).semantics { heading() })
+            Headline(if (state.restored) tr("Welcome back!", "다시 만나 반가워요!") else PlanWords.started(state.pick), Modifier.enter(1).semantics { heading() })
             Sub(
                 when {
                     !state.ownAi -> tr("One thing left: your own free key from Google. We get it together.", "하나만 남았어요. Google의 내 무료 키예요. 같이 받아요.")
@@ -713,7 +720,11 @@ private fun DonePage(state: Plans.State) {
                     tr("Open Google Play", "Google Play 열기"),
                 ) { Plans.openPlaySubscriptions(context) }
             } else if (!HostedPlan.IN_PLAY && !state.restored) {
-                Sub(tr("Keep the receipt from your mail: its code brings the plan to your next phone.", "메일로 온 영수증을 보관하세요. 그 안의 코드로 다음 폰에서도 요금제를 쓸 수 있어요."), Modifier.enter(3).padding(top = 10.dp))
+                Sub(
+                    if (state.pick.pack) tr("Keep the receipt from your mail: its code brings what is left to your next phone.", "메일로 온 영수증을 보관하세요. 그 안의 코드로 남은 작업을 다음 폰에서도 쓸 수 있어요.")
+                    else tr("Keep the receipt from your mail: its code brings the plan to your next phone.", "메일로 온 영수증을 보관하세요. 그 안의 코드로 다음 폰에서도 요금제를 쓸 수 있어요."),
+                    Modifier.enter(3).padding(top = 10.dp),
+                )
             }
         }
         Confetti(Modifier.fillMaxSize())

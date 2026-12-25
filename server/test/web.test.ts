@@ -15,7 +15,10 @@ const PRODUCTS = {
   dothis_own_it: "pdt_own",
   dothis_pro_monthly: "pdt_pro_m",
   dothis_pro_yearly: "pdt_pro_y",
+  dothis_pack_60: "pdt_pack",
 };
+/** Paid once: no subscription comes of them. */
+const ONCE = [PRODUCTS.dothis_own_it, PRODUCTS.dothis_pack_60];
 
 let db: FakeD1;
 let vars: Partial<Env>;
@@ -74,7 +77,7 @@ class FakeShop {
     const session = this.sessions[sessionId];
     const product = session.body.product_cart[0].product_id;
     const paymentId = `pay_payment${++this.count}`;
-    const subscriptionId = product === PRODUCTS.dothis_own_it ? null : `sub_subscription${this.count}`;
+    const subscriptionId = ONCE.includes(product) ? null : `sub_subscription${this.count}`;
     const common = { metadata: session.body.metadata, customer: { customer_id: `cus_${this.count}` } };
     this.payments[paymentId] = {
       payment_id: paymentId,
@@ -197,7 +200,11 @@ describe("whether the web shop is open", () => {
   const config = async (headers: Record<string, string> = { "x-shop": "web" }) => (await fetchWorker("/v1/config", { headers })).json() as Promise<any>;
 
   it("needs SALES and a finished set-up, and says nothing about Google Play", async () => {
-    expect(await config()).toEqual({ sales: true, prices: null, portal: null });
+    expect(await config()).toEqual({ sales: true, prices: null, portal: null, products: Object.keys(PRODUCTS) });
+    // Only what the shop is set up to sell is offered.
+    vars = { DODO_PRODUCTS: "dothis_own_it=pdt_own" };
+    expect((await config()).products).toEqual(["dothis_own_it"]);
+    vars = {};
     expect(await config({})).toEqual({ sales: false });
     vars = { SALES: "closed" };
     expect(await config()).toEqual({ sales: false });
@@ -213,6 +220,7 @@ describe("whether the web shop is open", () => {
       sales: true,
       prices: { currency: "INR", dothis_own_it: 4999 },
       portal: "https://portal.example/login",
+      products: Object.keys(PRODUCTS),
     });
     expect((await config({ "x-shop": "web", "cf-ipcountry": "US" })).prices).toBeNull();
   });
@@ -597,5 +605,117 @@ describe("the page after paying", () => {
     const odd = await page("?status=%3Cscript%3E&payment_id=%3Cscript%3E");
     expect(odd).toContain('href="dothis://paid"');
     expect(odd).not.toContain("<script>");
+  });
+});
+
+describe("a pack of tasks", () => {
+  const PACK = "dothis_pack_60";
+
+  /** One model call of a task; our AI's answer stands in for Google's. */
+  const call = (token: string, taskId: string) =>
+    fetchWorker("/v1/openai/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "x-shop": "web", "x-task-id": taskId },
+      body: JSON.stringify({ model: "m", messages: [] }),
+    });
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      String(url).startsWith("https://generativelanguage.") ? Promise.resolve(Response.json({ choices: [], usage: {} })) : shop.fetch(url, init),
+    );
+  });
+
+  /** Uses up the free tasks. */
+  async function usedUp(): Promise<string> {
+    const token = await newInstall();
+    for (const task of ["a", "b", "c"]) expect((await call(token, task)).status).toBe(200);
+    expect((await call(token, "d")).status).toBe(402);
+    return token;
+  }
+
+  it("goes on where the free tasks ended, and is no plan", async () => {
+    const token = await usedUp();
+    const { paymentId } = await buy(token, PACK);
+    expect(shop.opened[0].product_cart).toEqual([{ product_id: "pdt_pack", quantity: 1 }]);
+    await message("payment.succeeded", { payment_id: paymentId });
+    const now = await usageOf(token);
+    expect(now).toMatchObject({ plan: "trial", used: 3, limit: 63, pack_tasks: 60 });
+    expect(now.bought).toBeUndefined();
+
+    expect((await call(token, "d")).status).toBe(200);
+    // A task counts once, however many calls it makes.
+    expect((await call(token, "d")).status).toBe(200);
+    expect(await usageOf(token)).toMatchObject({ plan: "trial", used: 4, limit: 63 });
+  });
+
+  it("asking about the checkout turns it on when the message got lost", async () => {
+    const token = await usedUp();
+    const { checkout } = await buy(token, PACK);
+    expect(await (await post(token, "/v1/checkout/check", { id: checkout })).json()).toMatchObject({ done: true, plan: "trial", limit: 63 });
+  });
+
+  it("ends with its last task, and a second one goes on from there", async () => {
+    const token = await usedUp();
+    await message("payment.succeeded", { payment_id: (await buy(token, PACK)).paymentId });
+    for (let i = 0; i < 60; i++) expect((await call(token, `p${i}`)).status).toBe(200);
+    const over = await call(token, "one-more");
+    expect(over.status).toBe(402);
+    expect(await over.json()).toMatchObject({ error: "limit", plan: "trial", used: 63, limit: 63 });
+    // A task that was started is never cut in half.
+    expect((await call(token, "p59")).status).toBe(200);
+
+    await message("payment.succeeded", { payment_id: (await buy(token, PACK)).paymentId });
+    expect(await usageOf(token)).toMatchObject({ used: 63, limit: 123, pack_tasks: 120 });
+    expect((await call(token, "one-more")).status).toBe(200);
+  }, 60_000);
+
+  it("comes on top of a plan, and ends none", async () => {
+    const token = await newInstall();
+    const pro = await buy(token, "dothis_pro_monthly", T0 + 30 * DAY);
+    await message("payment.succeeded", { payment_id: pro.paymentId, subscription_id: pro.subscriptionId });
+    const { paymentId } = await buy(token, PACK);
+    expect(shop.opened[1].metadata.replaces).toBeUndefined();
+    await message("payment.succeeded", { payment_id: paymentId });
+    expect(shop.asked.filter((a) => a.startsWith("PATCH"))).toEqual([]);
+    expect(await usageOf(token)).toMatchObject({ plan: "pro", limit: 360, pack_tasks: 60, bought: { product: "dothis_pro_monthly", goes_on: "renews" } });
+  });
+
+  it("works for someone on Plus, whose plan has no tasks on our AI", async () => {
+    const token = await newInstall();
+    await message("payment.succeeded", { payment_id: (await buy(token, "dothis_own_it")).paymentId });
+    expect((await call(token, "a")).status).toBe(402);
+    await message("payment.succeeded", { payment_id: (await buy(token, PACK)).paymentId });
+    expect(await usageOf(token)).toMatchObject({ plan: "plus", used: 0, limit: 60 });
+    expect((await call(token, "a")).status).toBe(200);
+    expect(await usageOf(token)).toMatchObject({ plan: "plus", used: 1, limit: 60 });
+  });
+
+  it("moves to another phone with what is left of it, not with a new sixty", async () => {
+    const old = await usedUp();
+    const { paymentId } = await buy(old, PACK);
+    await message("payment.succeeded", { payment_id: paymentId });
+    for (const task of ["d", "e"]) await call(old, task);
+    const fresh = await newInstall();
+    expect(await (await post(fresh, "/v1/restore", { code: paymentId })).json()).toMatchObject({ plan: "trial", used: 2, limit: 63 });
+    expect(await usageOf(old)).toMatchObject({ used: 3, limit: 3 });
+    expect((await call(old, "f")).status).toBe(402);
+  });
+
+  it("is gone when its money went back", async () => {
+    const token = await usedUp();
+    const { paymentId } = await buy(token, PACK);
+    await message("payment.succeeded", { payment_id: paymentId });
+    shop.payments[paymentId].refund_status = "full";
+    await message("refund.succeeded", { payment_id: paymentId });
+    const now = await usageOf(token);
+    expect(now).toMatchObject({ plan: "trial", used: 3, limit: 3 });
+    expect(now.pack_tasks).toBeUndefined();
+    expect((await call(token, "d")).status).toBe(402);
+  });
+
+  it("is never taken from the app's word, and Google Play has none", async () => {
+    const token = await newInstall();
+    expect((await post(token, "/v1/purchase", { purchaseToken: "anything", productId: PACK })).status).toBe(400);
+    expect((await usageOf(token)).limit).toBe(3);
   });
 });

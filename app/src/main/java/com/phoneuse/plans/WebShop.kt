@@ -25,7 +25,8 @@ internal object WebShop : Shop {
 
     /**
      * A checkout that was opened and isn't known to be paid. It outlives the app, which Android may close while someone
-     * looks for their card. [before]: the plan they had when it was opened. [quiet]: they chose to do something else.
+     * looks for their card. [before]: the plan they had when it was opened (for a pack: the tasks of the packs they had).
+     * [quiet]: they chose to do something else.
      */
     class Paying(val id: String, val url: String, val product: Product, val before: String?, val quiet: Boolean, private val since: Long) {
         fun age(): Long = System.currentTimeMillis() - since
@@ -37,7 +38,8 @@ internal object WebShop : Shop {
         val url = answer.word("url")
         if (!answer.ok || id == null || url == null || !safe(url)) return Outcome.None(refused(activity, answer))
         prefs(activity).edit()
-            .putString(ID, id).putString(URL, url).putString(PRODUCT, product.id).putString(BEFORE, HostedPlan.bought.value?.code)
+            .putString(ID, id).putString(URL, url).putString(PRODUCT, product.id)
+            .putString(BEFORE, if (product.pack) HostedPlan.usage.value?.packTasks?.toString() else HostedPlan.bought.value?.code)
             .putLong(SINCE, System.currentTimeMillis()).putBoolean(QUIET, false)
             .apply()
         return if (show(activity, url)) Outcome.Paying else Outcome.None(noBrowser())
@@ -61,6 +63,8 @@ internal object WebShop : Shop {
     suspend fun paid(context: Context, paying: Paying, ask: Boolean): Boolean {
         if (ask && HostedPlan.post(context, "checkout/check", "id" to paying.id).flag("done")) return true
         if (!ask) HostedPlan.refreshUsage(context)
+        // A pack is no plan: it shows as more tasks than there were.
+        if (paying.product.pack) return (HostedPlan.usage.value?.packTasks ?: 0) > (paying.before?.toIntOrNull() ?: 0)
         val mine = HostedPlan.bought.value ?: return false
         return mine.product == paying.product && mine.code != paying.before
     }
@@ -73,7 +77,8 @@ internal object WebShop : Shop {
     override suspend fun restore(context: Context, code: String?): Outcome {
         // What was typed goes out as it is when it doesn't look like a code: our server then says so.
         val answer = HostedPlan.post(context, "restore", "code" to (Bought.codeIn(code.orEmpty()) ?: code.orEmpty().trim().take(80)))
-        val product = HostedPlan.bought.value?.product
+        // The code of a pack brings what is left of it; with a plan too, the plan is what they see.
+        val product = HostedPlan.bought.value?.product ?: Product.PACK_60.takeIf { (HostedPlan.usage.value?.packTasks ?: 0) > 0 }
         if (answer.ok && product != null) return Outcome.Active(product)
         return Outcome.None(
             when (answer.status) {

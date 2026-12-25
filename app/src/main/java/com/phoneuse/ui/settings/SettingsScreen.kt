@@ -148,7 +148,11 @@ data class AccountInfo(
             AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> ModelProviders.label(mode) + " · " +
                 if (hasApiKey) tr("Using API key", "API 키 사용 중") else tr("Enter an API key", "API 키를 넣어 주세요")
             AuthMode.COMPATIBLE -> if (HostedPlan.isHosted(compatibleBaseUrl)) {
-                if (HostedPlan.usage.value?.plan == "pro") tr("Pro, on our AI", "프로, 우리 AI 사용 중") else tr("Free tasks on our AI", "우리 AI로 무료 작업 중")
+                when {
+                    HostedPlan.usage.value?.plan == "pro" -> tr("Pro, on our AI", "프로, 우리 AI 사용 중")
+                    (HostedPlan.usage.value?.packTasks ?: 0) > 0 -> tr("Your tasks, on our AI", "내 작업, 우리 AI 사용 중")
+                    else -> tr("Free tasks on our AI", "우리 AI로 무료 작업 중")
+                }
             } else ModelProviders.label(mode) + " · " + when {
                 compatibleBaseUrl.isBlank() -> tr("Enter the server address", "서버 주소를 넣어 주세요")
                 !hasModel -> tr("Choose a model", "모델을 골라 주세요")
@@ -1163,6 +1167,7 @@ private fun AiCard(account: AccountInfo, onOpenAi: () -> Unit, onOpenUsage: () -
         pro -> tr("Pro on our AI", "우리 AI로 프로") to tr("Nothing to set up. Just tell me what you need.", "설정할 건 없어요. 필요한 걸 말해 주세요.")
         fresh -> tr("Free tasks on our AI", "우리 AI로 무료 작업") to tr("Nothing to set up for the first ones. After that, your own free Gemini key keeps me going.", "처음 몇 번은 설정 없이 바로 돼요. 그다음은 내 무료 Gemini 키로 계속할 수 있어요.")
         !ready -> tr("No AI connected yet", "아직 연결한 AI가 없어요") to tr("I need one to think with. A free Gemini key does it.", "생각할 때 쓸 AI가 필요해요. 무료 Gemini 키면 충분해요.")
+        hosted && (usage?.packTasks ?: 0) > 0 -> tr("Your tasks on our AI", "우리 AI로 내 작업") to tr("Nothing to set up. Just tell me what you need.", "설정할 건 없어요. 필요한 걸 말해 주세요.")
         hosted -> tr("Free tasks on our AI", "우리 AI로 무료 작업") to tr("With your own free Gemini key I can keep going.", "내 무료 Gemini 키를 넣으면 계속할 수 있어요.")
         account.mode == AuthMode.CHATGPT -> tr("Your ChatGPT plan", "내 ChatGPT 요금제") to (account.email ?: tr("Signed in", "로그인됨"))
         account.mode == AuthMode.COMPATIBLE -> tr("Your own server", "내 서버") to com.phoneuse.app.CompatibleEndpoints.displayHost(account.compatibleBaseUrl)

@@ -77,6 +77,20 @@ internal val arabicPlans: Map<String, String> = mapOf(
     "Keep the receipt from your mail: its code brings the plan to your next phone." to
         "احتفظ بالإيصال الذي وصلك بالبريد: رمزه ينقل الخطة إلى هاتفك التالي.",
     "Skip the key with Pro" to "تخطَّ المفتاح مع برو",
+    // a pack of tasks: paid once, no plan
+    "Keep going without a key" to "واصل بدون مفتاح",
+    "Your tasks are used up. Choose how we go on." to "انتهت مهامك. اختر كيف نواصل.",
+    "No key to set up, and no end date" to "لا مفتاح تُعدّه، ولا تاريخ انتهاء",
+    "No subscription" to "بلا اشتراك",
+    "Keep the receipt from your mail: its code brings what is left to your next phone." to
+        "احتفظ بالإيصال الذي وصلك بالبريد: رمزه ينقل ما تبقّى إلى هاتفك القادم.",
+    "You pay in your browser. The moment it's through, your tasks are here by themselves." to
+        "تدفع في متصفحك. وما إن تتم العملية حتى تظهر مهامك هنا تلقائياً.",
+    "All your tasks are used" to "استخدمت كل مهامك",
+    "Get more tasks, or add your own free key and I keep going." to "احصل على مهام أخرى، أو أضف مفتاحك المجاني وسأواصل العمل.",
+    "They wait for you: there is no end date." to "تبقى بانتظارك: لا تاريخ انتهاء لها.",
+    "Your tasks on our AI" to "مهامك على ذكائنا الاصطناعي",
+    "Your tasks, on our AI" to "مهامك، على ذكائنا الاصطناعي",
     "Keep going with Pro" to "واصل مع برو",
     // Settings
     "Plan" to "الخطة",
