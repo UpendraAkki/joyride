@@ -162,6 +162,13 @@
   .price.first { background: var(--ink); color: #fff; border-color: var(--ink); }
   .price.first em { color: #C6C6DA; }
 
+  .reads .sub { margin-top: 14px; max-width: 34em; }
+  .reads dl { margin: 34px 0 26px; }
+  .reads dl div { display: grid; grid-template-columns: .7fr 1.3fr; gap: 8px 50px; padding: 20px 0; border-top: 2px solid var(--line); }
+  .reads dt { font-weight: 700; font-size: 20px; }
+  .reads dd { margin: 0; color: #43435A; }
+  @media (max-width: 760px) { .reads dl div { grid-template-columns: 1fr; } }
+
   .asks { background: #F6F5FB; }
   .asks .cols { display: grid; grid-template-columns: .7fr 1.3fr; gap: 50px; }
   details { border-bottom: 2px solid var(--line); }
@@ -216,7 +223,7 @@
     <div class="cols">
       <div>
         <h1>Say it.<br>Your phone does it.</h1>
-        <p class="lead">DoThis bot taps, types and scrolls on your Android phone for you. You just watch.</p>
+        <p class="lead">DoThis bot taps, types and scrolls on your Android phone for you. Made first for people who find a touchscreen hard, slow or painful to use.</p>
         <div class="cta">
           <a class="get" href="/download" data-get><svg aria-hidden="true"><use href="#down"/></svg><span class="ready">Download for Android</span><span class="soon">Coming in a few days</span></a>
           <div class="qr ready"><i><img src="/phone/qr.svg" alt="Code that opens the download"></i>Or scan this<br>with your phone</div>
@@ -290,6 +297,21 @@
   </div>
 </section>
 
+<section class="reads">
+  <div class="wrap">
+    <h2>What it reads, and when.</h2>
+    <p class="sub">To tap for you, the app has to see your screen. Here is exactly how that works.</p>
+    <dl>
+      <div><dt>Your screen</dt><dd>With Android's Accessibility service, it reads the text and buttons on the screen, takes a screenshot when it needs one, and taps, types and scrolls. It does this during a task you started or a routine you set up, and when you ask it about the screen you are on.</dd></div>
+      <div><dt>Your notifications</dt><dd>Only if you allow it. It uses them to sum them up and to start routines you made. It keeps them on your phone for 7 days.</dd></div>
+      <div><dt>Where it goes</dt><dd>What is needed for the task goes to the AI you chose, to decide the next step. That is our own AI, which runs on Google Gemini, or one you connect. We never sell it or use it for ads.</dd></div>
+      <div><dt>What it stays away from</dt><dd>It doesn't read what is in password fields, and it doesn't ask for permission for your SMS, call log or contacts.</dd></div>
+      <div><dt>Your say</dt><dd>The app explains all this and asks before you turn Accessibility on. You can turn it off at any time in Android's settings.</dd></div>
+    </dl>
+    <p class="note">The full story is on our <a href="/privacy">privacy page</a>.</p>
+  </div>
+</section>
+
 <section id="price">
   <div class="wrap">
     <h2>Start free. Pay if you like it.</h2>
@@ -308,7 +330,7 @@
     <h2>Good to know</h2>
     <div>
       <details><summary>Is it safe to let an app use my phone?</summary><p>It works only on the task you gave it, and you see every tap. An AI decides the steps and can make mistakes, so messages and payments wait for you, and Stop is always there. What it reads and where that goes is on our <a href="/privacy">privacy page</a>.</p></details>
-      <details><summary>Why does it need the Accessibility switch?</summary><p>That is Android's way of letting an app read the screen and tap for you. You turn it on yourself, and you can turn it off at any time.</p></details>
+      <details><summary>Why does it need the Accessibility switch?</summary><p>That is Android's way of letting an app read the screen and tap for you, and the app can't do its job without it. It uses it only for the tasks and routines you ask for, and when you ask about the screen you are on. You turn it on yourself, and you can turn it off at any time.</p></details>
       <details><summary>Will my payment and bank apps still work?</summary><p>Some of them refuse to pay while an app like this is switched on. When one comes up, the app offers a "Switch me off" button. Tap it, pay, and switch it on again afterwards.</p></details>
       <details><summary>What is a free Google key?</summary><p>A code from Google that lets the app use Google's AI in your name. It costs nothing, has a daily limit, and is for people of 18 and over. The app takes you there and helps you copy it.</p></details>
       <details><summary>Does it work on an iPhone?</summary><p>No. Apple doesn't let an app use other apps for you.</p></details>
