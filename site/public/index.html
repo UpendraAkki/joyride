@@ -288,7 +288,7 @@
       <li><b>2</b><h3>Open the file</h3><p>If Android asks, allow your browser to install apps. Then tap Install.</p></li>
       <li><b>3</b><h3>Say what you need</h3><p>The app shows you which switch to turn on. Then pick a task and watch.</p></li>
     </ol>
-    <p class="note">Android asks because the app comes from our website. If Play Protect offers to scan the app, let it.</p>
+    <p class="note">Android asks because the app comes from our website. If Play Protect offers to scan the app, let it. Stuck? See <a href="#stuck">what to do</a>.</p>
   </div>
 </section>
 
@@ -349,6 +349,7 @@
       <details><summary>Is it safe to let an app use my phone?</summary><p>It works only on the task you gave it, and you see every tap. An AI decides the steps and can make mistakes, so messages and payments wait for you, and Stop is always there. What it reads and where that goes is on our <a href="/privacy">privacy page</a>.</p></details>
       <details><summary>Why does it need the Accessibility switch?</summary><p>That is Android's way of letting an app read the screen and tap for you, and the app can't do its job without it. It uses it only for the tasks and routines you ask for, and when you ask about the screen you are on. You turn it on yourself, and you can turn it off at any time.</p></details>
       <details><summary>Will my payment and bank apps still work?</summary><p>Some of them refuse to pay while an app like this is switched on. When one comes up, the app offers a "Switch me off" button. Tap it, pay, and switch it on again afterwards.</p></details>
+      <details id="stuck"><summary>My phone won't install it, or the switch is greyed out</summary><p><b>"App blocked to protect your device":</b> Google Play Protect stops many apps from websites that use Accessibility, and this one needs it. Please leave Play Protect on. We are working on getting DoThis bot into app stores. Write to <a href="mailto:support@dothis.bot">support@dothis.bot</a> and we'll tell you when you can get it there.</p><p><b>The Accessibility switch is greyed out:</b> Android does this once for apps from a website. Tap DoThis bot in the list and close the message. Then open Settings › Apps › DoThis bot, tap ⋮ at the top right and choose "Allow restricted settings". Go back and turn the switch on.</p></details>
       <details><summary>What is a free Google key?</summary><p>A code from Google that lets the app use Google's AI in your name. It costs nothing, has a daily limit, and is for people of 18 and over. The app takes you there and helps you copy it.</p></details>
       <details><summary>Does it work on an iPhone?</summary><p>No. Apple doesn't let an app use other apps for you.</p></details>
       <details><summary>How do I get a new version?</summary><p>Come back here and tap Download. This page always has the newest one, and your chats and settings stay.</p></details>
@@ -447,5 +448,6 @@
   play("slow");
 })();
 </script>
+<script>addEventListener("click",function(e){if(e.target.closest('a[href="#stuck"]'))document.getElementById("stuck").open=true});if(location.hash==="#stuck")document.getElementById("stuck").open=true</script>
 </body>
 </html>
