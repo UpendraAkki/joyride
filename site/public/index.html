@@ -39,14 +39,24 @@
   section { padding: clamp(72px, 10vw, 124px) 0; }
   :focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; border-radius: 12px; }
 
-  /* One button does one thing on this page: get the app. */
+  /* One button does one thing on this page: hear when the app is in a store. */
   .get { display: inline-flex; align-items: center; gap: 14px; min-height: 68px; padding: 14px 32px 14px 26px; border-radius: 34px; background: var(--sun); color: var(--ink); font-weight: 800; font-size: 22px; letter-spacing: -.02em; text-decoration: none; white-space: nowrap; box-shadow: 0 6px 0 var(--ink); border: 3px solid var(--ink); transition: transform .18s var(--ease), box-shadow .18s var(--ease); }
   .get:hover { transform: translateY(-2px); box-shadow: 0 8px 0 var(--ink); }
   .get:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--ink); }
   .get svg { width: 26px; height: 26px; flex: none; }
   .get.small { min-height: 46px; padding: 8px 20px; font-size: 17px; border-width: 2px; box-shadow: 0 3px 0 var(--ink); }
-  [data-state=soon] .get { background: #fff; }
-  [data-state=soon] .ready, [data-state=ready] .soon { display: none; }
+  button.get { font-family: inherit; cursor: pointer; justify-content: center; padding-inline: 30px; }
+  button.get:disabled { opacity: .7; cursor: default; }
+  [data-state=soon] .ready { display: none; }
+  .join { display: flex; flex-wrap: wrap; gap: 14px; width: 100%; max-width: 620px; scroll-margin-top: 120px; }
+  .join input { flex: 1 1 250px; min-width: 0; min-height: 68px; padding: 0 26px; border-radius: 34px; border: 3px solid var(--ink); background: #fff; color: var(--ink); font: 600 20px Bricolage, system-ui, sans-serif; }
+  .join input::placeholder { color: #6B6B80; }
+  .join .trap { position: absolute; left: -9999px; width: 1px; height: 1px; min-height: 0; padding: 0; }
+  .join p { flex-basis: 100%; font-weight: 700; font-size: 18px; }
+  .join p:empty { display: none; }
+  .join.done input, .join.done button { display: none; }
+  .join.done p { font-size: 24px; line-height: 1.25; }
+  .last .join { margin: 32px auto 0; justify-content: center; }
 
   /* Top */
   .hero { background: var(--blue); color: #fff; padding: 0 0 clamp(64px, 8vw, 100px); position: relative; }
@@ -57,10 +67,6 @@
   .lead { font-size: clamp(20px, 2vw, 24px); line-height: 1.35; max-width: 24em; margin: 26px 0 34px; }
   .under { margin-top: 20px; font-size: 16px; color: #DDE7FF; }
   .cta { display: flex; align-items: center; gap: 30px; }
-  .qr { display: none; align-items: center; gap: 14px; white-space: nowrap; font-size: 15px; line-height: 1.3; color: #DDE7FF; }
-  .qr i { width: 92px; height: 92px; padding: 9px; background: #fff; border-radius: 16px; flex: none; }
-  .qr img { width: 100%; height: 100%; }
-  @media (hover: hover) and (pointer: fine) and (min-width: 900px) { .qr { display: flex; } }
 
   /* The phone */
   .stage { display: flex; flex-direction: column; align-items: center; gap: 22px; }
@@ -188,7 +194,7 @@
 
   .last { background: var(--blue); color: #fff; text-align: center; }
   .last svg.bot { width: 116px; height: 116px; margin: 0 auto 24px; }
-  .last .get { margin-top: 32px; }
+
   footer { background: var(--ink); color: #B9B9CE; padding: 34px 0 44px; font-size: 16px; }
   footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; }
   footer span { margin-right: auto; }
@@ -200,6 +206,7 @@
     .steps { grid-template-columns: 1fr; gap: 14px; }
     .prices { grid-template-columns: 1fr 1fr; }
     .cta, .cta .get, .last .get { width: 100%; justify-content: center; }
+    .join { max-width: none; } .join input { flex-basis: 100%; }
   }
   @media (max-width: 540px) {
     .prices { grid-template-columns: 1fr; }
@@ -226,17 +233,21 @@
   <div class="wrap">
     <nav>
       <a class="logo" href="/"><svg aria-hidden="true"><use href="#bot"/></svg>DoThis bot</a>
-      <a class="get small" href="/download" data-get><span class="ready">Download</span><span class="soon">Coming soon</span></a>
+      <a class="get small" href="#join">Tell me when</a>
     </nav>
     <div class="cols">
       <div>
         <h1>Say it.<br>Your phone does it.</h1>
         <p class="lead">DoThis bot taps, types and scrolls on your Android phone for you. Made first for people who find a touchscreen hard, slow or painful to use.</p>
         <div class="cta">
-          <a class="get" href="/download" data-get><svg aria-hidden="true"><use href="#down"/></svg><span class="ready">Download for Android</span><span class="soon">Coming in a few days</span></a>
-          <div class="qr ready"><i><img src="/phone/qr.svg" alt="Code that opens the download"></i>Or scan this<br>with your phone</div>
+          <form class="join" id="join" data-join novalidate>
+            <input type="email" name="email" aria-label="Your email" placeholder="Your email" autocomplete="email" inputmode="email" maxlength="254" required>
+            <input class="trap" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+            <button class="get" type="submit">Tell me when it's ready</button>
+            <p role="status" aria-live="polite"></p>
+          </form>
         </div>
-        <p class="under" data-under><span class="ready">Version {{VERSION}} · {{SIZE}} · {{DATE}}<br></span>3 tasks free. No account, no card. Android 11 or newer.</p>
+        <p class="under">We're getting it into app stores now. One email when you can install it, nothing else.<br>3 tasks free. No account, no card. For Android 11 or newer.</p>
       </div>
 
       <div class="stage">
@@ -282,13 +293,13 @@
 
 <section id="get">
   <div class="wrap">
-    <h2>On your phone in a minute.</h2>
+    <h2>How you'll get it.</h2>
     <ol class="steps">
-      <li><b>1</b><h3>Download it</h3><p>Open this page on your Android phone and tap Download.</p></li>
-      <li><b>2</b><h3>Open the file</h3><p>If Android asks, allow your browser to install apps. Then tap Install.</p></li>
+      <li><b>1</b><h3>Leave your email</h3><p>We write once, when the app is in a store you can install it from.</p></li>
+      <li><b>2</b><h3>Install it from the store</h3><p>Like any other app. No files to open.</p></li>
       <li><b>3</b><h3>Say what you need</h3><p>The app shows you which switch to turn on. Then pick a task and watch.</p></li>
     </ol>
-    <p class="note">Android asks because the app comes from our website. If Play Protect offers to scan the app, let it. Stuck? See <a href="#stuck">what to do</a>.</p>
+    <p class="note">Already have the app? See <a href="#stuck">help with the switch</a> and <a href="#new">new versions</a>.</p>
   </div>
 </section>
 
@@ -349,10 +360,11 @@
       <details><summary>Is it safe to let an app use my phone?</summary><p>It works only on the task you gave it, and you see every tap. An AI decides the steps and can make mistakes, so messages and payments wait for you, and Stop is always there. What it reads and where that goes is on our <a href="/privacy">privacy page</a>.</p></details>
       <details><summary>Why does it need the Accessibility switch?</summary><p>That is Android's way of letting an app read the screen and tap for you, and the app can't do its job without it. It uses it only for the tasks and routines you ask for, and when you ask about the screen you are on. You turn it on yourself, and you can turn it off at any time.</p></details>
       <details><summary>Will my payment and bank apps still work?</summary><p>Some of them refuse to pay while an app like this is switched on. When one comes up, the app offers a "Switch me off" button. Tap it, pay, and switch it on again afterwards.</p></details>
-      <details id="stuck"><summary>My phone won't install it, or the switch is greyed out</summary><p><b>"App blocked to protect your device":</b> Google Play Protect stops many apps from websites that use Accessibility, and this one needs it. Please leave Play Protect on. We are working on getting DoThis bot into app stores. Write to <a href="mailto:support@dothis.bot">support@dothis.bot</a> and we'll tell you when you can get it there.</p><p><b>The Accessibility switch is greyed out:</b> Android does this once for apps from a website. Tap DoThis bot in the list and close the message. Then open Settings › Apps › DoThis bot, tap ⋮ at the top right and choose "Allow restricted settings". Go back and turn the switch on.</p></details>
+      <details><summary>Why can't I download it here?</summary><p>Many phones block apps from websites that use Accessibility, and this one needs it. That protection is a good thing, so leave it on. We are getting DoThis bot into app stores instead. <a href="#join">Leave your email</a> and we'll tell you when.</p></details>
+      <details id="stuck"><summary>I have the app, but the switch is greyed out</summary><p>Android does this once for apps from a website. Tap DoThis bot in the list and close the message. Then open Settings › Apps › DoThis bot, tap ⋮ at the top right and choose "Allow restricted settings". Go back and turn the switch on.</p></details>
       <details><summary>What is a free Google key?</summary><p>A code from Google that lets the app use Google's AI in your name. It costs nothing, has a daily limit, and is for people of 18 and over. The app takes you there and helps you copy it.</p></details>
       <details><summary>Does it work on an iPhone?</summary><p>No. Apple doesn't let an app use other apps for you.</p></details>
-      <details><summary>How do I get a new version?</summary><p>Come back here and tap Download. This page always has the newest one, and your chats and settings stay.</p></details>
+      <details id="new"><summary>I have the app. How do I get a new version?</summary><p><a href="/download">Get version {{VERSION}}</a> ({{SIZE}}, {{DATE}}) and open it on your phone. Your chats and settings stay.</p></details>
       <details><summary>How do I cancel or get my money back?</summary><p>Cancel in the app under Settings › Plan. For your money back, write to <a href="mailto:support@dothis.bot">support@dothis.bot</a> within 7 days.</p></details>
     </div>
   </div>
@@ -362,7 +374,12 @@
   <div class="wrap">
     <svg class="bot" aria-hidden="true"><use href="#bot"/></svg>
     <h2>What should it do first?</h2>
-    <a class="get" href="/download" data-get><svg aria-hidden="true"><use href="#down"/></svg><span class="ready">Download for Android</span><span class="soon">Coming in a few days</span></a>
+    <form class="join" data-join novalidate>
+            <input type="email" name="email" aria-label="Your email" placeholder="Your email" autocomplete="email" inputmode="email" maxlength="254" required>
+            <input class="trap" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+            <button class="get" type="submit">Tell me when it's ready</button>
+            <p role="status" aria-live="polite"></p>
+          </form>
   </div>
 </section>
 </main>
@@ -378,12 +395,22 @@
   const $ = (id) => document.getElementById(id);
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // An iPhone can't run it: say so before the tap, not after a file nobody can open.
-  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) for (const a of document.querySelectorAll("[data-get]")) {
-    a.removeAttribute("href");
-    a.querySelector(".ready").textContent = "For Android phones only";
-  }
-  if (document.documentElement.dataset.state === "soon") for (const a of document.querySelectorAll("[data-get]")) a.href = "#get";
+  // Someone leaves their email. Both forms go the same way.
+  for (const form of document.querySelectorAll("[data-join]")) form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const field = form.elements.email, button = form.querySelector("button"), line = form.querySelector("p");
+    if (!field.value.trim() || !field.checkValidity()) { line.textContent = "That email doesn't look right. Check it and try again."; field.focus(); return; }
+    button.disabled = true; line.textContent = "";
+    let ok = false, wrong = false;
+    try {
+      const res = await fetch("/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: field.value, website: form.elements.website.value }) });
+      ok = res.ok; wrong = res.status === 400;
+    } catch {}
+    button.disabled = false;
+    if (ok) form.classList.add("done");
+    line.textContent = ok ? "Got it. We'll write when you can install it." : wrong ? "That email doesn't look right. Check it and try again." : "That didn't work. Try again, or write to support@dothis.bot.";
+  });
+  for (const a of document.querySelectorAll('a[href="#join"]')) a.addEventListener("click", () => setTimeout(() => $("join").elements.email.focus({ preventScroll: true }), still ? 0 : 600));
 
   // The example phone. A scene is a list of steps; starting another one, or scrolling away, ends the one that runs.
   const screen = $("screen"), cursor = $("cursor"), answer = $("answer");
@@ -448,6 +475,6 @@
   play("slow");
 })();
 </script>
-<script>addEventListener("click",function(e){if(e.target.closest('a[href="#stuck"]'))document.getElementById("stuck").open=true});if(location.hash==="#stuck")document.getElementById("stuck").open=true</script>
+<script>addEventListener("click",function(e){var a=e.target.closest('a[href="#stuck"],a[href="#new"]');if(a)document.querySelector(a.getAttribute("href")).open=true});if(/^#(stuck|new)$/.test(location.hash))document.querySelector(location.hash).open=true</script>
 </body>
 </html>

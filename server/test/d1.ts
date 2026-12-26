@@ -4,11 +4,12 @@
 import initial from "../migrations/0001_initial.sql?raw";
 import subscriptionUsage from "../migrations/0002_subscription_usage.sql?raw";
 import webPurchases from "../migrations/0003_web_purchases.sql?raw";
+import waitlist from "../migrations/0004_waitlist.sql?raw";
 
 // Vite does not know node:sqlite as a builtin; ask Node for it directly.
 const { DatabaseSync } = (globalThis as any).process.getBuiltinModule("node:sqlite");
 
-export const MIGRATIONS = [initial, subscriptionUsage, webPurchases];
+export const MIGRATIONS = [initial, subscriptionUsage, webPurchases, waitlist];
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 

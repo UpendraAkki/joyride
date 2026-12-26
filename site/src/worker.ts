@@ -6,6 +6,8 @@ export interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
   RELEASES: string;
   CERT_SHA256?: string;
+  /** The server's database; the page only adds to its waitlist. */
+  DB?: D1Database;
 }
 
 /** latest.json, which the Release workflow puts beside the app. */
@@ -93,6 +95,39 @@ async function download(env: Env, method: string): Promise<Response> {
   });
 }
 
+/** Sign-ups an hour, across everyone. Far more than we get; it only stops a script from filling the table. */
+const JOINS_PER_HOUR = 300;
+
+export function readEmail(x: unknown): string | null {
+  const email = typeof x === "string" ? x.trim().toLowerCase() : "";
+  return email.length <= 254 && /^[^\s@<>"',;:()]+@[^\s@<>"',;:()]+\.[a-z0-9-]{2,}$/.test(email) ? email : null;
+}
+
+/** Someone wants to hear when the app is in a store. The answer never says whether an address was there already. */
+async function join(req: Request, env: Env, origin: string): Promise<Response> {
+  const say = (status: number, body: object) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  if (req.headers.get("origin") !== origin) return say(403, { error: "origin" });
+  const text = await req.text();
+  let body: any = null;
+  try {
+    body = text.length < 2000 ? JSON.parse(text) : null;
+  } catch {}
+  // A field people can't see: only a script fills it in.
+  if (body?.website) return say(200, { ok: true });
+  const email = readEmail(body?.email);
+  if (!email) return say(400, { error: "email" });
+  const now = Math.floor(Date.now() / 1000);
+  const country = (req as unknown as { cf?: { country?: string } }).cf?.country ?? null;
+  try {
+    const done = await env.DB!.prepare(
+      "INSERT INTO waitlist (email, country, joined_at) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM waitlist WHERE joined_at > ?3 - 3600) < ?4 ON CONFLICT (email) DO UPDATE SET country = excluded.country RETURNING email",
+    ).bind(email, country, now, JOINS_PER_HOUR).first();
+    return done ? say(200, { ok: true }) : say(429, { error: "busy" });
+  } catch {
+    return say(503, { error: "busy" });
+  }
+}
+
 /** The older product's page, one step down. Its own files stay where they are, at the top. */
 async function team(url: URL): Promise<Response> {
   const page = await fetch(new URL("/" + url.search, url.origin).href, { headers: { accept: "text/html" } });
@@ -124,6 +159,7 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : "/";
     const reads = req.method === "GET" || req.method === "HEAD";
+    if (path === "/join" && req.method === "POST") return join(req, env, url.origin);
     if (!reads) return fetch(req);
 
     if (path === "/download") return download(env, req.method);

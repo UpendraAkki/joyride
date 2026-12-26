@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import site, { fill, part, readRelease, withCard } from "../../site/src/worker";
+import { FakeD1 } from "./d1";
 import live from "../wrangler.toml?raw";
 import test from "../wrangler.test.toml?raw";
 import prices from "../prices.json";
@@ -65,6 +66,29 @@ describe("dothis.bot", () => {
       expect(page.match(/property="og:image" content="https:\/\/dothis\.bot\/phone\/share\.png"/g)).toHaveLength(1);
       expect(page).toContain("summary_large_image");
     }
+  });
+
+  it("keeps an email once, and only a real one from our own page", async () => {
+    const asked = outside();
+    const db = FakeD1.migrated();
+    const send = (body: unknown, origin = "https://dothis.bot") =>
+      site.fetch(new Request("https://dothis.bot/join", { method: "POST", headers: { origin }, body: typeof body === "string" ? body : JSON.stringify(body) }), { ...env, DB: db.d1 });
+    expect((await send({ email: " Asha@Example.com " })).status).toBe(200);
+    expect((await send({ email: "asha@example.com" })).status).toBe(200);
+    expect((await send({ email: "bot@example.com", website: "spam" })).status).toBe(200);
+    for (const bad of [{}, { email: "asha" }, { email: "a@b" }, { email: "a b@example.com" }, { email: "<x>@example.com" }, { email: ["a@example.com"] }, "not json", { email: "a@example.com", pad: "x".repeat(3000) }]) expect((await send(bad)).status).toBe(400);
+    expect((await send({ email: "other@example.com" }, "https://elsewhere.test")).status).toBe(403);
+    expect(db.rows("SELECT email FROM waitlist")).toEqual([{ email: "asha@example.com" }]);
+    expect(asked).toEqual([]);
+    for (let i = 0; i < 299; i++) db.sql.prepare("INSERT INTO waitlist VALUES (?, NULL, ?)").run(`p${i}@example.com`, Math.floor(Date.now() / 1000));
+    expect((await send({ email: "late@example.com" })).status).toBe(429);
+    db.failOn = /INSERT/;
+    expect((await send({ email: "late@example.com" })).status).toBe(503);
+  });
+
+  it("asks for an email instead of offering the file first", () => {
+    expect(home.match(/data-join/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(home.match(/href="\/download"/g)).toHaveLength(1);
   });
 
   it("gives a film in the parts a player asks for", async () => {
