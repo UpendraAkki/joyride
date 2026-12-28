@@ -46,7 +46,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,24 +117,22 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * The first run, one thing at a time: what it is, what it needs, that it works, where to start. How to keep going
+ * The first run, one thing at a time: what it is, that it works, where to start. Control is not asked for here, only by
+ * [ControlSheet] when something that was tapped needs it. How to keep going
  * (KEY) comes only once the free tasks are gone: nobody is asked for work while there is something free left to try.
  */
 private enum class SetupStep(val counted: Step) {
-    HELLO(Step.SETUP_HELLO), CONTROL(Step.SETUP_CONTROL), TASK(Step.SETUP_TASK), KEY(Step.SETUP_KEY), DONE(Step.SETUP_ALL_SET)
+    HELLO(Step.SETUP_HELLO), TASK(Step.SETUP_TASK), KEY(Step.SETUP_KEY), DONE(Step.SETUP_ALL_SET)
 }
 
 /** The steps drawn as pieces at the top. The first and last page are a hello and a goodbye, not work. */
-private val COUNTED = listOf(SetupStep.CONTROL, SetupStep.TASK)
-
-/** How long "control is on" is shown before the next page. */
-private const val CONTROL_SHOWN_MS = 1_100L
+private val COUNTED = listOf(SetupStep.TASK)
 
 /** A task that ends in another app (directions, say) is looked at for a moment, then the first run comes back. */
 private const val LOOK_FIRST_MS = 4_000L
 
 /**
- * What a new person sees first: [SetupStep.HELLO] shows what the bot does, CONTROL switches it on, TASK does one real
+ * What a new person sees first: [SetupStep.HELLO] shows what the bot does, TASK does one real
  * thing on this phone with nothing to sign up for, KEY (only with no free task left) gets the person's own free key so
  * it can go on, and DONE hands over the one button to remember. The page is kept, so a trip to Android's settings or a restart comes back to it.
  *
@@ -159,7 +156,6 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
         Stats.count(Step.SETUP_LEFT, Fact.via(via))
         then()
     }
-    val connected by PhoneUseAccessibilityService.connected.collectAsState()
     val busy by AppGraph.runner.running.collectAsState()
     fun go(to: SetupStep) {
         step = to
@@ -178,8 +174,7 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
     // With nothing free left there is no first task to try: what they need is the way on.
     val firstTask = if (out && !pro) SetupStep.KEY else SetupStep.TASK
     val back = when (step) {
-        SetupStep.CONTROL -> SetupStep.HELLO
-        SetupStep.TASK -> if (connected) SetupStep.HELLO else SetupStep.CONTROL
+        SetupStep.TASK -> SetupStep.HELLO
         SetupStep.KEY -> if (firstTask == SetupStep.KEY) SetupStep.HELLO else SetupStep.TASK
         else -> null
     }
@@ -209,8 +204,7 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
                 label = "setup",
             ) { shown ->
                 when (shown) {
-                    SetupStep.HELLO -> HelloPage { go(if (connected) firstTask else SetupStep.CONTROL) }
-                    SetupStep.CONTROL -> ControlPage(connected, onNext = { go(firstTask) }, onLater = { leave(Via.LATER, onDone) })
+                    SetupStep.HELLO -> HelloPage { go(firstTask) }
                     SetupStep.TASK -> TaskPage(settings) { go(if (pro || !out) SetupStep.DONE else SetupStep.KEY) }
                     SetupStep.KEY -> KeyPage(settings, onNext = { go(SetupStep.DONE) }, onOtherAi = { leave(Via.OTHER_AI, onOtherAi) })
                     SetupStep.DONE -> DonePage({ leave(Via.TALK, onTalk) }, { leave(Via.LOOK, onDone) })
@@ -220,7 +214,7 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
     }
 }
 
-/** How far along: three pieces that fill, and the way back. */
+/** How far along: the pieces that fill, and the way back. */
 @Composable
 private fun Pieces(at: SetupStep, onBack: (() -> Unit)?) {
     val c = pu
@@ -295,17 +289,6 @@ private fun HelloPage(onNext: () -> Unit) {
         Title(tr("Just say it.\nI'll do it on your phone.", "말만 하세요.\n폰에서 대신 해 드려요."))
         Sub(tr("I tap, type and scroll through your apps, so your hands don't have to.", "앱을 누르고 입력하고 넘기는 일을 손 대신 해 드려요."))
     }
-}
-
-@Composable
-private fun ControlPage(connected: Boolean, onNext: () -> Unit, onLater: () -> Unit) {
-    val next by rememberUpdatedState(onNext)
-    LaunchedEffect(connected) {
-        if (!connected) return@LaunchedEffect
-        delay(CONTROL_SHOWN_MS)
-        next()
-    }
-    ControlSteps(connected, onLater = onLater, via = Via.SETUP, frame = InPage)
 }
 
 /** Steps that are also used in sheets, laid out as a [Page]. */

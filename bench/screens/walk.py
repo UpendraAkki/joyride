@@ -281,6 +281,12 @@ def first_run():
     if not tap("Let's go"):
         return
     time.sleep(1.5)
+    if find("Agree and open Settings", 2):
+        problem("the first run asks for control before anything needs it")
+    # A task needs control: only then is it asked for.
+    if not tap("Why is my phone slow?", 15):
+        return problem("the first task is not offered")
+    time.sleep(1.5)
     shot("control")
     # Once back from Android's settings without having switched it on, there is help for when Android blocks it.
     if tap("Agree and open Settings"):
@@ -292,9 +298,10 @@ def first_run():
         if tap("Greyed out", 5):
             time.sleep(1)
             shot("control-help")
+    # Closed before control comes on, or the task would start by itself: first_task starts it.
+    sh("input keyevent BACK")
+    time.sleep(1.5)
     service_on()
-    time.sleep(0.9)
-    shot("control-on")
     time.sleep(3)
     shot("pick-a-task")
 
@@ -561,9 +568,8 @@ def first_run_small():
     shot("small-hello")
     if tap("Let's go"):
         time.sleep(1.5)
-        shot("small-control")
         service_on()
-        time.sleep(5)
+        time.sleep(3)
         shot("small-pick")
         tap("Skip this")
         time.sleep(2)

@@ -3,12 +3,10 @@ package com.phoneuse.ui
 import com.phoneuse.understand.UnderstandScheduler
 import com.phoneuse.understand.UnderstandText
 import com.phoneuse.i18n.tr
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Color as AndroidColor
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -16,10 +14,8 @@ import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -148,7 +144,6 @@ import com.phoneuse.ui.theme.pu
 import com.phoneuse.widget.WidgetLinks
 import com.phoneuse.widget.WidgetPrompt
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -175,9 +170,6 @@ private fun AnimatedContentTransitionScope<Screen>.screenChange(ahead: Int): Con
     return (fadeIn(Motion.fade()) + slideInHorizontally(glide) { way * it / 7 }) togetherWith
         (fadeOut(Motion.fadeOut()) + slideOutHorizontally(glide) { -way * it / 14 })
 }
-
-/** How long a first answer is looked at before the phone asks about notifications. */
-private const val ASK_AFTER_MS = 1_500L
 
 /** Width from which the conversation list stays on screen (unfolded Fold, tablets). */
 private val WIDE = FoldLayoutPolicy.WIDE_DP.dp
@@ -669,21 +661,6 @@ private fun AppRoot(
     val multiWindow = rememberMultiWindow()
     val onResultAction = rememberCardActionRunner { text ->
         if (!vm.sendCardPrompt(text)) Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
-    }
-
-    // Asked once, when the first task from here has ended and its answer is on screen: "tell me when it's done" means
-    // something then, and nothing stands in the way before.
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        Stats.count(if (yes) Step.NOTIFICATIONS_ALLOWED else Step.NOTIFICATIONS_REFUSED)
-    }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || settings.notificationsAsked.first()) return@LaunchedEffect
-        AppGraph.runner.running.first { it }
-        AppGraph.runner.running.first { !it }
-        AppGraph.uiVisible.first { it }
-        delay(ASK_AFTER_MS)
-        settings.markNotificationsAsked()
-        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     // Notification analysis is off until asked for; the first time notification access is on, offer it and say what it sends.

@@ -4,6 +4,8 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+- The first run no longer asks for Accessibility, and the app no longer asks to send notifications after the first task. Accessibility is asked for when something you tap needs it, and notifications can be turned on in **Settings**.
+
 ## [1.0.1] - 2026-12-25
 
 - The app no longer tells Android that it is an "accessibility tool", a label kept for apps made only to help people with disabilities. DoThis bot is for everyone. It works as before, except that it may not see screens which an app shows to such tools alone.
