@@ -526,13 +526,11 @@ def stop():
         shot("stopped-by-hand")
     fetch()
     open_app()
-    # Asked once, when the first task from the home has ended.
-    if find("Allow DoThis bot to send", 8):
-        shot("notifications")
+    # Nobody is asked about notifications on their own: they are turned on in Settings.
+    if find("Allow DoThis bot to send", 4):
+        problem("asked about notifications after a task")
         tap("Allow")
         time.sleep(1)
-    else:
-        problem("not asked about notifications after a task")
     if not find("Stopped", 8):
         problem("the chat doesn't say that the task was stopped")
     shot("stopped-chat")
