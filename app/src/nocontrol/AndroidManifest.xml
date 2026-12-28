@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The build without control: it installs and opens like the full app, but has no Accessibility service and no
+     notification access, so it can't work other apps or read notifications. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <service
+            android:name="com.phoneuse.service.PhoneUseAccessibilityService"
+            tools:node="remove" />
+        <service
+            android:name="com.phoneuse.phone.PhoneUseNotificationListener"
+            tools:node="remove" />
+    </application>
+
+</manifest>

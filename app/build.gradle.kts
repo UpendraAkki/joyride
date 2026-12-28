@@ -82,6 +82,12 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }
+        // To install and look around on a phone that blocks downloaded apps with Accessibility: without the Accessibility
+        // and notification access services (src/nocontrol/AndroidManifest.xml), so tasks can't tap, type or scroll.
+        create("nocontrol") {
+            initWith(getByName("demo"))
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {

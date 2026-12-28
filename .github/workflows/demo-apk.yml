@@ -69,3 +69,21 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      # Without the Accessibility and notification access services, for phones that block a download which has them.
+      - name: Build without control
+        run: ./gradlew assembleNocontrol --build-cache --console=plain
+
+      - name: The services are really left out
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml app/build/outputs/apk/nocontrol/*.apk > manifest.txt
+          grep -q 'com.phoneuse.ui.MainActivity' manifest.txt
+          ! grep -E 'BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE|AccessibilityService|NotificationListener' manifest.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-nocontrol
+          path: app/build/outputs/apk/nocontrol/*.apk
+          if-no-files-found: error
+          retention-days: 14
