@@ -501,11 +501,12 @@ class ToolExecutor(
                 }
             }
             if (unchanged(settled, baseline)) {
+                val part = frameBefore != null && baseline != null && scrolledPart(args, baseline) != null
                 val head = if (name in BY_EYE && args.int("index") == null && (name == "touch_path" || baseline?.let(::needsPicture) == true)) SEE_PICTURE_HEAD
                 else when (frameBefore?.let { listMoved(it, args, baseline) }) {
-                    null -> if (frameBefore == null) NO_CHANGE_HEAD else if (baseline?.let(::needsPicture) == true) UNSURE_MOVE_HEAD else UNSURE_PART_HEAD
+                    null -> if (frameBefore == null) NO_CHANGE_HEAD else if (part) UNSURE_PART_HEAD else UNSURE_MOVE_HEAD
                     0 -> NO_CHANGE_HEAD
-                    else -> if (baseline?.let(::needsPicture) == true) TEXTLESS_MOVE_HEAD else PART_MOVE_HEAD
+                    else -> if (part) PART_MOVE_HEAD else TEXTLESS_MOVE_HEAD
                 }
                 settled = settled.copy(output = head.replace("%s", result) + settled.output.removePrefix(result))
             }
