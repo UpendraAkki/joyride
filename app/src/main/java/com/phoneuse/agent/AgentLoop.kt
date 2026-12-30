@@ -1031,7 +1031,7 @@ class AgentLoop(
                     withActionFacts(onFact) { record -> RouteReplay.run(call, current, routes, executor, recorder, record) }
                 } else if (refusal(call) != null) {
                     ToolResult(refusal(call)!!, current, null, null)
-                } else if (call.name == "touch_path" && look == null && "\"fit\"" !in call.argumentsJson) {
+                } else if (call.name == "touch_path" && look == null && !executor.knowsSurface(call, current)) {
                     executor.pictureFirst() ?: executor.execute(call, current, onFact = onFact)
                 } else {
                     guardPage(call, screenBefore, executor.execute(call, current, onFact = onFact).also { recorder.step(call, screenBefore, it.output) })
@@ -1068,7 +1068,7 @@ class AgentLoop(
                     else -> did
                 }
                 // The review of the reply reads the actions, not their results: a drawing that is not there has to show in them.
-                if (trail.isNotEmpty() && ToolExecutor.NO_LINE in did.lineSequence().first()) trail[trail.lastIndex] = "Left no mark: ${trail.last()}"
+                if (call.name !in QUIET_TOOLS && late == null) markOutcome(trail, did)
                 val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
                 val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
                 if (counted) repeats.did(journalAction)
@@ -1519,6 +1519,17 @@ class AgentLoop(
 
         /** Starts the note sent when the screen changed while the model was deciding (see [Speculation]). */
         const val SCREEN_CHANGED = "# Screen changed while you were deciding (act on this one)\n"
+
+        /**
+         * The review of the reply reads the actions, not their results: one that was refused, or left nothing on a
+         * canvas, has to show in them, or a drawing that is not there passes for done.
+         */
+        fun markOutcome(trail: MutableList<String>, output: String) {
+            if (trail.isEmpty()) return
+            val first = output.lineSequence().first()
+            if (ToolExecutor.NO_LINE in first) trail[trail.lastIndex] = "Left no mark: ${trail.last()}"
+            else if (NOT_DONE.any { first.startsWith(it) }) trail[trail.lastIndex] = "Not done: ${trail.last()}"
+        }
 
         val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate", PlanModule.NAME, StepNoteModule.NAME)
 

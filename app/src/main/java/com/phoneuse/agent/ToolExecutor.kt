@@ -1918,6 +1918,13 @@ class ToolExecutor(
     /** What the app shows in [shot], as a number (see [DeviceController.look]). */
     fun look(shot: ByteArray?): Int? = shot?.let(device::look)
 
+    /** The app [pictureFirst] was shown for: a tool picked there since then is no reason to show it again. */
+    private var picturedApp: String? = null
+
+    /** Whether [call], a touch_path, needs no picture first: the screen's pixels themselves say whether it stays on the surface. */
+    fun knowsSurface(call: InputItem.FunctionCall, screen: CompressedScreen?): Boolean =
+        "\"fit\"" in call.argumentsJson || screen != null && (paper?.isOn(screen) == true || picturedApp != null && picturedApp == screen.packageName)
+
     /**
      * In place of a touch_path aimed at a screen the model has no picture of: the picture. On the phone it drew a
      * spiral over a drawing app's tools, where its list of elements had no word of the free canvas beside them.
@@ -1926,6 +1933,7 @@ class ToolExecutor(
         if (!screenshots) return null
         val shot = screenshotTool()
         if (shot.screenshot == null) return null
+        picturedApp = shot.screen?.packageName
         return shot.copy(output = PICTURE_FIRST + shot.output.removePrefix("OK"))
     }
 

@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import com.phoneuse.screen.TreeCompressor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -1968,6 +1969,27 @@ class AgentLoopTest {
         // No second request at the end: the review's request carried the end question.
         assertEquals(1, pilot.asked.count { EndQuestion.NAME in it })
         assertTrue(pilot.asked.last().containsAll(listOf(FinishReview.NAME, EndQuestion.NAME)))
+    }
+
+    @Test fun theReviewIsToldWhichActionsDidNotHappen() = runTest {
+        val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95)) else emptyMap() }
+        val missed = turn(call("tap", """{"index":99}"""))
+        val model = FakeModelClient(listOf(tap(), tap(), missed, finish()))
+        pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        val asked = pilot.inputs.last { "wants to stop with the reply" in it }
+        assertEquals(asked, 1, asked.lines().count { it.startsWith("- Not done: ") })
+    }
+
+    // A tool picked on the page since then leaves the picture as good as it was.
+    @Test fun thePictureBeforeDrawingIsShownOncePerApp() = runTest {
+        val dev = FakeDeviceController(listOf(snap))
+        val ex = ToolExecutor(dev, FakeUserGate())
+        val line = call("touch_path", """{"strokes":[[200,1400,600,1500]]}""")
+        val seen = TreeCompressor.compress(snap)
+        assertFalse(ex.knowsSurface(line, seen))
+        assertTrue(ex.pictureFirst()!!.output.startsWith("ERROR: nothing was touched yet"))
+        assertTrue(ex.knowsSurface(line, seen))
+        assertFalse(ex.knowsSurface(line, TreeCompressor.compress(snap.copy(packageName = "com.other"))))
     }
 
     @Test fun aSentBackReplyKeepsItsEndChoiceWhenItComesBackTheSame() = runTest {
