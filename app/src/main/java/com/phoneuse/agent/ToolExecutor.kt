@@ -785,6 +785,7 @@ class ToolExecutor(
                 val seen = need(screenOrNull)
                 val now = liveScreen(live)
                 val plan = touchPlan(args, seen, now)
+                overControls(plan, args, now)?.let { throw StepFail(it) }
                 // Where each finger comes down is judged like a tap or a swipe there; a drag also where it lets go.
                 fun touches(s: TouchStroke) = s.length < TAP_SLOP_PX
                 val downs = plan.strokes.map { it.points.first() to touches(it) } +
@@ -824,6 +825,31 @@ class ToolExecutor(
             else -> throw StepFail("unknown tool $tool")
         }
         return "OK"
+    }
+
+    /** The last touch_path sent back by [overControls], and how many were in this run. */
+    private var sentBack: JsonObject? = null
+    private var sentBackTimes = 0
+
+    /**
+     * What to say in place of a stroke that runs over two or more buttons, null to let it go. On the phone a spiral
+     * meant for a drawing app's canvas began on its tool bar and switched the brush to the hand. Joining dots that are
+     * buttons is meant, so the same call again goes through, and so does everything after [MAX_SENT_BACK] of these.
+     */
+    private fun overControls(plan: TouchPlan, args: JsonObject, screen: CompressedScreen): String? {
+        if (plan.hold || args.int("index") != null || args == sentBack || sentBackTimes >= MAX_SENT_BACK) return null
+        val display = screen.displayWidth.toLong() * screen.displayHeight
+        val crossed = screen.elements.filterValues { n ->
+            val b = n.uncovered ?: n.bounds
+            n.clickable && !b.isEmpty && SMALL_CONTROL * (b.right - b.left).toLong() * (b.bottom - b.top) <= display &&
+                plan.strokes.any { it.length >= TAP_SLOP_PX && it.passes(b) }
+        }.keys
+        if (crossed.size < 2) return null
+        sentBack = args
+        sentBackTimes++
+        return "nothing was touched: this path runs over buttons (${crossed.take(6).joinToString(" ") { "[$it]" }}), so it would press " +
+            "them instead of drawing. Keep every point on the free surface in the picture, however narrow. If a panel covers it, hide " +
+            "the panel first. If you mean to cross these buttons (joining dots, a word game), send the same call again"
     }
 
     private fun touchPlan(args: JsonObject, seen: CompressedScreen, now: CompressedScreen): TouchPlan {
@@ -2239,6 +2265,10 @@ class ToolExecutor(
 
         private const val PICTURE_FIRST = "ERROR: nothing was touched yet, because you had no picture of this screen. Here it is: find " +
             "the free area, read the points off the ruler, and call touch_path again"
+
+        private const val MAX_SENT_BACK = 3
+        /** A button takes at most one part in this many of the screen; a larger clickable thing is a canvas or a page. */
+        private const val SMALL_CONTROL = 20
 
         private val BATCH_TOOLS = setOf(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri", "wait",
