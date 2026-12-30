@@ -485,13 +485,29 @@ class ToolExecutor(
     private suspend fun step(
         name: String, args: JsonObject, current: CompressedScreen?, context: ToolContext, frameBefore: ScreenFrame?,
     ): ToolResult {
+        inkWanted = name == "touch_path"
+        try {
+            return stepAlone(name, args, current, context, frameBefore)
+        } finally {
+            inkWanted = false
+            inked?.before?.recycle()
+            inked = null
+        }
+    }
+
+    private suspend fun stepAlone(
+        name: String, args: JsonObject, current: CompressedScreen?, context: ToolContext, frameBefore: ScreenFrame?,
+    ): ToolResult {
         // The settle compares against the live screen the step acted on, when it read one.
         val result = runStep(name, args, current, onPartial = context::recordFact) ?: return cancelled()
         context.recordFact(dispatchedFact(name))
         val clickedAt = clickFallback
         val baseline = actedOn ?: current
         var settled = settled(result, name, baseline)
-        if (unchanged(settled, baseline)) {
+        val ink = inked?.let { inkHead(it, settled.screen) }
+        if (ink != null) {
+            settled = settled.copy(output = ink.replace("%s", result) + settled.output.removePrefix(result))
+        } else if (unchanged(settled, baseline)) {
             // An app may report a click as done and do nothing: touch the same spot for real, once. A slow
             // app may still answer after the quick settle, so it looks once more before touching.
             if (clickedAt != null) {
@@ -786,6 +802,13 @@ class ToolExecutor(
                 val now = liveScreen(live)
                 val plan = touchPlan(args, seen, now)
                 overControls(plan, args, now)?.let { throw StepFail(it) }
+                if (inkWanted && screenshots && DrawSurface.isDrawing(plan)) {
+                    val frame = device.captureFrame()
+                    if (frame != null) {
+                        inked = Inked(frame, plan)
+                        offSurface(frame, plan, args, now)?.let { throw StepFail(it) }
+                    }
+                }
                 // Where each finger comes down is judged like a tap or a swipe there; a drag also where it lets go.
                 fun touches(s: TouchStroke) = s.length < TAP_SLOP_PX
                 val downs = plan.strokes.map { it.points.first() to touches(it) } +
@@ -827,6 +850,58 @@ class ToolExecutor(
         return "OK"
     }
 
+    /** The picture just before a drawn stroke, with the stroke, for [step] to see what it left; only for a step on its own. */
+    private class Inked(val before: ScreenFrame, val plan: TouchPlan)
+    private var inked: Inked? = null
+    private var inkWanted = false
+    private var offSurfaceSaid = false
+
+    private fun controls(screen: CompressedScreen): Map<Int, Bounds> {
+        val display = screen.displayWidth.toLong() * screen.displayHeight
+        return screen.elements.filterValues { it.clickable }.mapValues { (_, n) -> n.uncovered ?: n.bounds }
+            .filterValues { b -> !b.isEmpty && SMALL_CONTROL * (b.right - b.left).toLong() * (b.bottom - b.top) <= display }
+    }
+
+    /**
+     * Once a run: what to say in place of a drawing that would mostly miss the largest plain area, null to let it go.
+     * Tracing a photo or a game's path is meant, so the same call again goes through.
+     */
+    private fun offSurface(frame: ScreenFrame, plan: TouchPlan, args: JsonObject, screen: CompressedScreen): String? {
+        if (offSurfaceSaid || args.int("index") != null || args == sentBack) return null
+        val plain = plainArea(frame, screen) ?: return null
+        if (DrawSurface.inside(plan, plain) >= 0.5) return null
+        offSurfaceSaid = true
+        sentBack = args
+        return "nothing was touched: most of this path is not on the free surface. The largest plain area measured on the screen is " +
+            "${said(plain)}. To draw, keep every point inside it, or first hide the panel that covers the canvas. If you mean this " +
+            "very path (tracing a picture, a game), send the same call again"
+    }
+
+    private fun plainArea(frame: ScreenFrame, screen: CompressedScreen): Bounds? {
+        val h = frame.height
+        return DrawSurface.plain(frame, controls(screen).values.toList(), Bounds(0, h / 20, frame.width, h - h / 40))
+    }
+
+    private fun said(b: Bounds) = "x ${b.left} to ${b.right - 1}, y ${b.top} to ${b.bottom - 1}"
+
+    /** The first line of a drawn stroke's result, from the pixels along its way; null when they were not compared. */
+    private suspend fun inkHead(drawn: Inked, screen: CompressedScreen?): String? {
+        val after = device.captureFrame() ?: return null
+        try {
+            val share = DrawSurface.marked(drawn.before, after, drawn.plan)
+            val percent = (share * 100).toInt()
+            return when {
+                share >= 0.6 -> "%s (the picture changed along your path: look whether it is what was asked)"
+                share >= 0.2 -> "%s (the picture changed along only $percent% of your path: the rest left nothing there)"
+                else -> "%s ($NO_LINE along your path, measured on the pixels: that place is not a drawing surface, or the tool " +
+                    "chosen does not draw. Do not say it is drawn." +
+                    (screen?.let { plainArea(after, it) }?.let { " The largest plain area is ${said(it)}." } ?: "") + ")"
+            }
+        } finally {
+            after.recycle()
+        }
+    }
+
     /** The last touch_path sent back by [overControls], and how many were in this run. */
     private var sentBack: JsonObject? = null
     private var sentBackTimes = 0
@@ -838,12 +913,7 @@ class ToolExecutor(
      */
     private fun overControls(plan: TouchPlan, args: JsonObject, screen: CompressedScreen): String? {
         if (plan.hold || args.int("index") != null || args == sentBack || sentBackTimes >= MAX_SENT_BACK) return null
-        val display = screen.displayWidth.toLong() * screen.displayHeight
-        val crossed = screen.elements.filterValues { n ->
-            val b = n.uncovered ?: n.bounds
-            n.clickable && !b.isEmpty && SMALL_CONTROL * (b.right - b.left).toLong() * (b.bottom - b.top) <= display &&
-                plan.strokes.any { it.length >= TAP_SLOP_PX && it.passes(b) }
-        }.keys
+        val crossed = controls(screen).filterValues { b -> plan.strokes.any { it.length >= TAP_SLOP_PX && it.passes(b) } }.keys
         if (crossed.size < 2) return null
         sentBack = args
         sentBackTimes++
@@ -2267,6 +2337,8 @@ class ToolExecutor(
             "the free area, read the points off the ruler, and call touch_path again"
 
         private const val MAX_SENT_BACK = 3
+        /** In the first line of a drawn stroke that left nothing. */
+        internal const val NO_LINE = "NO LINE appeared"
         /** A button takes at most one part in this many of the screen; a larger clickable thing is a canvas or a page. */
         private const val SMALL_CONTROL = 20
 

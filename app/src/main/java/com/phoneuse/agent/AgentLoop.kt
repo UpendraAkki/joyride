@@ -1065,6 +1065,8 @@ class AgentLoop(
                     declinedNow -> UserDeclined.withNote(did, changed = steering.pending())
                     else -> did
                 }
+                // The review of the reply reads the actions, not their results: a drawing that is not there has to show in them.
+                if (trail.isNotEmpty() && ToolExecutor.NO_LINE in did.lineSequence().first()) trail[trail.lastIndex] = "NOTHING was drawn by: ${trail.last()}"
                 val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
                 val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
                 if (counted) repeats.did(journalAction)

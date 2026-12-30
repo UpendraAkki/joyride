@@ -338,6 +338,8 @@ class AccessibilityDeviceController(
             return out.toByteArray()
         }
 
+        override fun color(x: Int, y: Int): Int = bitmap.getPixel(x, y)
+
         override fun recycle() = bitmap.recycle()
     }
 
