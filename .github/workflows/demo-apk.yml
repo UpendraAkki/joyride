@@ -81,6 +81,9 @@ jobs:
           grep -q 'com.phoneuse.ui.MainActivity' manifest.txt
           ! grep -E 'BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE|AccessibilityService|NotificationListener' manifest.txt
 
+      - name: The app stays under 22 MB
+        run: bash .github/scripts/apk-size.sh app/build/outputs/apk/nocontrol/*.apk
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-nocontrol

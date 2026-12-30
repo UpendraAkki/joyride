@@ -434,6 +434,7 @@ fun SettingsScreen(
                 Section(tr("Voice and testing", "음성과 진단"))
                 Group {
                     ValueRow(tr("Dictation wait time", "받아쓰기 대기 시간"), label(DICTATION_WAIT_LABELS, dictationWait), onClick = { choice = Choice.DICTATION_WAIT }, first = true)
+                    com.phoneuse.ui.voice.VoicePackSetting { title, sub, on, change -> SwitchRow(title, sub, on, onChange = change) }
                     com.phoneuse.voice.AlarmVoiceSetting { enabled, change ->
                         SwitchRow(tr("Voice approval for alarms", "알람 음성 승인"),
                             tr("Reads alarms aloud, then listens for “approve alarm” or “cancel” for 5 seconds. Anyone nearby could answer. Requires offline speech and the phone speaker.",

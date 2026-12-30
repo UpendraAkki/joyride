@@ -1,7 +1,7 @@
 name: Speech engine
 
 # Builds the on-device speech engine (native/speech) for Android, and measures how well it and other small models hear
-# Indian English. Only when it changes: the built library is committed in app/src/main/jniLibs.
+# Indian English. Only when it changes: the built library is committed in app/src/*/jniLibs.
 on:
   push:
     branches: ['feat/**']
@@ -28,14 +28,13 @@ jobs:
         run: |
           rustup update stable --no-self-update && rustup default stable
           cd native/speech
-          [ -f Cargo.lock ] || cargo generate-lockfile
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash build-android.sh
           cp target/aarch64-linux-android/release/examples/bench bench-android
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: speech-engine
           path: |
-            app/src/main/jniLibs/
+            app/src/*/jniLibs/
             native/speech/Cargo.lock
             native/speech/bench-android
           if-no-files-found: error
@@ -60,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [en-ru-uk, en-es-it-pt, en-fa, en-km, whistle, tiny.en, base.en]
+        model: [en-ru-uk, whistle, tiny.en, base.en]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@v7
@@ -81,7 +80,7 @@ jobs:
               (cd native/speech && cargo build --release --example bench)
               native/speech/target/release/examples/bench "$MODEL.tzf" silero_vad.onnx en wav > heard.tsv ;;
             whistle) venv/bin/pip install -q cactus-compute && venv/bin/python native/speech/bench/others.py whistle wav > heard.tsv ;;
-            *) venv/bin/pip install -q faster-whisper && venv/bin/python native/speech/bench/others.py "$MODEL" wav > heard.tsv ;;
+            *) venv/bin/pip install -q faster-whisper 'av<15' && venv/bin/python native/speech/bench/others.py "$MODEL" wav > heard.tsv ;;
           esac
           venv/bin/python native/speech/bench/wer.py wav/ref.tsv heard.tsv | tee score.txt
           echo "**$MODEL**: $(tail -n 1 score.txt)" >> "$GITHUB_STEP_SUMMARY"

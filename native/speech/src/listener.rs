@@ -5,6 +5,8 @@ use tinyasr::{Event, Models, Options, Session, Vad, VadState, Word};
 const VAD_CHUNK: usize = 512;
 const SPEECH: f32 = 0.5;
 const SILENCE: f32 = 0.35;
+/// Audio kept from before the first word (0.8 s), so its first sound is not lost.
+const BEFORE: usize = 12_800;
 
 /// The loaded model files. Read-only, so it can serve one dictation after another.
 pub struct Engine {
@@ -29,6 +31,8 @@ pub struct Listener<'e> {
     session: Session<'e>,
     vad: VadState,
     pending: Vec<f32>,
+    /// What came before anyone spoke. Until then only the small voice detector runs: Live listens for hours.
+    held: Vec<f32>,
     /// Words that no longer change, and the ones that still may.
     fixed: String,
     open: String,
@@ -48,6 +52,7 @@ impl<'e> Listener<'e> {
             session,
             vad: VadState::new(),
             pending: Vec::new(),
+            held: Vec::new(),
             fixed: String::new(),
             open: String::new(),
             spoke: false,
@@ -70,7 +75,14 @@ impl<'e> Listener<'e> {
                 self.quiet += VAD_CHUNK;
             }
         }
-        let events = self.session.push(&x);
+        self.held.extend_from_slice(&x);
+        if !self.spoke {
+            let old = self.held.len().saturating_sub(BEFORE);
+            self.held.drain(..old);
+            return;
+        }
+        let heard = std::mem::take(&mut self.held);
+        let events = self.session.push(&heard);
         self.take(events);
     }
 

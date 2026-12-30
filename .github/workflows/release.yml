@@ -108,6 +108,7 @@ jobs:
           test "$cert" = "$EXPECTED_CERT"
           built="$("$tools/aapt2" dump badging "$apk" | sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p")"
           test "$built" = "$VERSION"
+          bash .github/scripts/apk-size.sh "$apk"
           cp "$apk" DoThis-bot.apk
           sha256sum DoThis-bot.apk > DoThis-bot.apk.sha256
           # What dothis.bot shows and offers: it reads this file of the newest published release (site/src/worker.ts).

@@ -20,6 +20,7 @@ class PhoneUseApp : Application() {
             osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
         }
         AppGraph.init(this)
+        com.phoneuse.voice.VoicePacks.start(this)
         com.phoneuse.understand.UnderstandScheduler.ensureSweep(this)
         com.phoneuse.stats.Stats.start(this)
     }

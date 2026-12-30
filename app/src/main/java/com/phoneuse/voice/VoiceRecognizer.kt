@@ -17,9 +17,11 @@ import com.phoneuse.app.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
 /**
- * Runs Android's SpeechRecognizer without the system dialog and exposes what the mic UI draws as [state].
+ * Hears one dictation at a time and exposes what the mic UI draws as [state]. The downloaded model for the language
+ * ([VoicePacks]) hears it on the phone; without one, Android's SpeechRecognizer does, without the system dialog.
  * The recognised text goes to [onText] once per session. Main thread only; call [destroy] when the UI goes.
  */
 class VoiceRecognizer(
@@ -44,12 +46,23 @@ class VoiceRecognizer(
     private var recognizerEngine: VoiceEngine? = null
 
     /** The session in flight, or the last one. It keeps the mic open across the service's own endings. */
-    private var dictation: DictationSession? = null
+    private var dictation: Dictation? = null
+
+    /** The language of that session. */
+    private var language = ""
+
+    /** The downloaded model could not listen here (Android gave the app only silence): Android's recognizer does. */
+    private var localFailed = false
 
     /** Bumped by every start and cancel, so callbacks from an older session are ignored. */
     private var session = 0
 
-    /** Which recognizer this device offers; [VoiceEngine.Dialog] means the caller shows the system dialog. */
+    /** True when only the system dialog can hear [languageTag] here; the caller then shows it. */
+    fun needsDialog(languageTag: String): Boolean = localVoice(languageTag) == null && engine == VoiceEngine.Dialog
+
+    private fun localVoice(languageTag: String): VoicePacks.Voice? = if (localFailed) null else VoicePacks.ready(languageTag)
+
+    /** Android's own recognizer on this device; [VoiceEngine.Dialog] means there is only the system dialog. */
     val engine: VoiceEngine by lazy { detectEngine(context) }
 
     /**
@@ -67,6 +80,9 @@ class VoiceRecognizer(
     }
 
     private fun begin(start: VoiceStart) {
+        language = start.languageTag
+        val local = localVoice(start.languageTag)
+        if (local != null) return beginLocal(local, start)
         val engine = engine
         if (engine == VoiceEngine.Dialog) {
             emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
@@ -97,6 +113,22 @@ class VoiceRecognizer(
         if (segmented) intent.withSegmentedSession()
         // A start that fails is reported through the listener, like any other recognizer error.
         val started = DictationSession(r, intent, start, segmented, Listener(id, start))
+        dictation = started
+        started.listen()
+    }
+
+    private fun beginLocal(voice: VoicePacks.Voice, start: VoiceStart) {
+        val id = ++session
+        main.removeCallbacksAndMessages(null)
+        dictation?.close()
+        emit(VoiceEvent.Start)
+        val started = LocalDictation(context.applicationContext, voice, start, Listener(id, start)) {
+            if (id == session) {
+                Log.w(TAG, "the downloaded voice can't listen here; using the phone's recognizer")
+                localFailed = true
+                begin(start)
+            }
+        }
         dictation = started
         started.listen()
     }
@@ -176,7 +208,8 @@ class VoiceRecognizer(
     }
 
     private fun finish(results: List<String>, timedOut: Boolean = false) {
-        val text = finalText(_state.value, results)
+        val heard = finalText(_state.value, results)?.removeSuffix("...")?.removeSuffix("…")?.trim()?.ifEmpty { null }
+        val text = if (heard != null && Locale.forLanguageTag(language).language == "en") SpokenNumbers.fix(heard) else heard
         session++
         main.removeCallbacksAndMessages(null)
         // A provider that never sent a terminal callback may still own the mic. Give a retry a new listener and service session.

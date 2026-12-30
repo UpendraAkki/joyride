@@ -63,6 +63,7 @@ import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.StopCircle
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.VoiceBar
+import com.phoneuse.ui.voice.VoicePackButton
 import com.phoneuse.ui.voice.rememberDraftVoiceInput
 
 /** What sits at the end of the input: one button at a time, for the one thing that makes sense now. */
@@ -173,7 +174,11 @@ fun Composer(
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         )
                     }
-                    if (dictation) IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = voice::toggle, tint = c.textSub)
+                    if (dictation) {
+                        VoicePackButton { tap ->
+                            IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = { tap(voice::toggle) }, tint = c.textSub)
+                        }
+                    }
                     if (running && hasText) IconBtn(PuIcons.Send, tr("Send instruction", "지시 보내기"), onSend, tint = c.text, iconSize = 20.dp)
                     AnimatedContent(
                         targetState = slot,
@@ -187,7 +192,7 @@ fun Composer(
                     ) { shown ->
                         when (shown) {
                             EndSlot.NONE -> Spacer(Modifier.height(44.dp))
-                            EndSlot.LIVE -> LiveButton()
+                            EndSlot.LIVE -> VoicePackButton { tap -> LiveButton(onTurnOn = tap) }
                             EndSlot.STOP -> StopCircle(onStop)
                             EndSlot.SEND -> Box {
                                 var later by remember { mutableStateOf(false) }

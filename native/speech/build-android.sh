@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds libspeech.so for phones (arm64) and emulators (x86_64) into app/src/main/jniLibs. Needs Rust and the NDK; the
+# Builds libspeech.so for phones (arm64) into app/src/main/jniLibs, and for emulators (x86_64) into debug builds only. Needs Rust and the NDK; the
 # "Speech engine" workflow runs it, and what it builds is committed, so building the app needs neither.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -9,11 +9,11 @@ export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android30-clang"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android30-clang"
 rustup target add aarch64-linux-android x86_64-linux-android
-for pair in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
-  target="${pair%%:*}" abi="${pair##*:}"
+for pair in aarch64-linux-android:main/jniLibs/arm64-v8a x86_64-linux-android:debug/jniLibs/x86_64; do
+  target="${pair%%:*}" to="../../app/src/${pair##*:}"
   cargo build --release --locked --lib --target "$target"
-  mkdir -p "../../app/src/main/jniLibs/$abi"
-  cp "target/$target/release/libspeech.so" "../../app/src/main/jniLibs/$abi/"
+  mkdir -p "$to"
+  cp "target/$target/release/libspeech.so" "$to/"
 done
 cargo build --release --locked --example bench --target aarch64-linux-android
-ls -l ../../app/src/main/jniLibs/*/libspeech.so
+ls -l ../../app/src/*/jniLibs/*/libspeech.so
