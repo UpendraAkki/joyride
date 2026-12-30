@@ -1066,7 +1066,7 @@ class AgentLoop(
                     else -> did
                 }
                 // The review of the reply reads the actions, not their results: a drawing that is not there has to show in them.
-                if (trail.isNotEmpty() && ToolExecutor.NO_LINE in did.lineSequence().first()) trail[trail.lastIndex] = "NOTHING was drawn by: ${trail.last()}"
+                if (trail.isNotEmpty() && ToolExecutor.NO_LINE in did.lineSequence().first()) trail[trail.lastIndex] = "Left no mark: ${trail.last()}"
                 val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
                 val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
                 if (counted) repeats.did(journalAction)
@@ -1558,8 +1558,7 @@ class AgentLoop(
         const val NO_CHANGE = "(no visible change)"
 
         /** In place of [ToolExecutor.SEE_PICTURE] when the picture is the same as before the step, too. */
-        const val NOTHING_THERE = "$NO_CHANGE The picture is the same too: nothing was drawn, moved or pressed there. That place may be " +
-            "covered, or not part of it. Find the free area in the picture and try there, or say plainly that it did not work."
+        const val NOTHING_THERE = "$NO_CHANGE The picture is the same too"
         val NOT_DONE = listOf("ERROR", "CANCELLED", "NOT RUN", "STOPPED")
         const val FINISH_CHECK_MIN_STEPS = 3
 

@@ -760,7 +760,7 @@ class ToolExecutor(
                 if (small != null) {
                     val (index, box) = small
                     if (!device.scrollBy(box, direction, reach ?: SCROLL_PAGE)) throw StepFail("$tool failed")
-                    return "OK: scrolled inside [$index]. For another area pass its index or a point in it"
+                    return "OK: scrolled inside [$index]"
                 } else if (node == null && px == null && reach == null) {
                     if (!device.scroll(null, direction)) throw StepFail("$tool failed")
                 } else if (node != null && px == null && reach == null) {
@@ -807,7 +807,7 @@ class ToolExecutor(
                 val area = if (fit) frame?.let { plainArea(it, now) } else null
                 val plan = area?.let { TouchPaths.fit(asked, it) } ?: asked
                 if (frame != null) if (inkWanted) inked = Inked(frame, plan, area) else frame.recycle()
-                if (fit && area == null) throw StepFail("nothing was touched: no free plain area was found on this screen. Give the exact points without fit")
+                if (fit && area == null) throw StepFail("nothing was touched: this screen has no free area")
                 if (!fit && inkWanted && frame != null) offSurface(frame, plan, args, now)?.let { throw StepFail(it) }
                 // Where each finger comes down is judged like a tap or a swipe there; a drag also where it lets go.
                 fun touches(s: TouchStroke) = s.length < TAP_SLOP_PX
@@ -872,15 +872,17 @@ class ToolExecutor(
         if (DrawSurface.inside(plan, plain) >= 0.5) return null
         offSurfaceSaid = true
         sentBack = args
-        return "nothing was touched: most of this path is not on the free surface. The largest plain area measured on the screen is " +
-            "${said(plain)}. To draw, send this call again with fit=true: the app then sizes and places the drawing there, nothing " +
-            "else is needed first. If you mean this very path (tracing a picture, a game), send the same call again"
+        return "nothing was touched: most of this path is outside the free area. ${ways(plain)}"
     }
 
     private fun plainArea(frame: ScreenFrame, screen: CompressedScreen): Bounds? {
         val h = frame.height
         return DrawSurface.plain(frame, controls(screen).values.toList(), Bounds(0, h / 20, frame.width, h - h / 40))
     }
+
+    /** What the same path can still do, in the tool's own terms. */
+    private fun ways(free: Bounds?) = (free?.let { "The largest free area is ${said(it)}. " }.orEmpty()) +
+        "fit=true places it in the free area; the same call again runs it as given"
 
     private fun said(b: Bounds) = "x ${b.left} to ${b.right - 1}, y ${b.top} to ${b.bottom - 1}"
 
@@ -890,17 +892,12 @@ class ToolExecutor(
         try {
             val share = DrawSurface.marked(drawn.before, after, drawn.plan)
             val percent = (share * 100).toInt()
-            val placed = drawn.placedIn?.let { "placed in the free area, ${said(it)}; " }.orEmpty()
+            val where = drawn.placedIn?.let { "; it fills the largest free area, ${said(it)}" }.orEmpty()
             return when {
-                // On the phone it then thought the spiral not big enough, reloaded the page, which wiped it, and looked for a larger canvas.
-                share >= 0.6 && drawn.placedIn != null -> "%s (DRAWN: the line is on the canvas along its whole path, measured on the " +
-                    "pixels, and as large as the free area allows (${said(drawn.placedIn)}). That is as big as it gets here: do not " +
-                    "reload, clear or look for a larger canvas. If nothing else was asked, finish now)"
-                share >= 0.6 -> "%s (${placed}the picture changed along your path: look whether it is what was asked)"
-                share >= 0.2 -> "%s (${placed}the picture changed along only $percent% of your path: the rest left nothing there)"
-                else -> "%s ($NO_LINE along your path, measured on the pixels: that place is not a drawing surface, or the tool " +
-                    "chosen does not draw. Do not say it is drawn." +
-                    (if (drawn.placedIn != null) "" else screen?.let { plainArea(after, it) }?.let { " The largest plain area is ${said(it)}: fit=true draws there." }.orEmpty()) + ")"
+                share >= 0.6 -> "%s (the picture changed along the whole path$where)"
+                share >= 0.2 -> "%s (the picture changed along $percent% of the path$where)"
+                else -> "%s ($NO_LINE along the path: the picture is the same there" +
+                    (if (drawn.placedIn != null) where else screen?.let { plainArea(after, it) }?.let { "; the largest free area is ${said(it)}" }.orEmpty()) + ")"
             }
         } finally {
             after.recycle()
@@ -922,9 +919,7 @@ class ToolExecutor(
         if (crossed.size < 2) return null
         sentBack = args
         sentBackTimes++
-        return "nothing was touched: this path runs over buttons (${crossed.take(6).joinToString(" ") { "[$it]" }}), so it would press " +
-            "them instead of drawing. To draw, send this call again with fit=true: the app then sizes and places the drawing on the " +
-            "free canvas. If you mean to cross these buttons (joining dots, a word game), send the same call again"
+        return "nothing was touched: this path runs over buttons (${crossed.take(6).joinToString(" ") { "[$it]" }}). ${ways(null)}"
     }
 
     private fun touchPlan(args: JsonObject, seen: CompressedScreen, now: CompressedScreen): TouchPlan {
@@ -2260,7 +2255,7 @@ class ToolExecutor(
         private const val SCRATCH_GAP_DP = 22
         /** Steps aimed at a point of the picture: in a game or on a canvas the list never shows what they did. */
         private val BY_EYE = setOf("tap", "long_press", "swipe", "pinch", "touch_path")
-        internal const val SEE_PICTURE = "(the list cannot show what this did: the picture does. Check it is really there before you say so)"
+        internal const val SEE_PICTURE = "(the list cannot show what this did: the picture does)"
         private const val SEE_PICTURE_HEAD = "%s $SEE_PICTURE"
         private val GENERIC_AFFIRMATIVES = listOf(
             "확인", "예", "네", "계속", "동의", "허용", "OK", "Yes", "Continue", "Confirm", "Done", "Accept", "Allow",
@@ -2338,12 +2333,11 @@ class ToolExecutor(
         private const val PART_MOVE_HEAD = "%s (that part scrolled, though its text reads the same here)"
         private const val UNSURE_PART_HEAD = "%s (the text reads the same: only a screenshot shows whether that part scrolled)"
 
-        private const val PICTURE_FIRST = "ERROR: nothing was touched yet, because you had no picture of this screen. Here it is: find " +
-            "the free area, read the points off the ruler, and call touch_path again"
+        private const val PICTURE_FIRST = "ERROR: nothing was touched yet: there was no picture of this screen to aim by. Here it is"
 
         private const val MAX_SENT_BACK = 3
         /** In the first line of a drawn stroke that left nothing. */
-        internal const val NO_LINE = "NO LINE appeared"
+        internal const val NO_LINE = "NO MARK was left"
         /** A button takes at most one part in this many of the screen; a larger clickable thing is a canvas or a page. */
         private const val SMALL_CONTROL = 20
 

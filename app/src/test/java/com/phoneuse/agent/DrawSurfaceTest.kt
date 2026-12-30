@@ -61,22 +61,22 @@ class DrawSurfaceTest {
         val seen = TreeCompressor.compress(screen)
         dev.frames += Page()
         val first = ex.execute(call(onPicker), seen).output
-        assertTrue(first, first.startsWith("ERROR: nothing was touched: most of this path is not on the free surface") && "x 0 to 2" in first)
+        assertTrue(first, first.startsWith("ERROR: nothing was touched: most of this path is outside the free area") && "x 0 to 2" in first)
         assertTrue(dev.paths.isEmpty())
         dev.frames += listOf(Page(), Page())
         val again = ex.execute(call(onPicker), seen).output
-        assertTrue(again, again.startsWith("OK (NO LINE appeared along your path") && "The largest plain area is x 0 to 2" in again)
+        assertTrue(again, again.startsWith("OK (NO MARK was left along the path") && "the largest free area is x 0 to 2" in again)
         // The same drawing with fit lands on the canvas, its proportions kept.
         val box = DrawSurface.plain(Page(), listOf(Bounds(280, 400, 380, 500)), Bounds(0, 120, 1080, 2340))!!
         val fitted = TouchPaths.fit(plan(onPicker), box)
         dev.frames += listOf(Page(), Page(fitted))
         val placed = ex.execute(call(onPicker.dropLast(1) + ""","fit":true}"""), seen).output
-        assertTrue(placed, placed.startsWith("OK (DRAWN: the line is on the canvas") && "(x 0 to 2" in placed)
+        assertTrue(placed, placed.startsWith("OK (the picture changed along the whole path; it fills the largest free area, x 0 to 2"))
         assertEquals(fitted, dev.paths.last())
         assertEquals(1.0, DrawSurface.inside(fitted, box), 0.0)
         dev.frames += listOf(Page(), Page(plan(onCanvas)))
         val drawn = ex.execute(call(onCanvas), seen).output
-        assertTrue(drawn, drawn.startsWith("OK (the picture changed along your path"))
+        assertTrue(drawn, drawn.startsWith("OK (the picture changed along the whole path"))
         assertEquals(3, dev.paths.size)
     }
 }

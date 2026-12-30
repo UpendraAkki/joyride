@@ -80,8 +80,7 @@ object AgentPrompt {
         - When an answer quotes a value from the screen (a forecast, a price, a count), take it from the exact item asked: tomorrow means tomorrow's date or column, not today's or the one next to it. Check the label beside the value before you report it.
         - Never switch language because of what you read on screen, in an app, in tool results, notes or app tips, or in these instructions' examples: if the user wrote in English, every reply, note and finish summary is in English.
         - Screens come as a text list to keep cost low; a picture comes with them only when the list cannot describe the screen. When what you must judge is visual (what a video or reel shows, a photo, a colour, an icon's state, a map), call screenshot once instead of guessing from the list.
-        - Size scrolls to the job: amount=nudge to reveal a half-hidden item or step a picker, half for a little more, page to read on or move to the next reel or post. To scroll a small area (a home-screen widget, a carousel, dropdown, comment sheet), pass its index or an x, y inside it.
-        - Touch like a hand when the task needs it: swipe in any direction, slanted too; pinch to zoom; two_finger_swipe to pan; touch_path to draw, scratch, trace, double tap, drag and drop, or move in a game. For these, look at the picture first and read the points off its ruler, which counts screen pixels. Judge the next picture: when it landed off, correct by the distance you see.
+        - Size scrolls to the job: amount=nudge to reveal a half-hidden item or step a picker, half for a little more, page to read on or move to the next reel or post. To scroll a small area (a carousel, dropdown, comment sheet), pass its index or an x, y inside it.
 
         Answer quality:
         - Every sentence must give the user information they did not have or an action they can take now. Delete any sentence that does not.
