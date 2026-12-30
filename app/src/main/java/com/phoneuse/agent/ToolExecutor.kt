@@ -1761,6 +1761,20 @@ class ToolExecutor(
         return result.copy(fact = dispatchedFact("scroll", result))
     }
 
+    /** What the app shows in [shot], as a number (see [DeviceController.look]). */
+    fun look(shot: ByteArray?): Int? = shot?.let(device::look)
+
+    /**
+     * In place of a touch_path aimed at a screen the model has no picture of: the picture. On the phone it drew a
+     * spiral over a drawing app's tools, where its list of elements had no word of the free canvas beside them.
+     */
+    suspend fun pictureFirst(): ToolResult? {
+        if (!screenshots) return null
+        val shot = screenshotTool()
+        if (shot.screenshot == null) return null
+        return shot.copy(output = PICTURE_FIRST + shot.output.removePrefix("OK"))
+    }
+
     private suspend fun screenshotTool(): ToolResult {
         if (!screenshots) return error("screenshots are off in settings (text only); use get_screen")
         val (screen, shot) = checkedScreen(readNow(), Capture.PLAIN)
@@ -2145,7 +2159,8 @@ class ToolExecutor(
         private const val SCRATCH_GAP_DP = 22
         /** Steps aimed at a point of the picture: in a game or on a canvas the list never shows what they did. */
         private val BY_EYE = setOf("tap", "long_press", "swipe", "pinch", "touch_path")
-        private const val SEE_PICTURE_HEAD = "%s (the list cannot show what this did: the picture does)"
+        internal const val SEE_PICTURE = "(the list cannot show what this did: the picture does. Check it is really there before you say so)"
+        private const val SEE_PICTURE_HEAD = "%s $SEE_PICTURE"
         private val GENERIC_AFFIRMATIVES = listOf(
             "확인", "예", "네", "계속", "동의", "허용", "OK", "Yes", "Continue", "Confirm", "Done", "Accept", "Allow",
             "はい", "確認", "続ける", "同意する", "许可", "許可", "确认", "确定", "確定", "继续", "繼續", "同意", "允许", "允許",
@@ -2221,6 +2236,9 @@ class ToolExecutor(
         /** A small area moved, but its text reads the same: one long text in a box. */
         private const val PART_MOVE_HEAD = "%s (that part scrolled, though its text reads the same here)"
         private const val UNSURE_PART_HEAD = "%s (the text reads the same: only a screenshot shows whether that part scrolled)"
+
+        private const val PICTURE_FIRST = "ERROR: nothing was touched yet, because you had no picture of this screen. Here it is: find " +
+            "the free area, read the points off the ruler, and call touch_path again"
 
         private val BATCH_TOOLS = setOf(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri", "wait",

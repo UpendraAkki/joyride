@@ -280,6 +280,7 @@ internal object LiveDeviceController : DeviceController {
         readyToAct().pinch(x, y, zoomIn, durationMs)
     override suspend fun touchPath(plan: com.phoneuse.agent.TouchPlan): Boolean = readyToAct().touchPath(plan)
     override suspend fun rulerScreenshot(): ByteArray? = ready().rulerScreenshot()
+    override fun look(shot: ByteArray): Int = device().look(shot)
     override fun planRotate(x: Int, y: Int, degrees: Int, spreadPx: Int?) = device().planRotate(x, y, degrees, spreadPx)
     override fun planTwoFingerSwipe(x1: Int, y1: Int, x2: Int, y2: Int) = device().planTwoFingerSwipe(x1, y1, x2, y2)
     override suspend fun executeTwoFinger(plan: TwoFingerGesture, durationMs: Long) =

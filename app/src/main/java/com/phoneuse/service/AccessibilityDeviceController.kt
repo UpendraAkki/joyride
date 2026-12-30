@@ -256,13 +256,31 @@ class AccessibilityDeviceController(
             bitmap
         }
         val scale = scaled.width.toFloat() / bitmap.width
+        val look = lookOf(scaled, scale)
         if (ruler) MarkPainter.ruler(scaled, scale)
         if (marks.isNotEmpty()) MarkPainter.paint(scaled, marks, scale)
         val out = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
         if (scaled !== bitmap) scaled.recycle()
         bitmap.recycle()
-        return out.toByteArray()
+        return out.toByteArray().also { jpeg -> synchronized(looks) { looks[jpeg.contentHashCode()] = look } }
+    }
+
+    /** What the last few pictures showed of the app (see [look]), by their bytes. */
+    private val looks = object : LinkedHashMap<Int, Int>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Int>) = size > KEPT_LOOKS
+    }
+
+    override fun look(shot: ByteArray): Int = shot.contentHashCode().let { key -> synchronized(looks) { looks[key] } ?: key }
+
+    /** Everything below the status bar: its clock and network speed change every second, on a game as on a still page. */
+    private fun lookOf(picture: Bitmap, scale: Float): Int {
+        val metrics = (service().getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics
+        val bar = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+        val top = ((bar * scale).toInt() + 2).coerceIn(0, picture.height - 1)
+        val pixels = IntArray(picture.width * (picture.height - top))
+        picture.getPixels(pixels, 0, picture.width, 0, top, picture.width, picture.height - top)
+        return pixels.contentHashCode()
     }
 
     override suspend fun captureFrame(): com.phoneuse.agent.ScreenFrame? {
@@ -1061,6 +1079,7 @@ class AccessibilityDeviceController(
 
         /** Longer than any long press, so what is under the finger has lifted before it moves. */
         const val DRAG_PRESS_MS = 700L
+        const val KEPT_LOOKS = 8
         /** Still over the target before letting go: a finger lifted on the move throws it. */
         const val DRAG_REST_MS = 300L
         const val SCREENSHOT_TIMEOUT_MS = 3000L
