@@ -183,7 +183,6 @@ fun AgentCursor(
             look = look,
             press = { press.value },
             glow = true,
-            calm = true,
         )
         // What the pill says: the agent's own words while it talks, else the action label for a moment.
         var labelFresh by remember { mutableStateOf(true) }

@@ -53,7 +53,11 @@ internal fun LicensesPage(onBack: () -> Unit, modifier: Modifier) {
     LaunchedEffect(Unit) {
         notices = withContext(Dispatchers.IO) {
             try {
-                Licenses.parse(context.resources.openRawResource(R.raw.aboutlibraries).bufferedReader().use { it.readText() })
+                fun read(id: Int) = context.resources.openRawResource(id).bufferedReader().use { it.readText() }
+                // The typeface is no library, so it is not in the list the build writes.
+                val font = LicenseText("RethinkSans", "SIL Open Font License 1.1", "https://openfontlicense.org", read(R.raw.rethink_sans_license))
+                val found = Licenses.parse(read(R.raw.aboutlibraries))
+                LicenseNotices(found.libraries + LicensedLibrary("Rethink Sans", "", "The Rethink Sans Project Authors", listOf(font.id)), found.texts + font)
             } catch (e: Exception) {
                 LicenseNotices(emptyList(), emptyList())
             }

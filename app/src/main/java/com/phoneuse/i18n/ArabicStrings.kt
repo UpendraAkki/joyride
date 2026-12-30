@@ -42,6 +42,10 @@ object ArabicStrings {
         },
         Template(Regex("That sounded like (.+)\\. Tap the mic again")) { "يبدو أنها ${part(it.groupValues[1])}. انقر على الميكروفون مجدداً" },
         Template(Regex("Save and get (\\d+) MB")) { "حفظ وتنزيل ${it.groupValues[1]} م.ب" },
+        Template(Regex("I can hear (.+) better")) { "يمكنني سماع ${it.groupValues[1]} بشكل أفضل" },
+        Template(Regex("I hear (.+) better now")) { "أسمع ${it.groupValues[1]} الآن بشكل أفضل" },
+        Template(Regex("(.+), (\\d{1,4}) MB\\. Your voice stays on this phone\\.")) { "${it.groupValues[1]}، ${it.groupValues[2]} م.ب. صوتك يبقى على هذا الهاتف." },
+        Template(Regex("Better (.+) on its way, (.*)")) { "نسخة أفضل من ${it.groupValues[1]} في الطريق، ${it.groupValues[2]}" },
         Template(Regex("Done in (.+)")) { "تمّت خلال ${part(it.groupValues[1])}" },
         Template(Regex("Working · (.+)")) { "يعمل · ${it.groupValues[1]}" },
         Template(Regex("(\\d{1,9}) steps?")) {

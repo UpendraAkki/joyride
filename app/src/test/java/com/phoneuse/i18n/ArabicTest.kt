@@ -24,7 +24,7 @@ class ArabicTest {
 
     @Test fun theConsentAndTheFirstRunAreInArabic() {
         for (en in listOf(
-            "Lend me your fingertips",
+            "One switch first", "I read the screen and tap for you", "Say it once, and I'll use your phone for you",
             "What I read goes to the AI you chose, to decide each step. It is never sold or used for ads.",
             "Payments and security changes always wait for your tap. Messages wait for your yes, unless you choose Full Access or let a routine send its own message. I also ask before I delete anything you didn't clearly ask for.",
             "Let me read your notifications?",

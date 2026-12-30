@@ -255,39 +255,66 @@ def counting(*expected):
                 problem(f"{name} is not a name Google takes")
 
 
+def past_the_demo(wait=25):
+    """Skips the short demo and goes on to the first task."""
+    if not tap("Skip", wait):
+        return False
+    time.sleep(2)
+    if not tap("Get started"):
+        return False
+    time.sleep(2)
+    return True
+
+
 def quick_start():
     """Past the first run without its task, like someone in a hurry: the free tasks must still work afterwards."""
     open_app()
-    if not tap("Let's go", 25):
+    if not past_the_demo():
         return
-    time.sleep(1.5)
     service_on()
-    tap("Skip this", 20)
-    time.sleep(1)
-    tap("Look around first")
+    tap("Look around first", 20)
+    time.sleep(2)
+    if find("You're all set", 5):  # With nothing free left the key's page comes first.
+        tap("Look around first")
+    else:
+        tap("Maybe later", 3)
+        time.sleep(2)
+        tap("Look around first")
     time.sleep(2)
     shot("home-after-skipping")
 
 
 def first_run():
-    fetch = record("hello", 14)
+    fetch = record("hello", 40)
     time.sleep(1.2)
     open_app()
-    for i in range(5):
-        shot(f"hello-{i}")
+    for i in range(18):
+        shot(f"hello-{i:02d}")
         time.sleep(1.2)
     fetch()
-    cost("hello page (its demo loops)")
-    if not tap("Let's go"):
+    if not find("Get started", 20):
+        return problem("the demo doesn't end at its button")
+    shot("hello-end")
+    cost("the demo's last page")
+    if not tap("Get started"):
         return
     time.sleep(1.5)
+    shot("pick")
+    sh("input keyevent BACK")  # Leaves the app: the demo must not come a second time.
+    time.sleep(1)
+    sh(f"am force-stop {APP}")
+    open_app()
+    time.sleep(2)
+    if find("Skip", 2) or find("Get started", 1):
+        problem("the demo came a second time")
     if find("Agree and open Settings", 2):
         problem("the first run asks for control before anything needs it")
     # A task needs control: only then is it asked for.
     if not tap("Why is my phone slow?", 15):
         return problem("the first task is not offered")
-    time.sleep(1.5)
-    shot("control")
+    for i in range(5):
+        shot(f"control-{i}")
+        time.sleep(1.2)
     # Once back from Android's settings without having switched it on, there is help for when Android blocks it.
     if tap("Agree and open Settings"):
         time.sleep(3)
@@ -564,12 +591,11 @@ def first_run_small():
     open_app()
     time.sleep(3)
     shot("small-hello")
-    if tap("Let's go"):
-        time.sleep(1.5)
+    if past_the_demo():
         service_on()
         time.sleep(3)
         shot("small-pick")
-        tap("Skip this")
+        tap("Look around first")
         time.sleep(2)
         shot("small-all-set")
         early = [name for name, _ in counted()[before:]]
@@ -586,6 +612,62 @@ def first_run_small():
                 problem("a yes starts no counting")
     sh("wm size reset && wm density reset && settings put system font_scale 1.0")
     sh("setprop persist.sys.timezone UTC")
+
+
+SIZES = (
+    ("phone", "720x1600", 280, "no", 0),
+    ("phone-dark", "720x1600", 280, "yes", 0),
+    ("small", "720x1280", 360, "no", 0),
+    ("sideways", "720x1600", 280, "yes", 1),
+    ("fold", "1080x1200", 260, "no", 0),
+    ("tablet", "1200x1600", 240, "yes", 0),
+    ("tablet-sideways", "1200x1600", 240, "no", 1),
+)
+
+
+def every_size():
+    """The first run and the main pages on every shape of screen, in the light and the dark."""
+    for name, size, density, night, turned in SIZES:
+        say(f"--- {name}")
+        sh("settings delete secure enabled_accessibility_services")
+        sh(f"pm clear {APP}")
+        sh(f"wm size {size} && wm density {density} && cmd uimode night {night}")
+        sh(f"settings put system accelerometer_rotation 0 && settings put system user_rotation {turned}")
+        time.sleep(2)
+        open_app()
+        for i in range(10):
+            shot(f"{name}-demo-{i}")
+            time.sleep(1.6)
+        if not find("Get started", 1) and not tap("Skip", 5):
+            continue
+        time.sleep(2.5)
+        shot(f"{name}-start")
+        if not tap("Get started"):
+            continue
+        time.sleep(2)
+        shot(f"{name}-pick")
+        if tap("Why is my phone slow?"):
+            for i in range(3):
+                time.sleep(1.6)
+                shot(f"{name}-switch-{i}")
+            tap("Not now")
+            time.sleep(2.5)
+            shot(f"{name}-all-set")
+            tap("Look around first")
+            time.sleep(2.5)
+            shot(f"{name}-home")
+        for page in ("Routines", "Settings"):
+            if turned == 0 and "tablet" not in name and "fold" not in name or find("Menu and chats", 2):
+                tap("Menu and chats", 5)
+                time.sleep(1.2)
+                if page == "Routines":
+                    shot(f"{name}-drawer")
+            if tap(page, 5):
+                time.sleep(1.8)
+                shot(f"{name}-{page.lower()}")
+                sh("input keyevent BACK")
+                time.sleep(1.2)
+    sh("wm size reset && wm density reset && cmd uimode night no && settings put system user_rotation 0")
 
 
 def switch(**now):
@@ -897,6 +979,7 @@ PARTS = {
     "first": (first_run, first_task, all_set, home),
     "work": (quick_start, thinking, question, approval, used_up),
     "looks": (quick_start, stop, settings_pages, small_and_large, first_run_small, speed),
+    "sizes": (every_size,),
     "buy": (buy_instead_of_a_key, my_plan, used_up_then_bought, bring_back, plans_everywhere, buy_a_pack),
 }
 for part in (install, *(PARTS[PART] if PART else sum(PARTS.values(), ())), crashes):
