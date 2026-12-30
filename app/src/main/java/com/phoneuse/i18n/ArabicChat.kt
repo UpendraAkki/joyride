@@ -35,6 +35,7 @@ internal val arabicChat: Map<String, String> = mapOf(
     "Good. I'll do it this way again." to "جيد. سأفعلها بهذه الطريقة مرة أخرى.",
     "Noted. I'll read this before the next task like it." to "فهمت. سأقرأ هذا قبل المهمة المشابهة التالية.",
     "Draw" to "رسم",
+    "Zoom" to "تكبير",
     "Drag" to "سحب",
     "Dragging" to "أسحب",
     "Moving a finger" to "أحرّك إصبعاً",

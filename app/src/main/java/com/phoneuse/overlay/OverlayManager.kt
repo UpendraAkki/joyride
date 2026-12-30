@@ -978,6 +978,14 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (wait && moved) delay(CURSOR_GLIDE_MS.toLong())
     }
 
+    override fun follow(stroke: com.phoneuse.agent.TouchStroke, label: String) {
+        onMain {
+            if (!shown) return@onMain
+            val (x, y) = stroke.points.last()
+            cursor.value = CursorState(x, y, label, track = stroke.takeIf { it.points.size > 1 })
+        }
+    }
+
     override suspend fun releaseInputFocus() {
         if (!shown) return
         val changed = withContext(NonCancellableMain) { dropInputFocus() }

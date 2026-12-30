@@ -10,6 +10,25 @@ import kotlin.math.sin
 /** One finger's way across the screen, through every one of [points], in [ms]. A single point is a tap. */
 data class TouchStroke(val points: List<Pair<Int, Int>>, val ms: Long) {
     val length: Double get() = points.zipWithNext { a, b -> hypot((b.first - a.first).toDouble(), (b.second - a.second).toDouble()) }.sum()
+
+    /** Where the finger is after the share [f] of its time: Android moves it evenly along the whole length. */
+    fun at(f: Float): Pair<Float, Float> {
+        val (x0, y0) = points.first()
+        var left = length * f.coerceIn(0f, 1f)
+        var x = x0.toFloat()
+        var y = y0.toFloat()
+        for ((bx, by) in points.drop(1)) {
+            val d = hypot(bx - x, by - y)
+            if (d >= left && d > 0f) {
+                val s = (left / d).toFloat()
+                return x + (bx - x) * s to y + (by - y) * s
+            }
+            left -= d
+            x = bx.toFloat()
+            y = by.toFloat()
+        }
+        return x to y
+    }
 }
 
 /**

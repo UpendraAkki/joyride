@@ -40,11 +40,31 @@ interface AppRouteStore {
 }
 
 object AppRoutes {
-    /** Ranks [routes] for [query] by the terms their task and outline share with it; none in common, left out. */
+    /** Words that almost any request or route has, so sharing them says nothing about being the same task. */
+    private val COMMON = setOf(
+        "open", "opened", "opening", "app", "apps", "tap", "tapped", "scroll", "scrolled", "scrolling", "swipe", "type", "typed",
+        "down", "up", "left", "right", "go", "went", "show", "find", "found", "text", "page", "screen", "button", "list", "phone",
+        "my", "me", "you", "your", "for", "on", "at", "it", "this", "that", "with", "from", "into", "inside", "then", "only", "not",
+        "please", "can", "do", "done", "all", "com", "www", "https", "열기", "열어줘", "눌러줘", "스크롤",
+    )
+
+    /** The tool names an outline is made of ("open_app Contacts → tap Search"): no words of the task. */
+    private val TOOL = Regex("\\b(open_app|open_uri|long_press|type_text|press_key|tap|scroll|swipe)\\b")
+
+    /**
+     * Ranks [routes] for [query] by the telling words their task and outline share with it. Too few of them, left out:
+     * on the phone "Open w3schools… and scroll down" was offered, and ran, a route through the contacts, which had
+     * only "open_app" and "scroll" in common with it.
+     */
     fun rank(query: String, routes: List<AppRoute>, n: Int): List<AppRoute> {
-        val terms = MemoryText.terms(query)
+        val terms = MemoryText.terms(query) - COMMON
         return routes
-            .map { r -> r to terms.count { it in (r.task + " " + r.outline).lowercase() } }
+            .map { r ->
+                val words = MemoryText.terms(r.task + " " + r.outline.replace(TOOL, " ")) - COMMON
+                val shared = terms.count { t -> words.any { it.startsWith(t) || t.startsWith(it) } }
+                val own = (MemoryText.terms(r.task) - COMMON).size.coerceAtLeast(1)
+                r to if (shared * 4 >= minOf(terms.size, own)) shared else 0
+            }
             .filter { it.second > 0 }
             .sortedWith(compareByDescending<Pair<AppRoute, Int>> { it.second }.thenByDescending { it.first.createdAt }.thenByDescending { it.first.id })
             .take(n)
@@ -55,7 +75,7 @@ object AppRoutes {
     fun note(routes: List<AppRoute>): String? {
         if (routes.isEmpty()) return null
         return buildString {
-            append("[Saved routes] Flows that worked before. run_route replays one in a single step; give texts for its ")
+            append("[Saved routes] Flows that worked before. run_route replays one in a single step. Use one only when it does just what is asked now, in the same app; else ignore them. Give texts for its ")
             append("slots in order ({{1}} first). If it stops partway, carry on from the screen it returns.")
             for (r in routes) {
                 append("\n- id ").append(r.id).append(": ").append(r.task)

@@ -16,4 +16,7 @@ interface OverlayHooks {
      * (when [wait]) returns once it has arrived, so the user sees where a touch lands before it lands. Visual only.
      */
     suspend fun pointAt(x: Int, y: Int, label: String, wait: Boolean = true) = Unit
+
+    /** Moves the cursor along [stroke] at the finger's own pace, from now on, without waiting for it. Visual only. */
+    fun follow(stroke: com.phoneuse.agent.TouchStroke, label: String) = Unit
 }

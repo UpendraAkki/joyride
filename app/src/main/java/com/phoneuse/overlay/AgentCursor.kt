@@ -2,6 +2,7 @@ package com.phoneuse.overlay
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -34,16 +35,21 @@ import com.phoneuse.ui.theme.BubbleInk
 import com.phoneuse.ui.theme.CursorBubble
 import com.phoneuse.ui.theme.Reveal
 import com.phoneuse.ui.theme.Motion
+import com.phoneuse.agent.TouchStroke
 import com.phoneuse.ui.theme.EYE_CURSOR_TIP
 import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** Where the agent's cursor points, in screen pixels, and the few words it carries ("Tap Search"). */
-/** [held]: the person is dragging the cursor, so it follows the finger at once instead of gliding. */
-data class CursorState(val x: Int, val y: Int, val label: String, val held: Boolean = false)
+/**
+ * [held]: the person is dragging the cursor, so it follows the finger at once instead of gliding. [track]: a stroke
+ * the agent's finger makes now (a scroll, a drawing); the cursor goes along it as fast as the finger does.
+ */
+data class CursorState(val x: Int, val y: Int, val label: String, val held: Boolean = false, val track: TouchStroke? = null)
 
 /** How long the cursor takes to glide to its next target: long enough to follow, short enough not to slow a run. */
 const val CURSOR_GLIDE_MS = 220
@@ -115,23 +121,43 @@ fun AgentCursor(
         val flight = remember { Animatable(1f) }
         val entrance = remember { Animatable(0f) }
         val press = remember { Animatable(0f) }
+        var track by remember { mutableStateOf<TouchStroke?>(null) }
+        val along = remember { Animatable(0f) }
         var mood by remember { mutableStateOf(EyeMood.WOW) }
         var look by remember { mutableStateOf(Offset.Zero) }
         LaunchedEffect(Unit) {
             // The entrance: a swoop up from below with a little overshoot, eyes wide, then settling.
             entrance.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
         }
-        LaunchedEffect(target, cursor?.held) {
+        LaunchedEffect(target, cursor?.held, cursor?.track) {
             if (cursor?.held == true) {
                 // Under the person's finger: no glide, no touch squash; the eyes stay on what is under the tip.
                 from = null
                 to = target
                 flight.snapTo(1f)
+                track = null
                 look = Offset.Zero
                 mood = EyeMood.FOCUS
                 return@LaunchedEffect
             }
-            val start = currentPos(from, to, flight.value)
+            cursor?.track?.let { stroke ->
+                // The finger is down and moves: so does the cursor, squashed, and it lets go at the end.
+                along.snapTo(0f)
+                track = stroke
+                from = null
+                to = target
+                flight.snapTo(1f)
+                mood = EyeMood.FOCUS
+                launch { press.animateTo(1f, tween(90)) }
+                along.animateTo(1f, tween(stroke.ms.toInt(), easing = LinearEasing))
+                track = null
+                press.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium))
+                mood = EyeMood.IDLE
+                delay(THINK_AFTER_MS)
+                mood = EyeMood.THINK
+                return@LaunchedEffect
+            }
+            val start = track?.point(along.value) ?: currentPos(from, to, flight.value)
             val dx = target.x - start.x
             val dy = target.y - start.y
             val dist = hypot(dx, dy)
@@ -141,9 +167,11 @@ fun AgentCursor(
                 from = start
                 to = target
                 flight.snapTo(0f)
+                track = null
                 flight.animateTo(1f, tween(CURSOR_GLIDE_MS, easing = FastOutSlowInEasing))
             } else {
                 to = target
+                track = null
             }
             look = Offset.Zero
             if (cursor != null) {
@@ -165,7 +193,7 @@ fun AgentCursor(
         }
         val sizePx = with(density) { CURSOR_SIZE.toPx() }
         // Where the tip is at this moment. Read while placing and drawing only: a glide composes nothing again.
-        val tipNow = { curve(from ?: to, to, flight.value) + Offset(0f, (1f - entrance.value) * h * 0.35f) }
+        val tipNow = { (track?.point(along.value) ?: curve(from ?: to, to, flight.value)) + Offset(0f, (1f - entrance.value) * h * 0.35f) }
         EyeCursor(
             shownMood,
             Modifier
@@ -360,5 +388,7 @@ private fun curve(a: Offset, b: Offset, f: Float): Offset {
     val u = 1f - f
     return Offset(u * u * a.x + 2 * u * f * ctrl.x + f * f * b.x, u * u * a.y + 2 * u * f * ctrl.y + f * f * b.y)
 }
+
+private fun TouchStroke.point(f: Float): Offset = at(f).let { (x, y) -> Offset(x, y) }
 
 private fun currentPos(from: Offset?, to: Offset, f: Float): Offset = if (from == null || f >= 1f) to else curve(from, to, f)
