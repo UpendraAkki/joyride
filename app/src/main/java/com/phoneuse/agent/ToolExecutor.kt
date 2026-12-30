@@ -460,8 +460,11 @@ class ToolExecutor(
                 "batch" -> batch(args, current ?: return error("no screen"), context)
                 in BATCH_TOOLS -> {
                     // A list with no text (a shop's product cards) reads the same after a scroll whether it moved or
-                    // not: its pixels tell. Taken only on such screens, and only compared when no text changed.
-                    val frameBefore = if (name == "scroll" && screenshots && current != null && needsPicture(current)) {
+                    // not: its pixels tell. So does one long text in a small box. Taken only for those two, and only
+                    // compared when no text changed.
+                    val frameBefore = if (name == "scroll" && screenshots && current != null &&
+                        (needsPicture(current) || runCatching { scrolledPart(args, current) }.getOrNull() != null)
+                    ) {
                         device.captureFrame()
                     } else {
                         null
@@ -500,9 +503,9 @@ class ToolExecutor(
             if (unchanged(settled, baseline)) {
                 val head = if (name in BY_EYE && args.int("index") == null && (name == "touch_path" || baseline?.let(::needsPicture) == true)) SEE_PICTURE_HEAD
                 else when (frameBefore?.let { listMoved(it, args, baseline) }) {
-                    null -> if (frameBefore == null) NO_CHANGE_HEAD else UNSURE_MOVE_HEAD
+                    null -> if (frameBefore == null) NO_CHANGE_HEAD else if (baseline?.let(::needsPicture) == true) UNSURE_MOVE_HEAD else UNSURE_PART_HEAD
                     0 -> NO_CHANGE_HEAD
-                    else -> TEXTLESS_MOVE_HEAD
+                    else -> if (baseline?.let(::needsPicture) == true) TEXTLESS_MOVE_HEAD else PART_MOVE_HEAD
                 }
                 settled = settled.copy(output = head.replace("%s", result) + settled.output.removePrefix(result))
             }
@@ -525,7 +528,7 @@ class ToolExecutor(
         val list = args.int("index")?.let { s.elements[it] }?.takeIf { it.scrollable }
             ?: s.elements.values.filter { it.scrollable && !it.horizontal && !it.covered }
                 .maxByOrNull { (it.bounds.right - it.bounds.left).toLong() * (it.bounds.bottom - it.bounds.top) }
-        val area = (list?.uncovered ?: list?.bounds ?: Bounds(0, 0, w, h)).clippedTo(w, h)
+        val area = scrolledPart(args, s) ?: (list?.uncovered ?: list?.bounds ?: Bounds(0, 0, w, h)).clippedTo(w, h)
         if (area.isEmpty) return null
         val after = device.captureFrame() ?: return null
         return try {
@@ -534,6 +537,21 @@ class ToolExecutor(
         } finally {
             after.recycle()
         }
+    }
+
+    /** The part of [screen] a scroll with [args] moves, when that is less than half of it (a widget, a box in a page). */
+    private fun scrolledPart(args: JsonObject, screen: CompressedScreen): Bounds? {
+        val direction = args.str("direction") ?: "down"
+        val index = args.int("index")
+        val x = args.int("x")
+        val y = args.int("y")
+        val box = when {
+            index != null -> screen.elements[index]?.takeIf { it.scrollable }?.let { it.uncovered ?: it.bounds }
+            x != null && y != null -> ScrollArea.at(x, y, direction, screen)
+            else -> ScrollArea.small(direction, screen)?.second
+        }?.clippedTo(screen.displayWidth, screen.displayHeight) ?: return null
+        val part = (box.right - box.left).toLong() * (box.bottom - box.top)
+        return box.takeIf { !it.isEmpty && 2 * part < screen.displayWidth.toLong() * screen.displayHeight }
     }
 
     // ---- single steps -------------------------------------------------------------------------
@@ -2198,6 +2216,10 @@ class ToolExecutor(
         private const val TEXTLESS_MOVE_HEAD = "%s (the list moved, but its items have no text: see the picture)"
         /** The list's text did not change and its pixels cannot tell (a plain or changing area). */
         private const val UNSURE_MOVE_HEAD = "%s (no text changed: the picture shows whether the list moved)"
+
+        /** A small area moved, but its text reads the same: one long text in a box. */
+        private const val PART_MOVE_HEAD = "%s (that part scrolled, though its text reads the same here)"
+        private const val UNSURE_PART_HEAD = "%s (the text reads the same: only a screenshot shows whether that part scrolled)"
 
         private val BATCH_TOOLS = setOf(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri", "wait",

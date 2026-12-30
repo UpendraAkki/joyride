@@ -369,6 +369,31 @@ class ToolExecutorTest {
         assertNotNull(r.screenshot)
     }
 
+    // On the phone one text in a small box of a web page read the same after every scroll: told "no visible change",
+    // the bot scrolled it eight times.
+    @Test fun aScrollInsideASmallBoxIsJudgedByThatBoxesPixels() = runTest {
+        fun node(y: Bounds, text: String?, scrollable: Boolean = false) = UiNode(
+            windowId = 0, path = listOf(y.top), className = "android.view.View", text = text, contentDescription = null, hint = null,
+            viewId = null, bounds = y, scrollable = scrollable, moreAfter = scrollable, clickable = text != null,
+        )
+        val page = ScreenSnapshot("com.web", 1080, 2400, listOf(
+            node(Bounds(0, 200, 1080, 2300), null, scrollable = true),
+            node(Bounds(40, 300, 1040, 400), "The overflow property"),
+            node(Bounds(40, 900, 1040, 1300), null, scrollable = true),
+            node(Bounds(60, 910, 1000, 1290), "Lorem ipsum dolor sit amet"),
+        ))
+        val box = screenOf(page).elements.entries.single { it.value.bounds.top == 900 }.key
+        for ((moved, said) in listOf(150 to "OK (that part scrolled", 0 to "OK (no visible change)")) {
+            for (args in listOf("""{"index":$box,"direction":"down"}""", """{"x":500,"y":1000,"direction":"down"}""")) {
+                val (dev, _, ex) = setup(page)
+                dev.frames += NoiseFrame(0)
+                dev.frames += NoiseFrame(moved)
+                val r = ex.execute(call("scroll", args), screenOf(page))
+                assertTrue(r.output, r.output.startsWith(said))
+            }
+        }
+    }
+
     @Test fun aScrollOfATextlessListThatStayedPutIsUnchanged() = runTest {
         val (dev, _, ex) = setup(textlessShop)
         dev.frames += NoiseFrame(0)
