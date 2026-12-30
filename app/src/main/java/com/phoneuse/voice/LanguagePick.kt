@@ -3,12 +3,18 @@ package com.phoneuse.voice
 /**
  * Which language is being spoken in one dictation. The model that hears words takes exactly one language; another small
  * one ([SpeechEngine.languages]) says how much the speech so far sounds like each. This decides when that is enough to
- * go by. Someone's own languages ([likely]) need less than one they were never heard in: an accent sounds a little like
- * the speaker's other language, and a wrong switch costs more than a moment's wait.
+ * go by. The languages someone is known to speak ([likely]) are told apart by whichever is likelier. Any other has to
+ * outweigh all of those together: related languages share the score, so Telugu heard for the first time looks like some
+ * Telugu, some Kannada, some Tamil, and very little English.
  *
  * [start] is what the dictation begins with, [chosen] the only possible ones when the person named them. Plain JVM code.
+ *
+ * The numbers are from 40 recordings each of 14 languages and 100 of Indian English (native/speech/bench, the
+ * "languages" job): English stays English in 98, Telugu is found in 35 of 40 the first time and in 39 once it is theirs.
  */
-internal class LanguagePick(start: String, private val chosen: List<String>, private val likely: Set<String>) {
+internal class LanguagePick(start: String, private val chosen: List<String>, likely: Set<String>) {
+    private val own = likely + chosen + start
+
     /** What the dictation is heard as now. */
     var language = start
         private set
@@ -36,52 +42,55 @@ internal class LanguagePick(start: String, private val chosen: List<String>, pri
         tries++
         next = if (tries < EVERY.size) samples + EVERY[tries] else Int.MAX_VALUE
         if (next == Int.MAX_VALUE) settled = true
-        val (code, share, seconds) = best(heard) ?: return null
-        val mine = code == language || code in likely
-        if (share < (if (mine) SURE else SURE_OF_NEW) || !mine && seconds < NEW_SECONDS) return null
-        sure = true
-        settled = true
-        return go(code)
+        return decide(heard, last = false)
     }
 
     /** All was said: a language to hear it in instead, or null. */
-    fun end(heard: String?): String? {
-        if (sure) return null
-        val (code, share, seconds) = best(heard) ?: return null
-        val mine = code == language || code in likely
-        if (share < (if (mine) END else SURE_OF_NEW) || !mine && seconds < NEW_SECONDS) return null
-        sure = share >= SURE
-        return go(code)
-    }
+    fun end(heard: String?): String? = if (sure) null else decide(heard, last = true)
 
-    private fun go(code: String): String? = if (code == language) null else code.also { language = it }
-
-    private data class Best(val code: String, val share: Float, val seconds: Float)
-
-    private fun best(heard: String?): Best? {
+    private fun decide(heard: String?, last: Boolean): String? {
         val line = heard?.split(' ') ?: return null
         val seconds = line[0].toFloatOrNull() ?: return null
-        val scores = mutableMapOf<String, Float>()
+        val theirs = mutableMapOf<String, Float>()
+        val others = mutableMapOf<VoicePacks.Voice, Float>()
         for (entry in line.drop(1)) {
-            val code = VoicePacks.packFor(entry.substringBefore('='))?.language ?: continue
-            if (chosen.isNotEmpty() && code !in chosen) continue
-            val weight = if (code == language || code in likely) OWN else 1f
-            scores[code] = (scores[code] ?: 0f) + (entry.substringAfter('=').toFloatOrNull() ?: 0f) * weight
+            val voice = VoicePacks.packFor(entry.substringBefore('=')) ?: continue
+            if (chosen.isNotEmpty() && voice.language !in chosen) continue
+            val score = entry.substringAfter('=').toFloatOrNull() ?: continue
+            // English spoken with an accent sounds a little like the speaker's first language.
+            if (voice.language in own) theirs.merge(voice.language, if (voice.language == "en") score * ENGLISH else score, Float::plus)
+            else others.merge(voice, score, Float::plus)
         }
-        val all = scores.values.sum()
-        val top = scores.maxByOrNull { it.value } ?: return null
-        return if (all > 0f) Best(top.key, top.value / all, seconds) else null
+        val known = theirs.values.sum() + 1e-4f
+        val new = others.values.sum()
+        if (new > known * if (last) NEW_AT_END else NEW) {
+            if (seconds < NEW_SECONDS) return null
+            // One model hears a group of related languages, so it is the group that has to be clear.
+            val group = others.entries.groupBy { it.key.pack }.maxBy { g -> g.value.sumOf { it.value.toDouble() } }.value
+            if (group.sumOf { it.value.toDouble() } < new * GROUP) return null
+            return go(group.maxBy { it.value }.key.language, true)
+        }
+        val (code, score) = theirs.maxByOrNull { it.value } ?: return null
+        val clear = score / known >= SURE && new <= known
+        return if (clear || last) go(code, clear) else null
     }
 
-    companion object {
-        /** When it asks, in samples after speech began and then after each try: about 1, 1.8, 3 and 5 seconds. */
-        private val EVERY = intArrayOf(17_600, 12_800, 19_200, 32_000)
+    private fun go(code: String, clear: Boolean): String? {
+        sure = clear
+        settled = true
+        return if (code == language) null else code.also { language = it }
+    }
 
-        /** How much more likely one of their own languages is than any other. */
-        const val OWN = 5f
-        const val SURE = 0.85f
-        const val SURE_OF_NEW = 0.9f
+    private companion object {
+        /** When it asks, in samples after speech began and then after each try: about 1, 2, 3 and 5 seconds. */
+        val EVERY = intArrayOf(17_600, 16_000, 16_000, 32_000)
+        const val ENGLISH = 2f
+        const val SURE = 0.92f
+
+        /** How many times likelier another language is than all of theirs, while they speak and when they are done. */
+        const val NEW = 30f
+        const val NEW_AT_END = 5f
         const val NEW_SECONDS = 1.5f
-        const val END = 0.5f
+        const val GROUP = 0.5f
     }
 }

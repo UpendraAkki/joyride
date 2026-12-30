@@ -21,14 +21,18 @@ class LanguagePickTest {
 
     @Test fun aNewLanguageNeedsEnoughSpeechAndThenIsFollowed() {
         val p = pick()
-        assertNull(p.hear("1.0 te=0.97 kn=0.01", 20_000))
+        assertNull(p.hear("1.0 te=0.6 kn=0.3 en=0.001", 20_000))
         assertFalse(p.settled)
-        assertEquals("te", p.hear("2.0 te=0.97 kn=0.01", 36_000))
+        assertEquals("te", p.hear("2.0 te=0.6 kn=0.3 en=0.001", 36_000))
         assertEquals("te", p.language)
     }
 
+    @Test fun relatedLanguagesShareTheScoreAndTheLikeliestIsTaken() {
+        assertEquals("te", pick().end("2.4 te=0.3 kn=0.25 ta=0.2 hi=0.15 en=0.05"))
+    }
+
     @Test fun oneOfTheirOwnIsFollowedSooner() {
-        assertEquals("te", pick(likely = setOf("en", "te")).hear("1.0 te=0.8 kn=0.15", 20_000))
+        assertEquals("te", pick(likely = setOf("en", "te")).hear("1.0 te=0.8 kn=0.15 en=0.01", 20_000))
     }
 
     @Test fun anAccentDoesNotMakeItHindi() {
@@ -40,12 +44,13 @@ class LanguagePickTest {
 
     @Test fun onlyChosenLanguagesCount() {
         val p = pick(chosen = listOf("en", "te"), likely = setOf("en", "te"))
-        assertEquals("te", p.hear("1.2 kn=0.5 te=0.4 en=0.02", 20_000))
+        assertEquals("te", p.hear("1.2 kn=0.5 te=0.4 en=0.01", 20_000))
     }
 
     @Test fun somethingShortIsToldApartAtTheEnd() {
         val p = pick(likely = setOf("en", "hi"))
         assertEquals("hi", p.end("0.7 hi=0.6 en=0.2"))
+        assertFalse(p.sure)
         assertNull(pick().end(null))
     }
 
