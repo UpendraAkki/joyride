@@ -42,6 +42,18 @@ Not now or Get it. Get it: the button they tapped turns into a ring that fills a
 Ready: the ring closes, a check, "I hear you better now". Stopped: "It goes on from where it was", Go on. Not now: straight
 to listening, and not asked again for that language.
 
+### Suggested, not approved: ask which languages they speak
+
+Not in the prototype yet. The voice session measured it on 2 second recordings: Telugu is recognised in about 39 of 40
+when the person has named their languages, and in 23 to 28 of 40 when the app guesses among all of them. Most commands are
+that short.
+
+It would sit inside the offer, not on a first-launch screen: the mic opens into a few language names common where the phone
+is, in their own script; tap one or more, and Get it shows one size for all of them. "Not now" still goes straight to
+listening. This would replace most of the one-by-one offers per language.
+Code: `VoicePacks.around()`, `nameOf` / `ownNameOf`, `megabytesFor(codes)`, `choose(codes)`, `downloadFor(codes)`. A plain
+version exists in Settings, `VoiceLanguagesDialog`.
+
 ## Every screen size, light and dark
 
 - Real layouts, not one scaled picture: 320x568, 360x800, 412x915, on its side, open foldable, tablet, and large text.
