@@ -473,7 +473,7 @@ object PointMode {
             withContext(Dispatchers.Main) { views.forEach { it.visibility = android.view.View.INVISIBLE } }
             delay(120)
             val shot = try {
-                service.controller.markedScreenshot(listOfNotNull(bounds?.let { ScreenMark(1, it) }))
+                service.controller.shot(listOfNotNull(bounds?.let { ScreenMark(1, it) }), ruler = false)
             } finally {
                 withContext(Dispatchers.Main) { showViews() }
             }

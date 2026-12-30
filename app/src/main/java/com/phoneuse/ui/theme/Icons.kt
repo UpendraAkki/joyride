@@ -60,6 +60,12 @@ object PuIcons {
     val Plus by lazy { icon("plus", line("M12 5.25v13.5M5.25 12h13.5")) }
     val Close by lazy { icon("close", line("M6.75 6.75l10.5 10.5M17.25 6.75l-10.5 10.5")) }
     val Check by lazy { icon("check", line("M5.25 12.6l3.7 3.7a1 1 0 0 0 1.42 0L18.75 7.9")) }
+    val ThumbUp by lazy {
+        icon("thumbup", line("M7.5 10.6v8.9H5a1.25 1.25 0 0 1-1.25-1.25v-6.4A1.25 1.25 0 0 1 5 10.6zM7.5 10.6l3.6-6.4a1.9 1.9 0 0 1 2.4 1.9v3.4h4.7a2 2 0 0 1 2 2.35l-1.1 6a2 2 0 0 1-2 1.65H7.5", 2f))
+    }
+    val ThumbDown by lazy {
+        icon("thumbdown", line("M16.5 13.4v-8.9H19a1.25 1.25 0 0 1 1.25 1.25v6.4A1.25 1.25 0 0 1 19 13.4zM16.5 13.4l-3.6 6.4a1.9 1.9 0 0 1-2.4-1.9v-3.4H5.8a2 2 0 0 1-2-2.35l1.1-6a2 2 0 0 1 2-1.65H16.5", 2f))
+    }
     val ChevronDown by lazy { icon("down", line("M6.5 9.5l4.8 4.8a1 1 0 0 0 1.4 0l4.8-4.8")) }
     val ChevronUp by lazy { icon("up", line("M6.5 14.5l4.8-4.8a1 1 0 0 1 1.4 0l4.8 4.8")) }
     val ChevronRight by lazy { icon("right", line("M9.5 6.5l4.8 4.8a1 1 0 0 1 0 1.4l-4.8 4.8")) }

@@ -96,7 +96,7 @@ sealed class ActionFact(
             "type_text" -> tr("DoThis bot entered text.", "DoThis bot가 텍스트를 입력했어요.")
             "media_control" -> PhoneOutcome.mediaReadback(null).text
             "scroll" -> tr("DoThis bot sent the scroll action.", "DoThis bot가 스크롤을 시도했어요.")
-            "swipe", "pinch", "two_finger_swipe", "rotate" ->
+            "swipe", "pinch", "two_finger_swipe", "rotate", "touch_path" ->
                 tr("DoThis bot performed the gesture.", "DoThis bot가 화면에서 제스처를 수행했어요.")
             "open_app", "open_route", "open_uri" -> tr("DoThis bot sent the request to open it.", "DoThis bot가 열기 요청을 보냈어요.")
             else -> tr("DoThis bot sent the action to the phone.", "DoThis bot가 휴대폰에 동작을 요청했어요.")

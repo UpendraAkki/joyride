@@ -4,7 +4,10 @@ package com.phoneuse.memory
  * How a device task was done in one app the last time it succeeded: [task] is a short summary of it (see
  * [AppTips.task]; never the user's message verbatim), [steps] the actions that did it (never typed text). A new task in the same app gets the best few as hints, so it takes fewer turns.
  */
-data class AppTip(val id: Long, val packageName: String, val task: String, val steps: String, val createdAt: Long)
+data class AppTip(val id: Long, val packageName: String, val task: String, val steps: String, val createdAt: Long,
+    /** The person said it went well. */
+    val liked: Boolean = false,
+)
 
 interface AppTipStore {
     /** Stores a tip; the same task in the same app replaces the older one. Each app keeps its newest [PER_APP]. */
@@ -36,21 +39,26 @@ object AppTips {
         return sentence.take(AppTipStore.MAX_TASK).trim().takeIf { it.isNotEmpty() }
     }
 
-    /** Ranks [tips] for [query] by the terms their task and steps share with it, newer first among equals. */
+    /** Ranks [tips] for [query] by the terms their task and steps share with it; then what the person liked, then newer first. */
     fun rank(query: String, tips: List<AppTip>, n: Int): List<AppTip> {
         val terms = MemoryText.terms(query)
         return tips.sortedWith(
             compareByDescending<AppTip> { t -> terms.count { it in (t.task + " " + t.steps).lowercase() } }
+                .thenByDescending { it.liked }
                 .thenByDescending { it.createdAt }
                 .thenByDescending { it.id },
         ).take(n)
     }
 
-    /** Actions of a run joined into one line, cut to [AppTipStore.MAX_STEPS]. */
-    fun steps(actions: List<String>): String {
-        val line = actions.joinToString(" → ") { it.replace(Regex("\\s+"), " ").trim() }
-        return if (line.length <= AppTipStore.MAX_STEPS) line else line.take(AppTipStore.MAX_STEPS - 1) + "…"
+    /** Actions of a run joined into one line, then the [misses] that did nothing, cut to [AppTipStore.MAX_STEPS]. */
+    fun steps(actions: List<String>, misses: Collection<String> = emptyList()): String {
+        fun flat(s: String) = s.replace(Regex("\\s+"), " ").trim()
+        fun cut(s: String, most: Int) = if (s.length <= most) s else s.take(most - 1) + "…"
+        val nothing = if (misses.isEmpty()) "" else cut(" (did nothing here: " + misses.joinToString("; ", transform = ::flat), MISSES - 1) + ")"
+        return cut(actions.joinToString(" → ", transform = ::flat), AppTipStore.MAX_STEPS - nothing.length) + nothing
     }
+
+    private const val MISSES = 120
 
     /** The note added to the model input when a task reaches [packageName]; null when there is nothing to say. */
     fun note(packageName: String, tips: List<AppTip>): String? {

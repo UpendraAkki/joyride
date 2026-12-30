@@ -284,6 +284,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppGraph.uiVisible.value = true
+        // Once the screen is drawn: the mic then hears from the first word.
+        window.decorView.postDelayed({ if (AppGraph.uiVisible.value) com.phoneuse.voice.SpeechThread.warm(this) }, VOICE_WARM_MS)
     }
 
     override fun onResume() {
@@ -333,6 +335,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val VOICE_WARM_MS = 600L
         const val EXTRA_CONVERSATION = "com.phoneuse.extra.CONVERSATION"
         private const val EXTRA_REVEAL = "com.phoneuse.extra.REVEAL"
         private const val EXTRA_SCREEN = "com.phoneuse.extra.SCREEN"

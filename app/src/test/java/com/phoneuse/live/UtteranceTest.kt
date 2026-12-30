@@ -18,6 +18,15 @@ class UtteranceTest {
         assertTrue(u.isEmpty)
     }
 
+    @Test fun aVoiceThatWaitedForTheEndIsNotWaitedForAgain() {
+        val u = Utterance()
+        u.add("open YouTube", 0, waited = true)
+        assertFalse(u.done(100, speaking = false))
+        assertTrue(u.done(Utterance.WAITED_MS, speaking = false))
+        u.add("and", 200, waited = true)
+        assertFalse(u.done(2_000, speaking = false))
+    }
+
     @Test fun wordsThatLeadOnWaitLongerAndAskToGoOn() {
         val u = Utterance()
         u.add("find me a cheap flight because", 0)

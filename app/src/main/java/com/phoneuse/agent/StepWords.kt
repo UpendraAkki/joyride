@@ -41,6 +41,7 @@ internal object StepWords {
             else -> tr("Scrolling", "스크롤")
         }
         "swipe", "two_finger_swipe" -> tr("Swiping", "스와이프")
+        "touch_path" -> if (args.text("hold") == "true") tr("Dragging", "끌어서 옮기기") else tr("Moving a finger", "손가락 움직이기")
         "pinch" -> if (args.text("zoom") == "out") tr("Zooming out", "축소") else tr("Zooming in", "확대")
         "press_key" -> when (args.text("key")) {
             "back" -> tr("Going back", "뒤로 가기")

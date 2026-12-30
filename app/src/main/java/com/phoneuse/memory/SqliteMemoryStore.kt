@@ -48,7 +48,7 @@ object MemorySql {
  * [MemoryStore] and [AppTipStore] on chat.db. Memories are few and short; [observe] reads them all, while the
  * prompt path ([candidates]) only reads full-text matches plus the most recent ones.
  */
-class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppRouteStore {
+class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppRouteStore, LessonStore {
     constructor(context: Context) : this(ChatDb.get(context))
 
     private val version = MutableStateFlow(0L)
@@ -148,16 +148,20 @@ class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppR
 
     override suspend fun add(packageName: String, task: String, steps: String): Long = write { w ->
         val t = MemoryStore.clean(task).take(AppTipStore.MAX_TASK)
+        // Done again, it is still the way they liked.
+        val liked = w.rawQuery("SELECT MAX(liked) FROM app_tips WHERE package = ? AND lower(task) = lower(?)", arrayOf(packageName, t))
+            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         w.delete("app_tips", "package = ? AND lower(task) = lower(?)", arrayOf(packageName, t))
         val id = w.insertOrThrow("app_tips", null, ContentValues().apply {
             put("package", packageName)
             put("task", t)
             put("steps", steps.take(AppTipStore.MAX_STEPS))
+            put("liked", liked)
             put("created_at", System.currentTimeMillis())
         })
         w.execSQL(
             "DELETE FROM app_tips WHERE package = ? AND id NOT IN " +
-                "(SELECT id FROM app_tips WHERE package = ? ORDER BY created_at DESC, id DESC LIMIT ${AppTipStore.PER_APP})",
+                "(SELECT id FROM app_tips WHERE package = ? ORDER BY liked DESC, created_at DESC, id DESC LIMIT ${AppTipStore.PER_APP})",
             arrayOf(packageName, packageName),
         )
         id
@@ -165,8 +169,8 @@ class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppR
 
     override suspend fun top(packageName: String, query: String, n: Int): List<AppTip> = withContext(Dispatchers.IO) {
         val all = db.readable.rawQuery(
-            "SELECT id, package, task, steps, created_at FROM app_tips WHERE package = ?", arrayOf(packageName),
-        ).use { c -> buildList { while (c.moveToNext()) add(AppTip(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4))) } }
+            "SELECT id, package, task, steps, created_at, liked FROM app_tips WHERE package = ?", arrayOf(packageName),
+        ).use { c -> buildList { while (c.moveToNext()) add(AppTip(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4), c.getInt(5) != 0)) } }
         AppTips.rank(query, all, n)
     }
 
@@ -183,7 +187,41 @@ class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppR
     override suspend fun deleteAllTips() {
         write { w ->
             w.delete("app_tips", null, null)
+            w.delete("lessons", null, null)
             w.delete("app_routes", null, null)
+        }
+    }
+
+    // ---- what the person said of a task ------------------------------------------------------------
+
+    override suspend fun addLesson(packageName: String?, task: String, note: String): Long = write { w ->
+        if (packageName == null) w.delete("lessons", "package IS NULL AND lower(task) = lower(?)", arrayOf(task))
+        else w.delete("lessons", "package = ? AND lower(task) = lower(?)", arrayOf(packageName, task))
+        val id = w.insertOrThrow("lessons", null, ContentValues().apply {
+            put("package", packageName)
+            put("task", task)
+            put("note", note.take(LessonStore.MAX_NOTE))
+            put("created_at", System.currentTimeMillis())
+        })
+        w.execSQL("DELETE FROM lessons WHERE id NOT IN (SELECT id FROM lessons ORDER BY created_at DESC, id DESC LIMIT ${LessonStore.MAX_LESSONS})")
+        id
+    }
+
+    override suspend fun lessons(): List<Lesson> = withContext(Dispatchers.IO) {
+        db.readable.rawQuery("SELECT id, package, task, note, created_at FROM lessons", null).use { c ->
+            buildList { while (c.moveToNext()) add(Lesson(c.getLong(0), if (c.isNull(1)) null else c.getString(1), c.getString(2), c.getString(3), c.getLong(4))) }
+        }
+    }
+
+    override suspend fun judged(packageName: String, task: String, good: Boolean) {
+        write { w ->
+            val same = arrayOf(packageName, task)
+            if (good) {
+                w.update("app_tips", ContentValues().apply { put("liked", 1) }, "package = ? AND lower(task) = lower(?)", same)
+            } else {
+                w.delete("app_tips", "package = ? AND lower(task) = lower(?)", same)
+                if (!keepRoute(task)) w.delete("app_routes", "lower(task) = lower(?)", arrayOf(task))
+            }
         }
     }
 

@@ -23,6 +23,7 @@ import com.phoneuse.connectors.Connectors
 import com.phoneuse.chat.ForgottenMemory
 import com.phoneuse.chat.MemoryRef
 import com.phoneuse.memory.AppTipStore
+import com.phoneuse.memory.Lessons
 import com.phoneuse.memory.AppTips
 import com.phoneuse.memory.MemoryRanker
 import com.phoneuse.memory.MemoryStore
@@ -153,6 +154,8 @@ class AgentRunner(
     private val connectors: Connectors? = null,
     /** Saved routes, kept and offered under the same switch as app tips; null = none. */
     private val routes: com.phoneuse.memory.AppRouteStore? = null,
+    /** What the person said went wrong with earlier tasks, under the same switch; null = none. */
+    private val lessons: com.phoneuse.memory.LessonStore? = null,
 ) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
@@ -202,12 +205,31 @@ class AgentRunner(
         val asked: Boolean = false,
         /** It didn't run, for want of an AI: the free tasks are used up, or there is no key. */
         val needsAi: Boolean = false,
+        /** The app it mostly worked in and the name its way was kept under ([AppTips]); null when none was. */
+        val app: String? = null, val learned: String? = null,
     )
 
     private val _lastRun = MutableStateFlow<RunResult?>(null)
 
     /** The last run's result, as soon as its reply is stored; null while a run is going. */
     val lastRun: StateFlow<RunResult?> = _lastRun.asStateFlow()
+
+    /**
+     * What the person said of [run], which they had asked for with [ask]: a way they liked comes first next time; one
+     * that went wrong is forgotten, and [wrong], what they said about it, is read before the next task like it.
+     */
+    fun judge(run: RunResult, ask: String, good: Boolean, wrong: String = "") {
+        val store = lessons ?: return
+        scope.launch {
+            guarded("feedback") {
+                val app = run.app
+                if (app != null && run.learned != null) store.judged(app, run.learned, good)
+                val task = AppTips.task(ask)?.let(Lessons::clean)
+                val note = Lessons.clean(wrong)
+                if (!good && task != null && note != null) store.addLesson(app, task, note)
+            }
+        }
+    }
 
     @Volatile private var runStartedAt = 0L
 
@@ -592,6 +614,17 @@ class AgentRunner(
                 fileTools = com.phoneuse.phone.Declared.files(context), photoTools = com.phoneuse.phone.Declared.photos(context),
             )
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
+            val allLessons = if (policy.appTips) {
+                try {
+                    lessons?.lessons().orEmpty()
+                } catch (e: Exception) {
+                    Log.e(TAG, "reading lessons failed", e)
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+            val toldLessons = Lessons.like(text, allLessons)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
             st.progress = watchProgress(id, title ?: text)
@@ -699,7 +732,11 @@ class AgentRunner(
                 onTimings = { Log.i(TAG, "timing ${it.format()}") },
                 helperModel = helperModel,
                 appTips = if (policy.appTips) {
-                    { pkg -> AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) }
+                    { pkg ->
+                        listOfNotNull(
+                            AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)), Lessons.note(Lessons.inApp(pkg, allLessons, toldLessons)),
+                        ).joinToString("\n\n").ifEmpty { null }
+                    }
                 } else {
                     null
                 },
@@ -712,7 +749,7 @@ class AgentRunner(
             steps = st.runSteps
             steering = queue
             // The date and time go with every run: the model has no clock (it named the wrong day without it).
-            val runNote = listOfNotNull(AgentPrompt.timeNote(java.time.ZonedDateTime.now()), memoryNote).joinToString("\n\n")
+            val runNote = listOfNotNull(AgentPrompt.timeNote(java.time.ZonedDateTime.now()), memoryNote, Lessons.note(toldLessons)).joinToString("\n\n")
             loop.run(history, message.text, observeFirst = observeFirst, images = message.images, attached = attachments.isNotEmpty(), note = runNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
@@ -964,7 +1001,10 @@ class AgentRunner(
         e.learned?.let { tip ->
             val task = AppTips.task(tip.summary)
             if (e.tipsOn && answer != null && !e.cancelled && task != null && tip.actions.isNotEmpty()) {
-                guarded("app tip") { tips.add(tip.packageName, task, AppTips.steps(tip.actions)) }
+                guarded("app tip") {
+                    tips.add(tip.packageName, task, AppTips.steps(tip.actions, tip.misses))
+                    _lastRun.value?.let { _lastRun.value = it.copy(app = tip.packageName, learned = task) }
+                }
                 val route = tip.route
                 if (routes != null && route != null && !refused) {
                     guarded("app route") {

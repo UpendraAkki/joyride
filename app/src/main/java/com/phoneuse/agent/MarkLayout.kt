@@ -15,6 +15,11 @@ object MarkLayout {
     /** Tag text height for a [width] x [height] image: readable at the sizes models look at (about 1/60 of the long edge). */
     fun textSize(width: Int, height: Int): Float = (maxOf(width, height) / 60f).coerceIn(11f, 28f)
 
+    private const val RULER_STEP = 200
+
+    /** Where a ruler along an edge of [length] screen pixels has its ticks; none too near the end to be read. */
+    fun ruler(length: Int): List<Int> = (RULER_STEP..length - RULER_STEP / 2 step RULER_STEP).toList()
+
     /** [scale]: image pixels per display pixel; [measure] the drawn width of a label. */
     fun place(marks: List<ScreenMark>, scale: Float, width: Int, height: Int, measure: (String) -> Float): List<Tag> {
         val size = textSize(width, height)

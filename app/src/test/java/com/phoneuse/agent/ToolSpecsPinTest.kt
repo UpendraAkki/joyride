@@ -97,13 +97,13 @@ class ToolSpecsPinTest {
 
     private companion object {
         val BARE_NAMES = listOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
+            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri", "list_apps",
             "screenshot", "wait", "batch", "delegate", "get_screen",
             "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
             "ask_user", "hand_to_user", "open_route", "show_card", "finish", "update_plan", "note_outcome",
         )
         val FULL_NAMES = listOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
+            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri", "list_apps",
             "screenshot", "wait", "batch", "delegate", "get_screen",
             "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
             "ask_user", "hand_to_user",
@@ -120,7 +120,8 @@ class ToolSpecsPinTest {
         // Re-pinned for: scroll's amount and x/y (7b43c87), open_route's mode (b2d8485), RiskJudge's effect asked
         // for always as a question-ready phrase (55df447), finish's "DoThis bot chat" (73b6470); full list also
         // make_routine's once and its language rule (dff1c12, 0d2874b); finish's follow_up and short summary, English
-        // examples in specs and the risk judge (84e20e1); finish's follow_up as the natural next step, then required.
+        // examples in specs and the risk judge (84e20e1); finish's follow_up as the natural next step, then required;
+        // touch_path, the ruler in x and y, and scroll in a widget.
         const val BARE_HASH = "9aa85d296c6e6ad84e36c0a22d8548bd5b861b2cdc80edb56fb6a46acfe2363e"
         const val FULL_HASH = "dd3aba0d6bb69713984fb55e0ba05f352a9a87c413114880b1b1389184005b11"
     }

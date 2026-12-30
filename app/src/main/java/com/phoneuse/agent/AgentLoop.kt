@@ -93,6 +93,8 @@ sealed interface AgentEvent {
         val summary: String = "",
         /** This run's route to replay next time, when it can be (see RouteRecorder); null otherwise. */
         val route: RouteRecorder.Recorded? = null,
+        /** Steps that changed nothing on the screen there. */
+        val misses: Set<String> = emptySet(),
     ) : AgentEvent
     /** [decision]: a request to the free decision model; [helper]: a call of the fast helper (delegate). */
     data class Usage(
@@ -349,28 +351,37 @@ class AgentLoop(
         /** [circling]: the step just repeated the same steps a second time (see CYCLE_NOTE). */
         fun annotate(
             output: String, step: Int, action: String, screen: CompressedScreen?, from: CompressedScreen? = null,
-            circling: Boolean = false,
+            circling: Boolean = false, count: String? = null,
+            /** What tells the step from others (see keyOf), and whether the picture shows it did something. */
+            key: String = action, pictureMoved: Boolean = false,
         ): String {
-            val seen = screen?.let { journal.revisit(step, action, it, from) }
+            val seen = screen?.let { journal.revisit(step, action, it, from, key) }.takeUnless { pictureMoved }
             val loop = seen != null && "\nLoop: " in seen
             if (loop) recorder.loopSeen()
-            val noted = if (seen == null) output else ScreenJournal.withNote(output, seen)
+            val noted = listOfNotNull(seen, count).fold(output, ScreenJournal::withNote)
             // The journal's own loop note already says it, more precisely, for the same step on the same screen.
             return if (circling && !loop) ScreenJournal.withNote(noted, CYCLE_NOTE) else noted
         }
         // The latest screen the model has seen; null until it has seen one.
         var current: CompressedScreen? = null
+        // Which picture came with it, if any. In a game or on a canvas the list of elements stays the same whatever is
+        // done, so a step aimed by eye is only the same step again while the picture is the same, too.
+        var look: Int? = null
+        fun keyOf(call: InputItem.FunctionCall, action: String) = if (RepeatGuard.byEye(call)) "$action#$look" else action
         var deviceUsed = false
         // The run worked inside an app, instead of only opening one (see stayHonoured).
         var worked = false
         // Apps whose tips were already looked up, and the device actions taken in each app (for a new tip).
         val tipped = HashSet<String>()
         val actions = LinkedHashMap<String, MutableList<String>>()
+        // The steps that did nothing there: the next run in that app need not try them.
+        val misses = LinkedHashMap<String, MutableSet<String>>()
         if (observeFirst) {
             emit(AgentEvent.DeviceUse)
             deviceUsed = true
             val observed = executor.observe()
             current = observed.screen ?: throw Fail(tr("Error: couldn't read the screen", "오류: 화면을 읽지 못했어요"))
+            look = observed.screenshot?.contentHashCode()
             journal.revisit(0, "start", observed.screen)
             addOutput(InputItem.UserText(observed.output), observed.screen)
             observed.screenshot?.let { addImage(input, it) }
@@ -436,11 +447,8 @@ class AgentLoop(
         fun noteScroll(call: InputItem.FunctionCall, screen: CompressedScreen?) {
             PilotMoves.scrollsUp(call)?.let { up -> scrollUpIn = if (up) screen?.packageName else null }
         }
-        // Each step with the screen it started on: a repeat only counts as a circle when the screens repeat too, so
-        // scrolling on to new content or liking post after post never does. Asked-for repeats are exempt.
-        val cycleTrail = ArrayList<String>()
-        val repeatsAsked = REPEAT_ASKED.containsMatchIn(message)
-        fun cycleKey(action: String, screen: CompressedScreen?) = "$action@${screen?.let(ScreenJournal::fingerprint) ?: 0}"
+        // Steps done over and over: in circles, or more often than the person asked for.
+        val repeats = RepeatGuard(message)
         var lastThought: String? = null
         var pilotStreak = 0
         var pilotCalls = 0
@@ -728,7 +736,9 @@ class AgentLoop(
             // Tips go back into the model's input: English, so they never pull the reply into another language.
             val tipDescription = if (!Lang.korean) description else describe(call, screen, korean = false)
             val stepText = tipStep(call, screen, tipDescription)
-            if (pkg != null && pkg !in NO_TIP_PACKAGES && stepText != null) actions.getOrPut(pkg) { ArrayList() } += stepText
+            if (pkg == null || pkg in NO_TIP_PACKAGES || stepText == null) return
+            if (NO_CHANGE in output.lineSequence().first()) misses.getOrPut(pkg) { LinkedHashSet() } += RepeatGuard.nameOf(call, stepText)
+            else actions.getOrPut(pkg) { ArrayList() } += stepText
         }
         steps@ while (true) {
             val instructed = addSteering(input)
@@ -746,6 +756,7 @@ class AgentLoop(
                 badTaps.clear()
                 stuckSeen = 0
                 stuckTold = false
+                instructed.forEach(repeats::instructed)
             }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             val pilotScreen = current
@@ -753,17 +764,18 @@ class AgentLoop(
                 pilotStreak < PILOT_STREAK && !pilotScreen.captureBlocked && !steering.pending()
             ) {
                 val scrollingUp = scrollUpIn != null && scrollUpIn == pilotScreen.packageName
-                val pilotReply = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen, scrollingUp))
+                val pilotReply = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen, scrollingUp, counted = repeats.asked != null))
                 stuckSeen = if (PilotMoves.stuck(pilotReply)) stuckSeen + 1 else 0
                 val move = pilotReply?.let { PilotMoves.move(it, ++pilotCalls) }
                 // The user spoke while it decided: that move was for the old instruction.
                 if (steering.pending()) continue@steps
                 val call = move?.call
                 val pilotAction = call?.let { describe(it, pilotScreen) }
+                val pilotStep = pilotAction?.let { RepeatGuard.nameOf(call, it) }
                 // The pilot is held to the same loop checks as the main model: never a third round of the same steps.
-                if (call != null && pilotAction != null && refusal(call) == null &&
-                    (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotAction, pilotScreen) == null) &&
-                    (repeatsAsked || call.name !in TIP_ACTIONS || cycleRounds(cycleTrail + cycleKey(pilotAction, pilotScreen)) < 3)
+                if (call != null && pilotAction != null && pilotStep != null && refusal(call) == null &&
+                    (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotStep, pilotScreen, repeats.tooMany - 1) == null) &&
+                    (call.name !in TIP_ACTIONS || !repeats.circles(pilotStep, pilotScreen) && repeats.refusal(pilotStep) == null)
                 ) {
                     step++
                     pilotStreak++
@@ -775,24 +787,26 @@ class AgentLoop(
                         val executed = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
                             .also { recorder.step(call, pilotScreen, it.output) }
                         // The judge of a page it opened reads the step that opened it, as on the main path.
-                        trail += pilotAction
+                        trail += pilotStep
                         guardPage(call, pilotScreen, executed)
                     }
                     progress.complete(actionId, call.name, result, observations)
                     noteScroll(call, pilotScreen)
-                    if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(pilotAction, pilotScreen)
+                    if (call.name in TIP_ACTIONS) repeats.acts(pilotStep, pilotScreen)
+                    val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
+                    if (counted) repeats.did(pilotStep)
                     if (!pageGuarded) recordTip(call, pilotScreen, pilotAction, result.output, pilotScreen.packageName)
                     // A step that failed or was refused goes to the main model, which sees why.
                     if (result.output.startsWith("ERROR") || result.output.startsWith("CANCELLED") || pageGuarded) pilotStreak = PILOT_STREAK
                     pageGuarded = false
                     val from = pilotScreen.takeIf { call.name in LOOP_GUARDED }
-                    val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
+                    val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
                     if (UserDeclined.inOutput(result.output)) declined = true
                     val pilotOutput = if (declined) UserDeclined.withNote(result.output, changed = steering.pending()) else result.output
-                    val annotated = annotate(pilotOutput, step, pilotAction, result.screen, from, circling)
+                    val annotated = annotate(pilotOutput, step, pilotStep, result.screen, from, circling, if (counted) repeats.note() else null)
                     addOutput(InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotated), result.screen)
                     result.screenshot?.let { addImage(input, it) }
-                    result.screen?.let { current = it }
+                    result.screen?.let { current = it; look = result.screenshot?.contentHashCode() }
                     addTips(input, result.screen, tipped)
                     watch = executor.takeWatch()
                     continue
@@ -949,11 +963,12 @@ class AgentLoop(
                 // The same step on the same screen that already went round twice is not run a third time.
                 // A link's row shows its label and host, which different links share and one link can vary. The
                 // loop check and the journal name the link itself.
-                val journalAction = if (call.name == "open_uri") describe(call, current, chatLabel = false) else description
+                val journalAction = if (call.name == "open_uri") describe(call, current, chatLabel = false) else RepeatGuard.nameOf(call, description)
+                val stepKey = keyOf(call, journalAction)
                 // The same step on the very same screen, which led to the same screen each time, is refused with
                 // its own, more precise account first.
                 if (call.name in LOOP_GUARDED) {
-                    journal.loopRefusal(journalAction, current)?.let { refusal ->
+                    journal.loopRefusal(journalAction, current, repeats.tooMany - 1, stepKey)?.let { refusal ->
                         recorder.loopSeen()
                         pilotBlocked = true
                         input += call
@@ -963,11 +978,17 @@ class AgentLoop(
                 }
                 // Going round in circles (the same few steps again and again, even on changing screens): the third
                 // round is not run; the model has to ask the user or finish with an honest account.
-                if (!repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail + cycleKey(journalAction, current)) >= 3) {
+                // Far more often than they asked for: not run either, though every scroll of a feed shows something new.
+                val tooOften = when {
+                    call.name !in TIP_ACTIONS -> null
+                    repeats.circles(stepKey, current) -> CYCLE_REFUSAL
+                    else -> repeats.refusal(journalAction)
+                }
+                if (tooOften != null) {
                     recorder.loopSeen()
                     pilotBlocked = true
                     input += call
-                    addOutput(InputItem.FunctionOutput(call.callId, CYCLE_REFUSAL), null)
+                    addOutput(InputItem.FunctionOutput(call.callId, tooOften), null)
                     continue
                 }
                 // A refused call did nothing, so it gets no row.
@@ -980,7 +1001,7 @@ class AgentLoop(
                 val late = if (call.name == RouteReplay.TOOL && routes != null) null else lateLanding(call)
                 if (call.name !in QUIET_TOOLS && late == null) trail += journalAction
                 noteScroll(call, current)
-                if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(journalAction, current)
+                if (call.name in TIP_ACTIONS) repeats.acts(stepKey, current)
                 if (call.name == "delegate" && helper != null) {
                     pilotBlocked = true
                     landFrom = null
@@ -994,7 +1015,7 @@ class AgentLoop(
                     if (!r.ok && r.report == Helper.USER_CANCELLED) declined = true
                     val helperOutput = if (declined) UserDeclined.withNote(Helper.output(r), changed = steering.pending()) else Helper.output(r)
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(helperOutput, step, description, r.screen)), r.screen)
-                    r.screen?.let { current = it }
+                    r.screen?.let { current = it; look = null }
                     continue
                 }
                 val onFact: suspend (ActionFact) -> Unit = { progress.recordFact(actionId, it) }
@@ -1036,10 +1057,16 @@ class AgentLoop(
                     declinedNow -> UserDeclined.withNote(result.output, changed = steering.pending())
                     else -> result.output
                 }
-                val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
+                val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
+                val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
+                if (counted) repeats.did(journalAction)
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
-                addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, journalAction, result.screen, from, circling)), result.screen)
+                val picture = result.screenshot?.contentHashCode()
+                val pictureMoved = RepeatGuard.byEye(call) && picture != null && look != null && picture != look
+                val noted = annotate(output, step, journalAction, result.screen, from, circling, if (counted) repeats.note() else null, stepKey, pictureMoved)
+                addOutput(InputItem.FunctionOutput(call.callId, noted), result.screen)
+                if (result.screen != null) look = picture
                 result.screenshot?.let { addImage(input, it) }
                 if (result.extraShots.isNotEmpty()) addImages(input, result.extraShots)
                 result.screen?.let { current = it }
@@ -1063,7 +1090,7 @@ class AgentLoop(
                     // The app with the most actions; the later one on a tie.
                     actions.entries.toList().asReversed().maxWithOrNull(compareBy { it.value.size })
                         ?.let { (pkg, list) ->
-                            emit(AgentEvent.DeviceTaskDone(pkg, list.toList(), result.finishedSummary, route = recorder.route().takeIf { routes != null }))
+                            emit(AgentEvent.DeviceTaskDone(pkg, list.toList(), result.finishedSummary, misses = misses[pkg].orEmpty() - list.toSet(), route = recorder.route().takeIf { routes != null }))
                         }
                 }
                 if (result.finishedSummary != null) {
@@ -1476,36 +1503,13 @@ class AgentLoop(
         val RECORD_ONLY = setOf(PlanModule.NAME, StepNoteModule.NAME)
 
         /** Actions that make up an app tip: the ones that change the screen. */
-        val TIP_ACTIONS = setOf("tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch")
+        val TIP_ACTIONS = setOf("tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri", "batch")
 
         /**
          * Steps the loop check covers: single phone actions. A batch's description says too little to tell two
          * batches apart, and waiting or reading the screen again may rightly repeat.
          */
         val LOOP_GUARDED = TIP_ACTIONS - "batch"
-
-        /**
-         * How many times the end of [trail] repeats one block of 1 to 4 steps back to back (1 when it does not).
-         * [A, B, A, B, A, B] is 3 rounds of [A, B].
-         */
-        fun cycleRounds(trail: List<String>): Int {
-            var best = 1
-            for (k in 1..4) {
-                if (trail.size < 2 * k) break
-                val block = trail.subList(trail.size - k, trail.size)
-                var rounds = 1
-                var end = trail.size - k
-                while (end - k >= 0 && trail.subList(end - k, end) == block) { rounds++; end -= k }
-                if (rounds > best) best = rounds
-            }
-            return best
-        }
-
-        /** The person asked for repeated work ("3 times", "repeat", "every", "all of them"): repeats are the task. */
-        val REPEAT_ASKED = Regex(
-            "\\b(\\d+|two|three|four|five|ten) times\\b|\\b(repeat|again|each|every|all (the|of)|one by one|keep)\\b",
-            RegexOption.IGNORE_CASE,
-        )
 
         const val CYCLE_NOTE = "# You are going round in circles\nYou have now repeated the same steps twice and the " +
             "task is no closer. Do not repeat them again. Either call ask_user with a short question and 2 to 4 options " +
@@ -1536,10 +1540,11 @@ class AgentLoop(
         /** Steps that move the screen on; after one of them, with nothing else new, the pilot may take the next. */
         val PILOT_SCREEN_ACTIONS = TIP_ACTIONS + "wait"
         /** Calls a turn may make alongside such a step that still leave the pilot nothing it cannot see. */
-        val PILOT_AFTER = PILOT_SCREEN_ACTIONS + setOf("get_screen", "screenshot", PlanModule.NAME, StepNoteModule.NAME)
+        val PILOT_AFTER = PILOT_SCREEN_ACTIONS - "touch_path" + setOf("get_screen", "screenshot", PlanModule.NAME, StepNoteModule.NAME)
         /** Calls that do nothing on the phone or for the user: a run with only these has not acted on the request. */
         val IDLE_TOOLS = setOf("finish", PlanModule.NAME, StepNoteModule.NAME)
         /** Outputs of a step that did not do what was asked: the main model reads why and moves next. */
+        const val NO_CHANGE = "(no visible change)"
         val NOT_DONE = listOf("ERROR", "CANCELLED", "NOT RUN", "STOPPED")
         const val FINISH_CHECK_MIN_STEPS = 3
 
@@ -1581,7 +1586,7 @@ class AgentLoop(
             "tap" to ("Tap" to "탭"), "long_press" to ("Long press" to "길게 누르기"), "type_text" to ("Type" to "입력"),
             "scroll" to ("Scroll" to "스크롤"), "swipe" to ("Swipe" to "스와이프"), "pinch" to ("Zoom" to "확대/축소"),
             "rotate" to ("Rotate" to "회전"), "two_finger_swipe" to ("Two-finger swipe" to "두 손가락 스와이프"), "press_key" to ("Key" to "키"),
-            "open_app" to ("Open app" to "앱 열기"), "open_uri" to ("Open link" to "링크 열기"),
+            "touch_path" to ("Draw" to "그리기"), "open_app" to ("Open app" to "앱 열기"), "open_uri" to ("Open link" to "링크 열기"),
             "list_apps" to ("App list" to "앱 목록"), "screenshot" to ("Screenshot" to "스크린샷"), "wait" to ("Wait" to "대기"),
             "batch" to ("Action sequence" to "연속 동작"), "ask_user" to ("Question" to "질문"),
             "hand_to_user" to ("Hand over to you" to "사용자에게 넘김"), "finish" to ("Done" to "완료"),

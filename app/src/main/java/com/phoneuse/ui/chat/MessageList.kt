@@ -160,6 +160,7 @@ fun MessageList(
                     else AssistantMessage(m, onCardAction, memoryIds, onForgetMemory, onOpenMemory, memoryTexts, onRestoreMemory, paneCardKey, superseded)
                     // What just worked can be kept, under its answer: a routine that runs by itself, or a shortcut.
                     if (m != null && m.steps.isNotEmpty() && m.ended == RunEnd.DONE) KeepTaskRow(messages, m)
+                    if (m != null && m.steps.isNotEmpty()) FeedbackRow(messages, m)
                 }
             }
         }

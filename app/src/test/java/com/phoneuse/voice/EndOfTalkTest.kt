@@ -23,6 +23,12 @@ class EndOfTalkTest {
         assertTrue(end.over(hearing(1_600), hasWords = true, heardMs = 3_000))
     }
 
+    @Test fun aVoiceThatNeverHearsTheEndWaitsLess() {
+        val end = EndOfTalk(waitMs = 6_000, pauseMs = 0)
+        assertFalse(end.over(hearing(900), hasWords = true, heardMs = 3_000, openMs = EndOfTalk.UNKNOWN_MS))
+        assertTrue(end.over(hearing(1_100), hasWords = true, heardMs = 3_000, openMs = EndOfTalk.UNKNOWN_MS))
+    }
+
     @Test fun aDraftWaitsThroughTheChosenPause() {
         val end = EndOfTalk(waitMs = 6_000, pauseMs = 6_000)
         assertFalse(end.over(hearing(5_900, finished = true), hasWords = true, heardMs = 20_000))

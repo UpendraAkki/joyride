@@ -15,5 +15,5 @@ for pair in aarch64-linux-android:main/jniLibs/arm64-v8a x86_64-linux-android:de
   mkdir -p "$to"
   cp "target/$target/release/libspeech.so" "$to/"
 done
-cargo build --release --locked --example bench --target aarch64-linux-android
+cargo build --release --locked --examples --target aarch64-linux-android
 ls -l ../../app/src/*/jniLibs/*/libspeech.so

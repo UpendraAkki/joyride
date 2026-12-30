@@ -1,8 +1,10 @@
 package com.phoneuse.voice
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -12,6 +14,9 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 import android.util.Log
+import com.phoneuse.app.AppGraph
+import com.phoneuse.app.SettingsStore
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledFuture
@@ -32,15 +37,46 @@ internal interface Dictation {
 
 /**
  * The thread the speech model lives on. It stays loaded for a while after a dictation, so the next one starts at once,
- * and then gives its memory (about 100 MB) back.
+ * and while the app is in front; then it gives its memory (about 100 MB) back.
  */
 internal object SpeechThread {
     private const val KEEP_MS = 60_000L
+    private const val ALSO_MS = 1_500L
     private val thread = Executors.newSingleThreadScheduledExecutor { Thread(it, "speech") }
-    private var engine = 0L
-    private var loaded: VoicePack? = null
+
+    /** The voices in memory, the one used last at the end. */
+    private val engines = LinkedHashMap<VoicePack, Long>()
+
+    /** Two, for people who go back and forth between two languages, where the phone has the memory for it. */
+    private val most: Int by lazy { if (VoicePacks.roomForTwo()) 2 else 1 }
     private var unload: ScheduledFuture<*>? = null
     private var languages = 0L
+
+    /**
+     * Gets everything a dictation needs ready, so the first words show as they are said: loading takes most of a second
+     * on a middling phone. It then stays while the app is in front.
+     */
+    fun warm(context: Context) {
+        val app = context.applicationContext
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        run {
+            if (!VoicePacks.anyReady()) return@run
+            val first = VoicePacks.ready(speechLanguageTag(AppGraph.voiceLanguage.value ?: SettingsStore.DEFAULT_VOICE_LANGUAGE, Locale.getDefault()))?.pack
+            if (first != null) engineFor(first)
+            if (VoicePacks.chosen().size != 1) languages()
+            SpokenNames.of(app)
+            // The other language they speak: going over to it then takes no loading either. Later, so a tap right now goes first.
+            if (first != null && most > 1) thread.schedule({ alsoWarm(first) }, ALSO_MS, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun alsoWarm(first: VoicePack) {
+        if (!AppGraph.uiVisible.value || engines.size != 1 || first !in engines) return
+        val other = VoicePacks.likely().mapNotNull { VoicePacks.ready(it)?.pack }.firstOrNull { it != first } ?: return
+        engineFor(other)
+        // The first one stays the one used last.
+        engineFor(first)
+    }
 
     fun run(work: () -> Unit) {
         thread.execute {
@@ -55,14 +91,14 @@ internal object SpeechThread {
     }
 
     /** Drops [pack] from memory, before its files go. */
-    fun forget(pack: VoicePack) = thread.execute { if (loaded == pack) free() }
+    fun forget(pack: VoicePack) = thread.execute { engines.remove(pack)?.let(SpeechEngine::unload) }
 
     /** On this thread only. */
     fun engineFor(pack: VoicePack): Long {
-        if (engine != 0L && loaded == pack) return engine
-        freeEngine()
-        engine = SpeechEngine.load(VoicePacks.model(pack).path, VoicePacks.vad().path)
-        loaded = pack
+        val here = engines.remove(pack)
+        if (here == null) while (engines.size >= most) SpeechEngine.unload(engines.remove(engines.keys.first())!!)
+        val engine = here ?: SpeechEngine.load(VoicePacks.model(pack).path, VoicePacks.vad().path)
+        if (engine != 0L) engines[pack] = engine
         return engine
     }
 
@@ -73,15 +109,18 @@ internal object SpeechThread {
     }
 
     private fun free() {
-        if (languages != 0L) SpeechEngine.unloadLanguages(languages)
-        languages = 0L
-        freeEngine()
+        if (AppGraph.uiVisible.value) {
+            unload = thread.schedule(::free, KEEP_MS, TimeUnit.MILLISECONDS)
+            return
+        }
+        drop()
     }
 
-    private fun freeEngine() {
-        if (engine != 0L) SpeechEngine.unload(engine)
-        engine = 0L
-        loaded = null
+    private fun drop() {
+        if (languages != 0L) SpeechEngine.unloadLanguages(languages)
+        languages = 0L
+        engines.values.forEach(SpeechEngine::unload)
+        engines.clear()
     }
 }
 
@@ -190,7 +229,7 @@ internal class LocalDictation(
             val chosen = VoicePacks.chosen()
             // One chosen language is never anything else.
             val apart = if (chosen.size == 1) 0L else SpeechThread.languages()
-            val pick = LanguagePick(voice.language, chosen, VoicePacks.likely(), VoicePacks.around().toSet())
+            val pick = LanguagePick(voice.language, chosen, VoicePacks.likely(), VoicePacks.around().toSet()) { VoicePacks.ready(it) != null }
             val said = Said()
             var shown = ""
             var spoke = false
@@ -205,7 +244,7 @@ internal class LocalDictation(
                     tell { listener.onBeginningOfSpeech() }
                 }
                 if (apart != 0L && spoke && pick.due(said.size)) {
-                    val other = pick.hear(SpeechEngine.languages(apart, said.pcm, said.size, chosen.joinToString(",")), said.size)
+                    val other = pick.hear(tellApart(apart, said, chosen), said.size)
                     if (other != null) {
                         // Its voice is not here: they are told at once, not after a long sentence.
                         hearing = switchTo(other, said) ?: break
@@ -214,11 +253,11 @@ internal class LocalDictation(
                 }
                 val text = if (spoke) SpeechEngine.text(dictation, 0).orEmpty() else ""
                 // Until the language is known the words may be nonsense: they show once it is.
-                if (text != shown && text.isNotBlank() && (apart == 0L || pick.settled)) {
+                if (text != shown && text.isNotBlank() && (apart == 0L || pick.shows)) {
                     shown = text
                     tell { listener.onPartialResults(words(text)) }
                 }
-                if (end.over(hearing, text.isNotBlank(), said.size * 1_000L / RATE)) {
+                if (end.over(hearing, text.isNotBlank(), said.size * 1_000L / RATE, pauseOf(pick.language))) {
                     recording = false
                     break
                 }
@@ -228,7 +267,7 @@ internal class LocalDictation(
             tell { listener.onEndOfSpeech() }
             if (apart != 0L && spoke) {
                 // All of it now, for something short, or a language that has no voice here.
-                val last = pick.end(SpeechEngine.languages(apart, said.pcm, said.size, chosen.joinToString(",")))
+                val last = pick.end(tellApart(apart, said, chosen))
                 if (VoicePacks.ready(pick.language) == null) {
                     VoicePacks.heard(pick.language)
                     return tell { listener.onError(ERROR_OTHER_LANGUAGE) }
@@ -251,6 +290,14 @@ internal class LocalDictation(
         tell { onLanguage(language) }
         return Hearing(SpeechEngine.push(dictation, said.pcm, said.size))
     }
+
+    /** How long they may stop within a sentence. Only some voices hear that a sentence is not finished. */
+    private fun pauseOf(language: String): Int =
+        if (VoicePacks.packFor(language)?.pack?.hearsUnfinished == true) EndOfTalk.OPEN_MS else EndOfTalk.UNKNOWN_MS
+
+    /** What the languages model makes of everything said so far. */
+    private fun tellApart(model: Long, said: Said, among: List<String>): String? =
+        SpeechEngine.languages(model, said.pcm, said.size, among.joinToString(","))
 
     /** Everything recorded. */
     private class Said {

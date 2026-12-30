@@ -24,6 +24,8 @@ import com.phoneuse.agent.AppInfo
 import com.phoneuse.agent.DeviceController
 import com.phoneuse.agent.GlobalAction
 import com.phoneuse.agent.ScreenMark
+import com.phoneuse.agent.TouchPlan
+import com.phoneuse.agent.TouchStroke
 import com.phoneuse.agent.TwoFingerGesture
 import com.phoneuse.agent.ServiceUnavailableException
 import com.phoneuse.overlay.HandoffControls
@@ -35,6 +37,7 @@ import com.phoneuse.agent.SettleKind
 import android.os.SystemClock
 import com.phoneuse.screen.UiNode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -228,11 +231,15 @@ class AccessibilityDeviceController(
         return InFlight(start, budget, result)
     }
 
-    override suspend fun screenshot(): ByteArray? = markedScreenshot(emptyList())
+    override suspend fun screenshot(): ByteArray? = shot(emptyList(), ruler = false)
+
+    override suspend fun rulerScreenshot(): ByteArray? = shot(emptyList(), ruler = true)
 
     override suspend fun canCaptureScreen(): Boolean = capture(copyPixels = false) == ShotResult.Allowed
 
-    override suspend fun markedScreenshot(marks: List<ScreenMark>): ByteArray? {
+    override suspend fun markedScreenshot(marks: List<ScreenMark>): ByteArray? = shot(marks, ruler = true)
+
+    suspend fun shot(marks: List<ScreenMark>, ruler: Boolean): ByteArray? {
         val bitmap = (capture(copyPixels = true) as? ShotResult.Ok)?.bitmap ?: return null
         val longest = maxOf(bitmap.width, bitmap.height)
         val scaled = if (longest > MAX_EDGE) {
@@ -246,7 +253,9 @@ class AccessibilityDeviceController(
         } else {
             bitmap
         }
-        if (marks.isNotEmpty()) MarkPainter.paint(scaled, marks, scaled.width.toFloat() / bitmap.width)
+        val scale = scaled.width.toFloat() / bitmap.width
+        if (ruler) MarkPainter.ruler(scaled, scale)
+        if (marks.isNotEmpty()) MarkPainter.paint(scaled, marks, scale)
         val out = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
         if (scaled !== bitmap) scaled.recycle()
@@ -417,6 +426,52 @@ class AccessibilityDeviceController(
         overlay?.showTouch(a.x1, a.y1, a.x2, a.y2)
         overlay?.showTouch(b.x1, b.y1, b.x2, b.y2)
         return dispatchPair(path(a), path(b), listOf(a.x1 to a.y1, b.x1 to b.y1), durationMs)
+    }
+
+    override suspend fun touchPath(plan: TouchPlan): Boolean {
+        val s = service()
+        val e = edges(s)
+        // Only where a finger comes down matters to the system's edge gestures; the rest stays exactly as asked.
+        val strokes = plan.strokes.map { t ->
+            val (x, y) = t.points.first()
+            val off = EdgeGuard.keepOff(EdgeGuard.Stroke(x, y, x, y), e.width, e.height, e.side, e.top, e.bottom)
+            t.copy(points = listOf(off.x1 to off.y1) + t.points.drop(1))
+        }
+        val label = if (plan.hold) CursorLabels.DRAG else if (strokes.all { it.points.size == 1 }) CursorLabels.TAP else CursorLabels.DRAW
+        strokes.first().points.first().let { (x, y) -> overlay?.pointAt(x, y, label) }
+        for (t in strokes.take(SHOWN_STROKES)) {
+            val every = maxOf(1, t.points.size / SHOWN_SEGMENTS)
+            val some = t.points.filterIndexed { i, _ -> i % every == 0 || i == t.points.lastIndex }
+            if (some.size == 1) overlay?.showTouch(some[0].first, some[0].second)
+            some.zipWithNext { a, b -> overlay?.showTouch(a.first, a.second, b.first, b.second) }
+        }
+        val exact = plan.copy(strokes = strokes)
+        return passThrough(strokes.map { it.points.first() }) {
+            if (exact.hold) drag(exact.strokes.single()) else exact.gestures(GestureDescription.getMaxStrokeCount()).all { part ->
+                val gesture = GestureDescription.Builder().apply {
+                    part.forEach { addStroke(GestureDescription.StrokeDescription(path(it.stroke.points), it.startMs, it.stroke.ms)) }
+                }.build()
+                val ms = part.maxOf { it.startMs + it.stroke.ms }
+                withTimeoutOrNull(ms + GESTURE_SLACK_MS) { dispatchUnbounded(s, gesture) } ?: false
+            }
+        }
+    }
+
+    /**
+     * Press until it lifts, move, rest, let go: one finger down throughout, so three strokes that continue each other.
+     * Never left half way: a finger that stays down would hold on to what it dragged.
+     */
+    private suspend fun drag(t: TouchStroke): Boolean = withContext(NonCancellable) {
+        val press = GestureDescription.StrokeDescription(path(t.points.take(1)), 0, DRAG_PRESS_MS, true)
+        val move = press.continueStroke(path(t.points), 0, t.ms, true)
+        val rest = move.continueStroke(path(t.points.takeLast(1)), 0, DRAG_REST_MS, false)
+        listOf(press to DRAG_PRESS_MS, move to t.ms, rest to DRAG_REST_MS).all { (stroke, ms) ->
+            dispatch(GestureDescription.Builder().addStroke(stroke).build(), ms)
+        }
+    }
+
+    private fun path(points: List<Pair<Int, Int>>) = Path().apply {
+        points.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x.toFloat(), y.toFloat()) else lineTo(x.toFloat(), y.toFloat()) }
     }
 
     override fun planRotate(x: Int, y: Int, degrees: Int, spreadPx: Int?) = edges(service()).rotate(x, y, degrees, spreadPx)
@@ -955,6 +1010,14 @@ class AccessibilityDeviceController(
         const val SHOWN_KEPT = 4
 
         const val GESTURE_SLACK_MS = 2000L
+
+        /** Longer than any long press, so what is under the finger has lifted before it moves. */
+        const val DRAG_PRESS_MS = 700L
+        /** Still over the target before letting go: a finger lifted on the move throws it. */
+        const val DRAG_REST_MS = 300L
+        /** How much of a drawing's trail the overlay shows. */
+        const val SHOWN_STROKES = 6
+        const val SHOWN_SEGMENTS = 12
         const val SCREENSHOT_TIMEOUT_MS = 3000L
         val SHOT_EXECUTOR: java.util.concurrent.Executor = Dispatchers.Default.asExecutor()
     }

@@ -42,6 +42,9 @@ class VoiceRecognizer(
     /** How sure the recognizer was of the last final text (0..1), when it said. */
     var lastConfidence: Float? = null
         private set
+
+    /** The phone's own model heard it, which waits until the person has finished ([EndOfTalk]). */
+    val waitsForEnd: Boolean get() = dictation is LocalDictation
     private var recognizer: SpeechRecognizer? = null
     private var recognizerEngine: VoiceEngine? = null
 

@@ -58,20 +58,23 @@ value class Hearing(private val bits: Int) {
 /**
  * When a dictation is over, from what the engine hears. The mic waits [waitMs] for the first words. After them it
  * waits [pauseMs], or, when that is 0 (a screen that sends without a tap), for the speaker to have finished: a short
- * pause after a sentence that sounded complete, a longer one after "scroll Instagram…".
+ * pause after a sentence that sounded complete, a longer one ([over]'s openMs) after "scroll Instagram…".
  */
 internal class EndOfTalk(private val waitMs: Long, private val pauseMs: Long) {
-    fun over(hearing: Hearing, hasWords: Boolean, heardMs: Long): Boolean = when {
+    fun over(hearing: Hearing, hasWords: Boolean, heardMs: Long, openMs: Int = OPEN_MS): Boolean = when {
         heardMs >= DictationFlow.MAX_SESSION_MS -> true
         !hearing.spoke -> heardMs >= waitMs
         // A cough or a door: it does not end the wait for the first words.
         !hasWords -> heardMs >= waitMs && hearing.quietMs >= OPEN_MS
         pauseMs > 0 -> hearing.quietMs >= pauseMs
-        else -> hearing.quietMs >= if (hearing.sentenceOver) FINISHED_MS else OPEN_MS
+        else -> hearing.quietMs >= if (hearing.sentenceOver) FINISHED_MS else openMs
     }
 
     companion object {
-        const val FINISHED_MS = 800
+        const val FINISHED_MS = 700
         const val OPEN_MS = 1_600
+
+        /** For a voice that never says whether a sentence is finished (the Indian ones): most are, after this. */
+        const val UNKNOWN_MS = 1_100
     }
 }

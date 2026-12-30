@@ -385,7 +385,7 @@ object LiveVoice {
             null -> Unit
             LiveRouter.Heard.Wait, LiveRouter.Heard.GoOn -> when {
                 // "No" and "go ahead" are answers to a question, and words like any others when nothing is going on.
-                !runner.running.value || asking(service) -> utterance.add(text, SystemClock.uptimeMillis())
+                !runner.running.value || asking(service) -> utterance.add(text, SystemClock.uptimeMillis(), recognizer?.waitsForEnd == true)
                 heard == LiveRouter.Heard.Wait -> {
                     utterance.clear()
                     UserHands.hold(UserHands.WAIT_MS, show = true)
@@ -412,7 +412,7 @@ object LiveVoice {
                 // Background talk the recognizer was unsure of is not part of what the person says.
                 val confidence = recognizer?.lastConfidence
                 if (confidence != null && confidence > 0f && confidence < LiveRouter.MIN_CONFIDENCE) return
-                utterance.add(text, SystemClock.uptimeMillis())
+                utterance.add(text, SystemClock.uptimeMillis(), recognizer?.waitsForEnd == true)
             }
         }
     }

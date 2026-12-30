@@ -18,12 +18,23 @@ fn main() {
         let b = std::fs::read(&f).unwrap();
         let data = b.windows(4).position(|w| w == b"data").expect("data chunk") + 8;
         let mut pcm: Vec<i16> = b[data..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
-        pcm.extend(std::iter::repeat(0).take(16000));
+        pcm.extend(std::iter::repeat(0).take(24000));
         let t = Instant::now();
         let mut l = Listener::new(&engine, &a[3], &phrases, true).expect("open");
-        for c in pcm.chunks(1600) {
+        // How long after the last word it knows that the sentence is over (what the mic waits for), and its first words.
+        let (mut over, mut words) = (None, None);
+        for (i, c) in pcm.chunks(1600).enumerate() {
             l.push(c);
+            if l.sentence_over && over.is_none() {
+                over = Some(l.quiet_ms());
+            } else if !l.sentence_over {
+                over = None;
+            }
+            if words.is_none() && !l.text().is_empty() {
+                words = Some((i + 1) * 100);
+            }
         }
+        eprintln!("{}: first words after {:?} ms of audio, sentence over after {:?} ms of quiet", f.file_name().unwrap().to_string_lossy(), words, over);
         let end = Instant::now();
         l.finish();
         worst_end = worst_end.max(end.elapsed().as_secs_f64());

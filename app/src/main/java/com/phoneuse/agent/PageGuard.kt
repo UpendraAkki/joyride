@@ -22,7 +22,7 @@ internal object PageGuard {
     val TOOLS = setOf("tap", "open_uri", "batch")
 
     /** Touching a page found off the task or unsafe is refused while the phone is still on it. */
-    val TOUCH_TOOLS = setOf("tap", "long_press", "type_text", "swipe", "batch")
+    val TOUCH_TOOLS = setOf("tap", "long_press", "type_text", "swipe", "touch_path", "batch")
 
     /**
      * Steps that touch or move the phone: before one runs, a page the last tap opened a moment late (a browser handing

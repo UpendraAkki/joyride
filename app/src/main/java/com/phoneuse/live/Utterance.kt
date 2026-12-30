@@ -10,17 +10,20 @@ class Utterance {
     private val parts = ArrayList<String>()
     private var lastAt = 0L
     private var prompted = false
+    private var pause = DONE_MS
 
     val isEmpty: Boolean get() = parts.isEmpty()
 
     /** Everything said so far, as one instruction, without the fillers. */
     val text: String get() = clean(parts.joinToString(" "))
 
-    fun add(segment: String, now: Long) {
+    /** [waited]: whoever heard it already waited until they seemed to have finished. */
+    fun add(segment: String, now: Long, waited: Boolean = false) {
         val s = segment.trim()
         if (s.isEmpty()) return
         parts += s
         lastAt = now
+        pause = if (waited) WAITED_MS else DONE_MS
         prompted = false
     }
 
@@ -28,12 +31,12 @@ class Utterance {
     fun leadsOn(): Boolean = endsOpen(parts.joinToString(" "))
 
     /**
-     * Whether they have finished: quiet for [DONE_MS] after a complete sentence, or for [HOLD_MS] after words that
+     * Whether they have finished: quiet for [DONE_MS] (or [WAITED_MS]) after a complete sentence, or for [HOLD_MS] after words that
      * lead on. Never while words are being heard ([speaking]).
      */
     fun done(now: Long, speaking: Boolean): Boolean {
         if (parts.isEmpty() || speaking) return false
-        return now - lastAt >= if (leadsOn()) HOLD_MS else DONE_MS
+        return now - lastAt >= if (leadsOn()) HOLD_MS else pause
     }
 
     /** True once per pause, when they stopped mid-sentence for [PROMPT_MS]: time to tell them to go on. */
@@ -54,6 +57,9 @@ class Utterance {
     companion object {
         /** Quiet after a complete sentence that means they are done (the service has already waited a second). */
         const val DONE_MS = 1_200L
+
+        /** The same, after a voice that waited for the end itself: just enough to notice that they go on. */
+        const val WAITED_MS = 150L
 
         /** Quiet mid-sentence after which the card says to go on. */
         const val PROMPT_MS = 2_500L
