@@ -79,8 +79,6 @@ android {
         // times slower and without its precompiled code, so that is no way to judge smoothness or what shrinking does.
         create("demo") {
             initWith(getByName("release"))
-            // With -PtestCopy, its own app ("DoThis test"): installs next to the one from the website, whose data it leaves alone.
-            if (providers.gradleProperty("testCopy").isPresent) applicationIdSuffix = ".test"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }
@@ -91,8 +89,6 @@ android {
             matchingFallbacks += "release"
         }
     }
-
-    if (providers.gradleProperty("testCopy").isPresent) sourceSets.getByName("demo").res.srcDir("src/testCopy/res")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
