@@ -660,8 +660,8 @@ def every_size(sizes):
         for i in range(10):
             shot(f"{name}-demo-{i}")
             time.sleep(1.6)
-        # The demo is over by now, or nearly: it ends by itself.
-        if not find("Get started", 15) and not tap("Skip", 1):
+        # It ends by itself; on a slow machine it takes longer than its 28 seconds.
+        if not find("Get started", 45) and not tap("Skip", 1):
             continue
         time.sleep(1)
         shot(f"{name}-start")
