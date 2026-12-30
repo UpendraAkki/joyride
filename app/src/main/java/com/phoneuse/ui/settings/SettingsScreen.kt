@@ -111,6 +111,8 @@ import com.phoneuse.stats.Why
 import com.phoneuse.ui.chat.modelDisplayName
 import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.setup.NotificationGate
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -260,7 +262,7 @@ fun SettingsScreen(
     val ahead = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     AnimatedContent(
         page,
-        modifier.fillMaxSize().background(c.bg),
+        modifier.fillMaxSize().skyBackdrop(),
         transitionSpec = {
             val way = if (targetState != SettingsPage.MAIN) ahead else -ahead
             val glide = Motion.page(IntOffset.VisibilityThreshold)
@@ -463,7 +465,7 @@ fun SettingsScreen(
             onDismissRequest = { themeDialog = false },
             containerColor = c.surface,
             shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("Theme", "테마"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            title = { Text(tr("Theme", "테마"), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
             text = {
                 Column {
                     for ((mode, label) in THEME_OPTIONS) {
@@ -552,7 +554,7 @@ fun SettingsScreen(
             onDismissRequest = { shorten = null },
             containerColor = c.surface,
             shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("Delete $count chats?", "대화 ${count}개를 지울까요?"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            title = { Text(tr("Delete $count chats?", "대화 ${count}개를 지울까요?"), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
             text = {
                 Text(
                     tr("Shortening the retention to ‘${label(RETENTION_LABELS, days)}’ deletes $count older chats right away. This can't be undone.", "보관 기간을 ‘${label(RETENTION_LABELS, days)}’로 줄이면 그보다 오래된 대화 ${count}개가 바로 지워져요. 되돌릴 수 없어요."),
@@ -563,7 +565,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     shorten = null
                     scope.launch { settings.setRetentionDays(days) }
-                }) { Text(tr("Delete and change", "지우고 바꾸기"), color = c.danger, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+                }) { Text(tr("Delete and change", "지우고 바꾸기"), color = c.danger, fontWeight = FontWeight.Medium, fontSize = 15.sp) }
             },
             dismissButton = {
                 TextButton(onClick = { shorten = null }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
@@ -682,14 +684,14 @@ private fun StyleDialog(initial: Personalization, onSave: (Personalization) -> U
         onDismissRequest = onDismiss,
         containerColor = c.surface,
         shape = RoundedCornerShape(22.dp),
-        title = { Text(tr("Tone and name", "말투와 호칭"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        title = { Text(tr("Tone and name", "말투와 호칭"), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(tr("Name to call you", "부를 이름"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+                Text(tr("Name to call you", "부를 이름"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
                 DialogField(name, { name = it.take(30) }, tr("e.g. Alex", "예: 지민님"), 48.dp, singleLine = true, label = tr("Name to call you", "부를 이름"))
-                Text(tr("Tone", "말투"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+                Text(tr("Tone", "말투"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
                 Segmented(listOf(true to tr("Formal", "존댓말"), false to tr("Casual", "반말")), polite, { polite = it })
-                Text(tr("Answer length", "답 길이"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+                Text(tr("Answer length", "답 길이"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
                 Segmented(AnswerLength.entries.map { it to it.label }, length, { length = it })
             }
         },
@@ -697,7 +699,7 @@ private fun StyleDialog(initial: Personalization, onSave: (Personalization) -> U
             TextButton(onClick = {
                 onSave(initial.copy(callName = name.trim(), polite = polite, length = length))
                 onDismiss()
-            }) { Text(tr("Save", "저장"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            }) { Text(tr("Save", "저장"), color = c.text, fontWeight = FontWeight.Medium, fontSize = 15.sp) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
@@ -713,7 +715,7 @@ private fun AboutDialog(initial: String, onSave: (String) -> Unit, onDismiss: ()
         onDismissRequest = onDismiss,
         containerColor = c.surface,
         shape = RoundedCornerShape(22.dp),
-        title = { Text(tr("Tell me about you", "나에 대해 알려주기"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        title = { Text(tr("Tell me about you", "나에 대해 알려주기"), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr("Always used when answering. Write only what you want me to know, like your job, where you live or your interests.", "답할 때 늘 참고해요. 직업, 사는 곳, 관심사처럼 알려주고 싶은 것만 써 주세요."), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
@@ -739,7 +741,7 @@ private fun AboutDialog(initial: String, onSave: (String) -> Unit, onDismiss: ()
             TextButton(onClick = {
                 onSave(text.trim())
                 onDismiss()
-            }) { Text(tr("Save", "저장"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            }) { Text(tr("Save", "저장"), color = c.text, fontWeight = FontWeight.Medium, fontSize = 15.sp) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
@@ -824,7 +826,7 @@ private fun AccountCard(
             onDismissRequest = { planWelcome = false },
             containerColor = c.surface,
             shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("You're using your ChatGPT plan", "ChatGPT 요금제를 사용하고 있어요"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            title = { Text(tr("You're using your ChatGPT plan", "ChatGPT 요금제를 사용하고 있어요"), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
             text = {
                 Text(
                     tr("Eligible AI requests in this app use your ChatGPT plan. You can manage usage in ChatGPT settings. ", "이 앱의 AI 요청은 ChatGPT 요금제를 사용해요. 사용량은 ChatGPT 설정에서 관리할 수 있어요. ") + backgroundUseNote(),
@@ -836,14 +838,12 @@ private fun AccountCard(
         )
     }
 
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
         Modifier
             .fillMaxWidth()
             .padding(top = 10.dp)
-            .clip(shape)
-            .background(c.surface)
-            .border(1.dp, c.line, shape)
+            .pane(shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -888,7 +888,7 @@ private fun AccountCard(
                 } else if (account.chatGptSignedIn) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(tr("ChatGPT account", "ChatGPT 계정"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
+                            Text(tr("ChatGPT account", "ChatGPT 계정"), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = c.text)
                             Text(account.email ?: tr("Signed in", "로그인됨"), fontSize = 12.5.sp, color = c.textSub)
                             if (account.planEnabled) {
                                 Text(
@@ -942,7 +942,7 @@ private fun AccountCard(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tr("ChatGPT account", "ChatGPT 계정"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
+                        Text(tr("ChatGPT account", "ChatGPT 계정"), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = c.text)
                         Text(tr("Use your ChatGPT plan: the AI requests of this app use the usage included in your ChatGPT plan, managed in ChatGPT settings. You sign in in the browser.", "ChatGPT 요금제 사용: 이 앱의 AI 요청은 ChatGPT 요금제에 포함된 사용량을 쓰고, ChatGPT 설정에서 관리해요. 브라우저에서 로그인해요.") + " " + backgroundUseNote(), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
                     }
                     // A saved account signs in under its own registration; any other account registers its own.
@@ -990,7 +990,7 @@ private fun AccountCard(
             AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val title = if (shown == AuthMode.API_KEY) tr("OpenAI API key", "OpenAI API 키") else ModelProviders.label(shown) + tr(" API key", " API 키")
-                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = c.text)
                     Text(tr("The key is stored encrypted on this device.", "키는 기기 안에 암호화해서 저장해요."), fontSize = 12.5.sp, color = c.textSub)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1062,7 +1062,7 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
     }
     val preset = com.phoneuse.app.CompatibleEndpoints.PRESETS.firstOrNull { it.baseUrl == urlText.trim() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(tr("OpenAI-compatible API", "OpenAI 호환 API"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
+        Text(tr("OpenAI-compatible API", "OpenAI 호환 API"), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = c.text)
         Text(
             tr(
                 "Any server with an OpenAI-style API: pick one below or enter its address. The model must support tool calling. If it can't read images, set what is sent to the model to text only.",
@@ -1192,11 +1192,11 @@ private fun AiCard(account: AccountInfo, onOpenAi: () -> Unit, onOpenUsage: () -
     }
     val shape = RoundedCornerShape(22.dp)
     Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(16.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp).pane(shape).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = c.text)
             Text(sub, fontSize = 13.5.sp, lineHeight = 19.sp, color = c.textSub)
         }
         if (ready || fresh) UsageSummary(onOpenUsage)
@@ -1235,16 +1235,16 @@ private fun Section(title: String) {
         title,
         Modifier.padding(start = 6.dp, end = 6.dp, top = 18.dp, bottom = 6.dp),
         fontSize = 12.5.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         color = pu.textSub,
     )
 }
 
 @Composable
 private fun Group(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(1.dp, pu.line, shape),
+        Modifier.fillMaxWidth().pane(shape),
         content = content,
     )
 }
@@ -1302,7 +1302,7 @@ private fun Page(title: String, onBack: () -> Unit, scroll: ScrollState = rememb
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = pu.text, textAlign = TextAlign.Center)
+            Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = pu.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         Column(
@@ -1382,7 +1382,7 @@ private fun <T> ChoiceDialog(
         onDismissRequest = onDismiss,
         containerColor = c.surface,
         shape = RoundedCornerShape(22.dp),
-        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (note != null) {
@@ -1436,7 +1436,7 @@ private fun VoiceLanguagesDialog(selected: List<String>, onDismiss: () -> Unit, 
         onDismissRequest = onDismiss,
         containerColor = c.surface,
         shape = RoundedCornerShape(22.dp),
-        title = { Text(tr("Languages you speak", "말하는 언어"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        title = { Text(tr("Languages you speak", "말하는 언어"), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
         text = {
             LazyColumn {
                 items(rows, key = { it.first }) { (code, name) ->

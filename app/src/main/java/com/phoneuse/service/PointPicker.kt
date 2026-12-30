@@ -171,7 +171,7 @@ object PointPicker {
 @androidx.compose.runtime.Composable
 private fun Hint() {
     val pulse by rememberInfiniteTransition(label = "point").animateFloat(0.75f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "p")
-    Box(Modifier.fillMaxSize().background(Color(0x33206DF3)), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().background(Color(0x332C6BF2)), contentAlignment = Alignment.TopCenter) {
         Text(
             tr("Tap what you mean", "말하려는 것을 눌러 주세요"),
             Modifier.padding(top = 56.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(RoundedCornerShape(24.dp))

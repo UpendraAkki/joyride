@@ -59,12 +59,12 @@ fun EventCardView(card: EventCard, onAction: (CardAction) -> Unit, modifier: Mod
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(start.dayOfWeek.getDisplayName(TextStyle.SHORT, if (Lang.korean) Locale.KOREAN else Locale.ENGLISH), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.onPrimary)
-                        Text("${start.dayOfMonth}", style = MonoStyle, fontSize = 24.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = c.onPrimary)
+                        Text("${start.dayOfMonth}", style = MonoStyle, fontSize = 24.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium, color = c.onPrimary)
                         Text(if (Lang.korean) "${start.monthValue}월" else start.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), fontSize = 11.sp, color = c.onPrimary.copy(alpha = 0.8f))
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-                    Text(card.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text)
+                    Text(card.title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text)
                     Text(timeRange(start, end, card), style = MonoStyle, fontSize = 14.sp, color = c.text)
                     card.location?.takeIf { it.isNotBlank() }?.let {
                         Text(it, fontSize = 12.5.sp, color = c.textSub, maxLines = 2, overflow = TextOverflow.Ellipsis)

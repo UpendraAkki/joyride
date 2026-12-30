@@ -84,7 +84,7 @@ internal val StopRed = Color(0xFFFF6B5E)
 /** On [StopRed]: over 6 to 1, readable in the sun and with weak eyes, where white would be under 3 to 1. */
 private val StopInk = Color(0xFF2B0703)
 
-private val LiveBlue = Color(0xFF347AFF)
+private val LiveBlue = Color(0xFF2C6BF2)
 private val Soft = Color(0x1FFFFFFF)
 
 private const val BAR_OPEN_MS = 6_000L
@@ -278,7 +278,7 @@ private fun RunBar(
                         lineHeight = 18.sp,
                         fontFamily = AppFont,
                         fontWeight = FontWeight.Medium,
-                        color = if (mine) Color(0xFF67B3FF) else Color(0xFFF2F2F2),
+                        color = if (mine) Color(0xFF8DB6FF) else Color(0xFFF2F2F2),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )

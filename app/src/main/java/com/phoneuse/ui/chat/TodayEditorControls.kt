@@ -50,7 +50,7 @@ internal fun TodayHomeHeader(date: String, editing: Boolean, ready: Boolean, onE
             Text(if (editing) tr("Drag a tile or a corner", "위젯이나 모서리를 끌어 보세요") else date,
                 style = MonoStyle, fontSize = 12.5.sp, color = c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (editing) tr("Edit Today", "오늘 화면 편집") else tr("Today", "오늘 챙길 것"),
-                fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = c.text)
+                fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.5).sp, color = c.text)
         }
         if (ready && !editing) {
             Box {

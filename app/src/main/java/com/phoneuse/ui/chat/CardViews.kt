@@ -58,19 +58,19 @@ fun RiskCategory.look(c: PuColors): CategoryLook = when (this) {
     RiskCategory.CHANGE -> CategoryLook(PuIcons.Gear, c.accentText, c.accentSoft, c.accentBorder, false)
 }
 
-/** The floating card shell: white, 22dp corners, soft shadow. */
+/** The floating card shell: white, 28dp corners, soft shadow. */
 @Composable
 fun CardShell(
     modifier: Modifier = Modifier,
     border: Color = pu.line,
-    radius: Dp = 22.dp,
+    radius: Dp = 28.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
     Column(
         modifier
             .fillMaxWidth()
-            .shadow(10.dp, shape, ambientColor = Color(0x2914161A), spotColor = Color(0x2914161A))
+            .shadow(10.dp, shape, ambientColor = Color(0x290A1540), spotColor = Color(0x290A1540))
             .clip(shape)
             .background(pu.surface)
             .border(1.dp, border, shape)
@@ -92,7 +92,7 @@ fun CardHeader(icon: ImageVector, fg: Color, soft: Color, kicker: String?, quest
         }
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
             if (kicker != null) {
-                Text(kicker, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = fg, letterSpacing = 0.2.sp)
+                Text(kicker, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = fg, letterSpacing = 0.2.sp)
             }
             Text(question, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = pu.text)
         }

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +48,8 @@ import com.phoneuse.app.AuthMode
 import com.phoneuse.app.KeySetup
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.auth.PlanConfig
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -121,7 +122,7 @@ fun UsageScreen(
     Column(
         modifier
             .fillMaxSize()
-            .background(c.bg)
+            .skyBackdrop()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
     ) {
         Row(
@@ -129,7 +130,7 @@ fun UsageScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Usage", "사용량"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Usage", "사용량"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         Column(
@@ -154,13 +155,11 @@ fun UsageScreen(
 
 @Composable
 private fun CardColumn(label: String, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(pu.surface)
-            .border(1.dp, pu.line, shape)
+            .pane(shape)
             .semantics { contentDescription = label }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -173,7 +172,7 @@ private fun PlanUsageCard() {
     val c = pu
     val context = LocalContext.current
     CardColumn(tr("ChatGPT plan usage", "ChatGPT 요금제 사용량")) {
-        Text(tr("ChatGPT plan usage", "ChatGPT 요금제 사용량"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+        Text(tr("ChatGPT plan usage", "ChatGPT 요금제 사용량"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
         Text(
             tr("Your remaining usage is shown in ChatGPT settings.", "남은 사용량은 ChatGPT 설정에서 볼 수 있어요."),
             fontSize = 13.sp,
@@ -202,7 +201,7 @@ private fun RequestsCard(days: List<DayUsage>) {
     )
     CardColumn(tr("Last 7 days", "최근 7일")) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(tr("Requests, last 7 days", "최근 7일 요청"), Modifier.weight(1f), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+            Text(tr("Requests, last 7 days", "최근 7일 요청"), Modifier.weight(1f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
             Text(tr("Total $total", "합계 $total"), style = MonoStyle, fontSize = 13.sp, color = c.textSub)
         }
         if (days.isNotEmpty()) {
@@ -216,7 +215,7 @@ private fun RequestsCard(days: List<DayUsage>) {
                             Modifier.weight(1f),
                             fontSize = 11.5.sp,
                             textAlign = TextAlign.Center,
-                            fontWeight = if (today) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (today) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (today) c.text else c.textSub,
                         )
                     }
@@ -238,7 +237,7 @@ private fun RequestsCard(days: List<DayUsage>) {
                                 Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors.getValue(k)))
                                 Spacer(Modifier.width(6.dp))
                                 Text(UsageText.KIND_NAMES.getValue(k) + " ", fontSize = 13.sp, color = c.text)
-                                Text("${shares[k] ?: 0}%", style = MonoStyle, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.text)
+                                Text("${shares[k] ?: 0}%", style = MonoStyle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                             }
                         }
                     }
@@ -280,9 +279,9 @@ private fun DayBars(days: List<DayUsage>) {
 
 @Composable
 private fun SwitchGroup(content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(1.dp, pu.line, shape),
+        Modifier.fillMaxWidth().pane(shape),
     ) { content() }
 }
 

@@ -71,6 +71,8 @@ import com.phoneuse.memory.MemoryRanker
 import com.phoneuse.memory.MemoryStore
 import com.phoneuse.memory.MemoryText
 import com.phoneuse.memory.NewMemory
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.AppFont
@@ -173,7 +175,7 @@ fun MemoryScreen(
     Column(
         modifier
             .fillMaxSize()
-            .background(c.bg)
+            .skyBackdrop()
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
     ) {
         if (!wide) {
@@ -182,7 +184,7 @@ fun MemoryScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack) else Spacer(Modifier.width(44.dp))
-                Text(tr("Memory", "메모리"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+                Text(tr("Memory", "메모리"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center)
                 IconBtn(PuIcons.Plus, tr("Add memory", "기억 추가"), { adding = true })
             }
         }
@@ -279,14 +281,14 @@ private fun Header(count: Int, newThisWeek: Int, memoryOn: Boolean, wide: Boolea
     Row(Modifier.fillMaxWidth().padding(start = if (wide) 0.dp else 4.dp, end = if (wide) 0.dp else 4.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (wide) {
-                Text(tr("Memory", "메모리"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.text)
+                Text(tr("Memory", "메모리"), fontSize = 20.sp, fontWeight = FontWeight.Medium, color = c.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Memories ", "기억하고 있는 것 "), fontSize = 13.sp, color = c.textSub)
-                    Text("$count", style = MonoStyle, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.text)
+                    Text("$count", style = MonoStyle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                     Text(tr(" · $newThisWeek new this week", " · 이번 주 새로 ${newThisWeek}개"), fontSize = 13.sp, color = c.textSub)
                 }
             } else {
-                Text("$count", style = MonoStyle, fontSize = 30.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp, color = c.text)
+                Text("$count", style = MonoStyle, fontSize = 30.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp, color = c.text)
                 Text(tr("Memories · $newThisWeek new this week", "기억하고 있는 것 · 이번 주 새로 ${newThisWeek}개"), fontSize = 13.sp, color = c.textSub)
             }
         }
@@ -329,9 +331,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, placeholder: 
         Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(shape)
-            .background(c.surface)
-            .border(1.dp, c.line, shape)
+            .pane(shape)
             .padding(horizontal = 14.dp)
             .semantics { contentDescription = tr("Search memories", "기억 검색") },
         contentAlignment = Alignment.CenterStart,
@@ -459,7 +459,7 @@ private fun MemoryEditDialog(
         onDismissRequest = onDismiss,
         containerColor = c.surface,
         shape = RoundedCornerShape(22.dp),
-        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val shape = RoundedCornerShape(14.dp)
@@ -489,7 +489,7 @@ private fun MemoryEditDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSave(text, kind) }, enabled = text.isNotBlank()) {
-                Text(tr("Save", "저장"), color = if (text.isNotBlank()) c.text else c.textSub, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(tr("Save", "저장"), color = if (text.isNotBlank()) c.text else c.textSub, fontWeight = FontWeight.Medium, fontSize = 15.sp)
             }
         },
         dismissButton = {

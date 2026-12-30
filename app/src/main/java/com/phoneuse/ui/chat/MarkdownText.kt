@@ -40,7 +40,7 @@ import com.phoneuse.ui.theme.pu
 fun List<MdSpan>.toAnnotated(c: PuColors): AnnotatedString = buildAnnotatedString {
     for (s in this@toAnnotated) {
         val style = SpanStyle(
-            fontWeight = if (s.bold) FontWeight.Bold else null,
+            fontWeight = if (s.bold) FontWeight.SemiBold else null,
             fontStyle = if (s.italic) FontStyle.Italic else null,
             fontFamily = if (s.code) CodeFont else null,
             fontSize = if (s.code) 0.9.em else androidx.compose.ui.unit.TextUnit.Unspecified,
@@ -73,7 +73,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, color: Color = pu.
                         else -> 15.5.sp
                     },
                     lineHeight = 24.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = color,
                 )
                 is MdBlock.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

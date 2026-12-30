@@ -1,7 +1,6 @@
 package com.phoneuse.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.R
 import com.phoneuse.i18n.tr
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
@@ -61,13 +61,13 @@ internal fun LicensesPage(onBack: () -> Unit, modifier: Modifier) {
     }
     var opened by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier.fillMaxSize().background(c.bg)) {
+    Column(modifier.fillMaxSize().skyBackdrop()) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Open-source licenses", "오픈소스 라이선스"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Open-source licenses", "오픈소스 라이선스"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         val list = notices
@@ -125,7 +125,7 @@ private fun SectionTitle(title: String) {
         title,
         Modifier.padding(start = 6.dp, end = 6.dp, top = 18.dp, bottom = 6.dp),
         fontSize = 12.5.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         color = pu.textSub,
     )
 }
@@ -147,8 +147,8 @@ private fun LibraryRow(lib: LicensedLibrary, first: Boolean, texts: List<License
 // Same look as the Settings groups, which are private to that file.
 @Composable
 private fun LicenseGroup(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(1.dp, pu.line, shape), content = content)
+    val shape = RoundedCornerShape(24.dp)
+    Column(Modifier.fillMaxWidth().pane(shape), content = content)
 }
 
 @Composable

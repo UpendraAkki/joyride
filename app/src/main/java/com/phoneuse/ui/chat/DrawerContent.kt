@@ -4,7 +4,6 @@ import com.phoneuse.i18n.tr
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.chat.Conversation
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.DisplayStyle
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.theme.squeeze
 import java.time.ZoneId
@@ -86,14 +86,13 @@ fun DrawerContent(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("DoThis bot", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, color = c.text)
+            Text("DoThis bot", Modifier.weight(1f), style = DisplayStyle, fontSize = 24.sp, fontWeight = FontWeight.Medium, color = c.text)
             val pill = RoundedCornerShape(20.dp)
             Row(
                 Modifier
                     .height(40.dp)
                     .clip(pill)
-                    .background(c.surface)
-                    .border(1.dp, c.line, pill)
+                    .background(c.chip)
                     .clickable(role = Role.Button, onClick = onNewChat)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -187,7 +186,7 @@ fun DrawerContent(
 @Composable
 private fun ToolTile(tool: DrawerTool, modifier: Modifier = Modifier) {
     val c = pu
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(22.dp)
     val touch = remember { MutableInteractionSource() }
     Column(
         modifier
@@ -204,7 +203,7 @@ private fun ToolTile(tool: DrawerTool, modifier: Modifier = Modifier) {
             Spacer(Modifier.weight(1f))
             if (tool.count > 0) Text("${tool.count}", style = MonoStyle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
         }
-        Text(tool.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tool.label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -251,11 +250,11 @@ fun DeleteDialog(title: String, body: String, confirm: String, onConfirm: () -> 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        shape = RoundedCornerShape(28.dp),
+        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
         text = { Text(body, fontSize = 14.5.sp, lineHeight = 21.sp, color = c.text2) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(confirm, color = c.danger, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            TextButton(onClick = onConfirm) { Text(confirm, color = c.danger, fontWeight = FontWeight.Medium, fontSize = 15.sp) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }

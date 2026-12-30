@@ -58,6 +58,7 @@ import com.phoneuse.cards.CardActions
 import com.phoneuse.cards.LatLng
 import com.phoneuse.cards.Place
 import com.phoneuse.cards.PlacesCard
+import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
@@ -134,7 +135,7 @@ private fun PlaceRow(index: Int, place: Place, selected: Boolean, onSelect: () -
                 Text(
                     place.name,
                     fontSize = 15.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Medium,
                     color = pu.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -208,7 +209,7 @@ private fun NumberBadge(n: Int, highlighted: Boolean) {
         Modifier.size(24.dp).clip(CircleShape).background(if (highlighted) pu.accent else pu.primary),
         contentAlignment = Alignment.Center,
     ) {
-        Text("$n", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = if (highlighted) androidx.compose.ui.graphics.Color.White else pu.onPrimary)
+        Text("$n", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = if (highlighted) androidx.compose.ui.graphics.Color.White else pu.onPrimary)
     }
 }
 
@@ -238,7 +239,7 @@ private fun FullMap(
     onDismiss: () -> Unit,
 ) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(pu.bg)) {
+        Box(Modifier.fillMaxSize().skyBackdrop()) {
             PinMap(card.items, card.center, selected, interactive = true, Modifier.fillMaxSize(), onPinClick = onSelect)
             OsmAttribution(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = 104.dp))
             Row(
@@ -253,7 +254,7 @@ private fun FullMap(
                     card.title,
                     Modifier.clip(RoundedCornerShape(12.dp)).background(pu.surface).padding(horizontal = 12.dp, vertical = 8.dp),
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     color = pu.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

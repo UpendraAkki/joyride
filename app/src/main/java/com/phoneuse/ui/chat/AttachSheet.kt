@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +58,7 @@ import com.phoneuse.chat.Attachment
 import com.phoneuse.chat.AttachmentFiles
 import com.phoneuse.chat.AttachmentKind
 import com.phoneuse.files.AttachmentStore
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.CancellationException
@@ -232,9 +232,7 @@ fun AttachSheet(actions: AttachActions, modifier: Modifier = Modifier) {
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.surface)
-            .border(1.dp, c.line, RoundedCornerShape(18.dp))
+            .pane(RoundedCornerShape(24.dp))
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -308,9 +306,7 @@ fun FileChip(name: String, modifier: Modifier = Modifier) {
     val c = pu
     Row(
         modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(c.surface)
-            .border(1.dp, c.line, RoundedCornerShape(12.dp))
+            .pane(RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -351,7 +347,7 @@ fun UserAttachments(list: List<Attachment>) {
     val files = list.filter { it.kind == AttachmentKind.TEXT }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (images.size == 1) {
-            AttachmentImage(images[0], Modifier.size(176.dp, 140.dp), RoundedCornerShape(16.dp))
+            AttachmentImage(images[0], Modifier.size(176.dp, 140.dp), RoundedCornerShape(22.dp))
         } else if (images.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (a in images) AttachmentImage(a, Modifier.size(76.dp), RoundedCornerShape(12.dp), maxEdge = 76.dp)

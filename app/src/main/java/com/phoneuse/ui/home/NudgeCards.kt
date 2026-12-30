@@ -4,7 +4,6 @@ import com.phoneuse.i18n.tr
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +32,7 @@ import com.phoneuse.proactive.ProactiveEngine
 import com.phoneuse.proactive.ProactiveSystem
 import com.phoneuse.proactive.SentNudge
 import com.phoneuse.ui.cards.runCardAction
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
@@ -71,15 +71,13 @@ fun NudgeCards(nudges: List<SentNudge>, now: Long, onAction: (SentNudge, NudgeAc
 private fun NudgeCard(sent: SentNudge, now: Long, onAction: (SentNudge, NudgeAction) -> Unit, onClose: (SentNudge) -> Unit) {
     val c = pu
     val n = sent.nudge
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     val marked = n.kind == NudgeKind.ANNIVERSARY
     Row(
         Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(shape)
-            .background(c.surface)
-            .border(1.dp, c.line, shape),
+            .pane(shape),
     ) {
         // The board marks the anniversary card with the accent bar.
         if (marked) Box(Modifier.width(4.dp).fillMaxHeight().background(c.accent))
@@ -90,7 +88,7 @@ private fun NudgeCard(sent: SentNudge, now: Long, onAction: (SentNudge, NudgeAct
                 IconBtn(PuIcons.Close, tr("Close", "닫기"), { onClose(sent) }, tint = c.textSub, iconSize = 16.dp)
             }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(n.title, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text(n.title, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = c.text)
                 if (n.body.isNotBlank()) Text(n.body, fontSize = 13.5.sp, lineHeight = 20.sp, color = c.textSub)
                 if (n.actions.isNotEmpty()) {
                     Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

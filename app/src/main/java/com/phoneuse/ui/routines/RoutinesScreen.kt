@@ -60,6 +60,8 @@ import com.phoneuse.routine.Trigger
 import com.phoneuse.ui.cards.CardButton
 import com.phoneuse.ui.cards.PermissionCardView
 import com.phoneuse.ui.cards.rememberCardActionRunner
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
@@ -126,12 +128,12 @@ fun RoutinesScreen(
     Column(
         modifier
             .fillMaxSize()
-            .background(c.bg)
+            .skyBackdrop()
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
     ) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Routines", "루틴"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Routines", "루틴"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center)
             IconBtn(PuIcons.Plus, tr("New routine", "새 루틴"), { editing = RoutineDraft() })
         }
         LazyColumn(
@@ -210,7 +212,7 @@ fun RoutinesScreen(
 @Composable
 private fun SentenceBox(value: String, onChange: (String) -> Unit, onMake: () -> Unit) {
     val c = pu
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(22.dp)
     Row(
         Modifier
             .fillMaxWidth()
@@ -249,12 +251,12 @@ private fun SentenceBox(value: String, onChange: (String) -> Unit, onMake: () ->
 @Composable
 private fun Suggestion(t: RoutineTemplate, onMake: () -> Unit, onDismiss: () -> Unit) {
     val c = pu
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(c.accentSoft).border(1.dp, c.accentBorder, shape).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(tr("How about this", "이런 건 어때요"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.accentText)
+        Text(tr("How about this", "이런 건 어때요"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText)
         Text(tr("${t.title} — ${t.description}. Make it a routine?", "${t.title} — ${t.description}. 루틴으로 만들어 둘까요?"), fontSize = 14.5.sp, lineHeight = 22.sp, color = c.text)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CardButton(tr("Make it a routine", "루틴으로 만들기"), onMake, primary = true, height = 40.dp)
@@ -274,21 +276,19 @@ private fun RoutineRow(
 ) {
     val c = pu
     val context = LocalContext.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     val unsupported = r.trigger is Trigger.Place && !placesOk
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(c.surface)
-            .border(1.dp, c.line, shape)
+            .pane(shape)
             .clickable(role = Role.Button, onClickLabel = tr("Edit routine", "루틴 고치기"), onClick = onOpen)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 WhenLine(r.trigger, context)
-                Text(r.title, Modifier.padding(top = 2.dp, bottom = 6.dp), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text(r.title, Modifier.padding(top = 2.dp, bottom = 6.dp), fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = c.text)
                 ActTags(RoutineText.steps(r.action) { appLabel(context, it) }.map { it.text } + RoutineText.conditionChips(r.conditions))
             }
             Spacer(Modifier.width(12.dp))

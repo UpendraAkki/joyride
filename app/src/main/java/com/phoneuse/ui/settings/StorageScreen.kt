@@ -5,7 +5,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.tr
 import com.phoneuse.memory.AppRoute
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
@@ -86,13 +87,13 @@ fun StorageScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
     val total = slices.sumOf { it.bytes }.coerceAtLeast(1)
 
-    Column(modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+    Column(modifier.fillMaxSize().skyBackdrop().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Storage", "저장 공간"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Storage", "저장 공간"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         Column(
@@ -101,7 +102,7 @@ fun StorageScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         ) {
             // The total, then one bar split by kind.
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(size(slices.sumOf { it.bytes }), fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text(size(slices.sumOf { it.bytes }), fontSize = 34.sp, fontWeight = FontWeight.Medium, color = c.text)
                 Text(tr("used by DoThis bot on this phone", "DoThis bot가 이 폰에서 쓰는 공간"), fontSize = 13.sp, color = c.textSub)
             }
             Row(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(c.line)) {
@@ -157,7 +158,7 @@ fun StorageScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
 
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Shortcuts", "바로 하기"), Modifier.weight(1f), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+                Text(tr("Shortcuts", "바로 하기"), Modifier.weight(1f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
                 if (routes.isNotEmpty()) {
                     Text(
                         tr("Delete all", "모두 삭제"),
@@ -226,8 +227,8 @@ fun StorageScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(1.dp, pu.line, shape)) { content() }
+    val shape = RoundedCornerShape(24.dp)
+    Column(Modifier.fillMaxWidth().pane(shape)) { content() }
 }
 
 @Composable
@@ -235,7 +236,7 @@ private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(pu.l
 
 @Composable
 private fun Label(text: String) =
-    Text(text, Modifier.padding(start = 6.dp, top = 8.dp), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = pu.textSub)
+    Text(text, Modifier.padding(start = 6.dp, top = 8.dp), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = pu.textSub)
 
 @Composable
 private fun SmallButton(text: String, onClick: () -> Unit) {

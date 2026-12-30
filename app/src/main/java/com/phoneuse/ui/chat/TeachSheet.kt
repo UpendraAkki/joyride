@@ -63,7 +63,7 @@ fun TeachSheet(steps: List<UserRecorder.Step>, onDismiss: () -> Unit, onChoice: 
         ) {
             EyeCursor(if (acted.isEmpty()) EyeMood.SAD else EyeMood.HAPPY, Modifier.padding(top = 2.dp).heightIn(max = 64.dp).fillMaxWidth(0.2f))
             if (acted.isEmpty()) {
-                Text(tr("I didn't catch any steps", "따라 할 단계를 못 봤어요"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text(tr("I didn't catch any steps", "따라 할 단계를 못 봤어요"), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text)
                 Text(
                     tr("Tap things with clear labels (buttons, menu items) and I'll pick them up.", "이름이 있는 버튼이나 메뉴를 눌러 주시면 따라갈 수 있어요."),
                     fontSize = 14.sp, color = c.textSub, textAlign = TextAlign.Center,
@@ -71,7 +71,7 @@ fun TeachSheet(steps: List<UserRecorder.Step>, onDismiss: () -> Unit, onChoice: 
                 Pill(tr("OK", "확인"), primary = true, onClick = onDismiss)
                 return@Column
             }
-            Text(tr("Got it! ${shown.size} step${if (shown.size == 1) "" else "s"}", "알겠어요! ${shown.size}단계"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(tr("Got it! ${shown.size} step${if (shown.size == 1) "" else "s"}", "알겠어요! ${shown.size}단계"), fontSize = 20.sp, fontWeight = FontWeight.Medium, color = c.text)
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 150.dp).clip(RoundedCornerShape(16.dp)).background(c.sunken).verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -119,7 +119,7 @@ private fun Pill(text: String, modifier: Modifier = Modifier.fillMaxWidth(), pri
             .padding(vertical = 14.dp),
         color = if (primary) c.onPrimary else c.text,
         fontSize = 15.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         textAlign = TextAlign.Center,
     )
 }

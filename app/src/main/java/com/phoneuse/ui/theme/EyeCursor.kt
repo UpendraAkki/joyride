@@ -114,9 +114,6 @@ private val FACE = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.Stiffn
 /** A look from one side to the other: quick, and settled at once. */
 private val GLANCE = spring<Float>(dampingRatio = 0.85f, stiffness = 260f, visibilityThreshold = 0.01f)
 
-/** Breaths after it appears or its mood changes. Then it holds still between blinks: a still picture costs no battery. */
-private const val BREATHS = 2
-
 /**
  * DoThis bot's cursor with eyes. [mood] picks the expression; [look] (a direction, about -1..1 on each axis) adds where
  * it is looking, such as where it is about to glide; [press] (0..1) squashes it for a tap; [glow] lights a soft halo for
@@ -131,8 +128,6 @@ fun EyeCursor(
     press: () -> Float = { 0f },
     glow: Boolean = false,
     label: String? = null,
-    /** Over other apps: it does not breathe, so the phone draws nothing between blinks and glances. */
-    calm: Boolean = false,
 ) {
     val target = pose(mood)
     val open = animateFloatAsState(target.open, FACE, label = "open")
@@ -145,15 +140,6 @@ fun EyeCursor(
         spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
         label = "gaze",
     )
-    val breath = remember { Animatable(0f) }
-    LaunchedEffect(mood) {
-        if (calm || motionOff()) return@LaunchedEffect
-        val slow = tween<Float>(if (mood == EyeMood.SLEEPY) 3600 else 2400, easing = FastOutSlowInEasing)
-        repeat(BREATHS) {
-            breath.animateTo(1f, slow)
-            breath.animateTo(0f, slow)
-        }
-    }
     // Thinking eyes glance about as real ones do: a quick look, a rest, another look. Nothing is drawn while they rest.
     val drift = remember { Animatable(0f) }
     val thinking = mood == EyeMood.THINK
@@ -190,15 +176,14 @@ fun EyeCursor(
             val middle = Offset(12f + PAD, 12f + PAD) * u
             val tip = Offset(2.6f + PAD, 2.6f + PAD) * u
             val body = if (u > 0f) bodyPicture(u) else null
-            val halo = if (glow && u > 0f) Brush.radialGradient(listOf(Color(0x66B9A6FF), Color(0x00B9A6FF)), middle, 14f * u) else null
+            val halo = if (glow && u > 0f) Brush.radialGradient(listOf(Color(0x668FB4FF), Color(0x008FB4FF)), middle, 14f * u) else null
             onDrawBehind {
                 if (body == null) return@onDrawBehind
                 val squash = press().coerceIn(0f, 1f)
                 translate((size.width - BOX * u) / 2, (size.height - BOX * u) / 2) {
                     if (halo != null) drawCircle(halo, radius = 14f * u, center = middle)
-                    // Breathing and a tap press both pivot on the tip, so the point never moves.
-                    val breathe = 1f + 0.025f * breath.value
-                    scale(breathe * (1f - 0.08f * squash), breathe * (1f - 0.12f * squash), tip) {
+                    // A tap press pivots on the tip, so the point never moves.
+                    scale(1f - 0.08f * squash, 1f - 0.12f * squash, tip) {
                         rotate(tilt.value, middle) {
                             drawImage(body)
                             translate(PAD * u, PAD * u) {

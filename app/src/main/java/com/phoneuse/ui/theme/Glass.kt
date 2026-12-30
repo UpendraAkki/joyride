@@ -15,24 +15,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * The overlay's surface, drawn over any app: an elevated dark material in the iOS manner. It has to read on white
- * screens and on black ones alike, so it carries both cues: a dark outer ring and a deep shadow that lift it off light
- * backgrounds, and a lighter-than-black fill with a bright top-lit rim that set it apart from dark ones.
+ * The overlay's surface, drawn over any app: near-black, with a faint white outline. It has to read on white screens
+ * and on black ones alike, so it carries both cues: a dark outer ring and a deep shadow that lift it off light
+ * backgrounds, and the light line around it that sets it apart from dark ones.
  */
 object Glass {
     /** The material's fill, lit from the top. */
-    val Top = Color(0xF83D3D43)
-    val Bottom = Color(0xF8242429)
+    val Top = Color(0xF5191A1D)
+    val Bottom = Color(0xF5101113)
 
     /** The outer ring: separates the surface from light backgrounds. */
     val Outline = Color(0x73000000)
 
     /** The inner rim, brighter at the top like light catching an edge: separates it from dark backgrounds. */
-    val RimTop = Color(0x6BFFFFFF)
-    val RimBottom = Color(0x1AFFFFFF)
+    val RimTop = Color(0x3DFFFFFF)
+    val RimBottom = Color(0x1FFFFFFF)
 
     /** A tinted surface (the person's own words) keeps its colour, with a soft sheen across its top half. */
-    val Sheen = Color(0x24FFFFFF)
+    val Sheen = Color(0x14FFFFFF)
 
     val ShadowAmbient = Color(0x80000000)
     val ShadowSpot = Color(0x99000000)

@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +57,8 @@ import kotlinx.coroutines.launch
 import com.phoneuse.proactive.NudgeLog
 import com.phoneuse.proactive.NudgeTimes
 import com.phoneuse.proactive.ProactiveSystem
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
@@ -104,13 +105,13 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         system.changed()
     }
 
-    Column(modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+    Column(modifier.fillMaxSize().skyBackdrop().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Proactive help", "알아서 챙기기"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Proactive help", "알아서 챙기기"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         Column(
@@ -123,7 +124,7 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Text(
                 buildAnnotatedString {
                     append(tr("I tell you before you have to ask. This week I looked after ", "물어보기 전에 먼저 알려줘요. 이번 주 "))
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = c.text)) { append("$week") }
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.text)) { append("$week") }
                     append(tr(" things, and I'll cut back on what you keep skipping.", "번 챙겼고, 계속 넘긴 건 알아서 줄여요."))
                 },
                 Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
@@ -156,7 +157,7 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     ) { on -> changed { system.prefs.setEnabled(kind, on) } }
                 }
             }
-            Text(tr("Do not disturb", "방해하지 않기"), Modifier.padding(start = 4.dp, top = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+            Text(tr("Do not disturb", "방해하지 않기"), Modifier.padding(start = 4.dp, top = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
             Group {
                 ValueLine(tr("Quiet hours", "조용한 시간"), quietLabel(quiet), first = true) { dialog = NudgeDialog.QUIET }
                 ValueLine(tr("Daily maximum", "하루 최대"), tr("${settings.maxPerDay}", "${settings.maxPerDay}개")) { dialog = NudgeDialog.MAX }
@@ -217,8 +218,8 @@ private fun LocationHint(onOpen: () -> Unit, onClose: () -> Unit) {
 
 @Composable
 private fun Group(content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(1.dp, pu.line, shape)) { content() }
+    val shape = RoundedCornerShape(24.dp)
+    Column(Modifier.fillMaxWidth().pane(shape)) { content() }
 }
 
 @Composable
@@ -284,7 +285,7 @@ private fun Choices(title: String, options: List<String>, selected: Int, onDismi
         onDismissRequest = onDismiss,
         containerColor = c.surface,
         shape = RoundedCornerShape(22.dp),
-        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text) },
         text = {
             Column {
                 options.forEachIndexed { i, label ->

@@ -65,6 +65,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
@@ -105,10 +106,10 @@ import com.phoneuse.ui.theme.motionOff
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
 
-/** The agent-activity blue stays the same in light and dark (OverlayRunning board). */
-private val GlowEdge = com.phoneuse.ui.theme.ToonOrange
-private val GlowSoft = com.phoneuse.ui.theme.ToonSun
-private val Halo = com.phoneuse.ui.theme.ToonOrange
+/** The light around the screen: the sky's blues, the same in light and dark, brightest where the light falls in. */
+private val GlowEdge = listOf(Color(0xFFA9C6FF), Color(0xFF4A83FF), Color(0xFF2C6BF2), Color(0xFF6E9DFF))
+private val GlowSoft = Color(0xFF5E93FF)
+private val Halo = Color(0xFF4A83FF)
 
 private const val GLOW_STEPS = 24
 private const val CORNER_DP = 36f
@@ -171,7 +172,7 @@ private fun DrawScope.drawInnerGlow() {
         )
     }
     drawRoundRect(
-        color = GlowEdge,
+        brush = Brush.linearGradient(GlowEdge, Offset.Zero, Offset(size.width, size.height)),
         topLeft = Offset(edge / 2, edge / 2),
         size = Size(size.width - edge, size.height - edge),
         cornerRadius = CornerRadius(corner),
@@ -325,17 +326,19 @@ fun DockContent(
         is DockCard.Confirm -> card.category.look(c).border
         else -> c.line
     }
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(30.dp)
 
     Box(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(start = 10.dp, end = 10.dp, bottom = 14.dp),
+        contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
             Modifier
+                .widthIn(max = 480.dp)
                 .fillMaxWidth()
-                .shadow(16.dp, shape, ambientColor = Color(0x2E14161A), spotColor = Color(0x2E14161A))
+                .shadow(16.dp, shape, ambientColor = Color(0x330A1540), spotColor = Color(0x330A1540))
                 .clip(shape)
                 .background(if (card == null) c.surface.copy(alpha = 0.96f) else c.surface)
                 .border(1.dp, border, shape)
@@ -442,7 +445,7 @@ private fun ReplyBar(
                         .semantics { contentDescription = tr("Reply", "답장") },
                     singleLine = true,
                     textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, color = Color.White),
-                    cursorBrush = SolidColor(Color(0xFF67B3FF)),
+                    cursorBrush = SolidColor(Color(0xFF8DB6FF)),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { onSend() }),
                 )
@@ -459,14 +462,12 @@ private fun ReplyBar(
                             .padding(end = 4.dp)
                             .height(36.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF242C3A))
-                            .border(1.dp, Color(0x80347AFF), RoundedCornerShape(18.dp))
+                            .background(Color(0x332C6BF2))
+                            .border(1.dp, Color(0x802C6BF2), RoundedCornerShape(18.dp))
                             .clickable(role = Role.Button, onClick = onSuggestion)
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("✦", color = Color(0xFF67B3FF), fontSize = 13.sp)
-                        Spacer(Modifier.width(6.dp))
                         Text(shown.value, color = Color.White, fontSize = 14.sp, fontFamily = AppFont, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -481,7 +482,7 @@ private fun ReplyBar(
                         Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF347AFF))
+                            .background(Color(0xFF2C6BF2))
                             .clickable(role = Role.Button, onClick = onSend)
                             .semantics { contentDescription = tr("Send", "보내기") },
                         contentAlignment = Alignment.Center,
@@ -532,7 +533,7 @@ private fun FoldedReply(onOpen: () -> Unit, onDrag: (Boolean, Float, Float) -> U
             .semantics { contentDescription = tr("Reply. Drag to move", "답장. 끌어서 옮기기") },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(PuIcons.Bubble, null, tint = Color(0xFF67B3FF), modifier = Modifier.size(22.dp))
+        Icon(PuIcons.Bubble, null, tint = Color(0xFF8DB6FF), modifier = Modifier.size(22.dp))
     }
 }
 

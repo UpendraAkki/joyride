@@ -65,6 +65,7 @@ import com.phoneuse.phone.PhoneUseNotificationListener
 import com.phoneuse.routine.RoutineSystem
 import com.phoneuse.ui.chat.copyToClipboard
 import com.phoneuse.ui.setup.NotificationGate
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.pu
@@ -252,7 +253,7 @@ private fun start(context: Context, intent: Intent) {
     if (!tryStart(context, intent)) Toast.makeText(context, tr("No app can open this", "열 수 있는 앱이 없어요"), Toast.LENGTH_SHORT).show()
 }
 
-internal val CardShape = RoundedCornerShape(18.dp)
+internal val CardShape = RoundedCornerShape(24.dp)
 
 /** The boards' result card surface: white, 1dp line, 18dp corners. */
 @Composable
@@ -265,9 +266,7 @@ internal fun CardBox(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(CardShape)
-            .background(pu.surface)
-            .border(1.dp, pu.line, CardShape)
+            .pane(CardShape)
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .padding(padding),
         content = content,

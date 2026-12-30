@@ -97,7 +97,7 @@ fun StopCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** The boards' switch: [width]×[height], filled with the text colour when on. */
+/** The switch: [width]×[height], blue when on. */
 @Composable
 fun PuSwitch(
     checked: Boolean,
@@ -109,7 +109,7 @@ fun PuSwitch(
     enabled: Boolean = true,
 ) {
     val knob = height - 6.dp
-    val bg by animateColorAsState(if (checked) pu.primary else pu.switchOff, label = "switchBg")
+    val bg by animateColorAsState(if (checked) pu.accent else pu.switchOff, label = "switchBg")
     val x by animateDpAsState(if (checked) width - knob - 3.dp else 3.dp, label = "switchKnob")
     Box(
         modifier
@@ -124,7 +124,7 @@ fun PuSwitch(
                 .offset(x = x, y = 3.dp)
                 .size(knob)
                 .clip(CircleShape)
-                .background(if (checked) pu.onPrimary else Color.White),
+                .background(Color.White),
         )
     }
 }
@@ -135,7 +135,7 @@ fun PuRadio(selected: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(20.dp)
-            .border(if (selected) 6.dp else 2.dp, if (selected) pu.primary else pu.radioOff, CircleShape),
+            .border(if (selected) 6.dp else 2.dp, if (selected) pu.accent else pu.radioOff, CircleShape),
     )
 }
 
@@ -145,7 +145,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(pu.segmentBg)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -156,8 +156,8 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                 Modifier
                     .weight(1f)
                     .height(40.dp)
-                    .then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(10.dp)) else Modifier)
-                    .clip(RoundedCornerShape(10.dp))
+                    .then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(20.dp)) else Modifier)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(if (on) pu.segmentOn else Color.Transparent)
                     .selectable(selected = on, role = Role.RadioButton, onClick = { onSelect(value) }),
                 contentAlignment = Alignment.Center,
@@ -205,7 +205,8 @@ fun PuButton(
     fontSize: Int = 15,
     maxLines: Int = 1,
 ) {
-    val shape = RoundedCornerShape(radius)
+    // A pill, unless a taller one is asked for.
+    val shape = RoundedCornerShape(maxOf(radius, height / 2))
     val (bg, fg) = when (kind) {
         ButtonKind.PRIMARY -> pu.primary to pu.onPrimary
         ButtonKind.OUTLINE -> pu.surface to pu.text
@@ -224,7 +225,7 @@ fun PuButton(
         if (loading) {
             CircularProgressIndicator(Modifier.size(20.dp), color = fg, strokeWidth = 2.dp)
         } else {
-            Text(text, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold, color = fg, textAlign = TextAlign.Center, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(text, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, color = fg, textAlign = TextAlign.Center, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }

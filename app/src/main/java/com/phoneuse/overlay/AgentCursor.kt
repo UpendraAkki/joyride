@@ -343,7 +343,7 @@ fun AgentCursor(
     }
 }
 
-private val JoyrideBlue = androidx.compose.ui.graphics.Color(0xFF347AFF)
+private val JoyrideBlue = androidx.compose.ui.graphics.Color(0xFF2C6BF2)
 
 /** Where the card sits around the cursor. */
 private enum class CardSide { RIGHT, LEFT, BELOW, ABOVE }

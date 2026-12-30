@@ -49,16 +49,16 @@ import java.util.Locale
  * fills and the one blue accent) rather than the wallpaper's dynamic colours. Light and dark follow the system.
  */
 object WidgetTheme {
-    private val ACCENT = Color(0xFF347AFF)
+    private val ACCENT = Color(0xFF2C6BF2)
 
     private val light = lightColorScheme(
         primary = ACCENT, onPrimary = Color.White,
-        primaryContainer = Color(0xFFEAF2FF), onPrimaryContainer = Color(0xFF1967D2),
+        primaryContainer = Color(0xFFE2ECFF), onPrimaryContainer = Color(0xFF2259D6),
         secondary = Color(0xFF6E6E73), onSecondary = Color.White,
         secondaryContainer = Color(0xFFE9E9EE), onSecondaryContainer = Color(0xFF101014),
         // One accent only: tertiary repeats it so nothing falls back to Material's default purple.
         tertiary = ACCENT, onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFEAF2FF), onTertiaryContainer = Color(0xFF1967D2),
+        tertiaryContainer = Color(0xFFE2ECFF), onTertiaryContainer = Color(0xFF2259D6),
         background = Color(0xFFFFFFFF), onBackground = Color(0xFF101014),
         surface = Color(0xFFFFFFFF), onSurface = Color(0xFF101014),
         surfaceVariant = Color(0xFFF2F2F5), onSurfaceVariant = Color(0xFF6E6E73),
@@ -67,11 +67,11 @@ object WidgetTheme {
     )
     private val dark = darkColorScheme(
         primary = ACCENT, onPrimary = Color.White,
-        primaryContainer = Color(0xFF14223A), onPrimaryContainer = Color(0xFF67B3FF),
+        primaryContainer = Color(0xFF263C82), onPrimaryContainer = Color(0xFF8DB6FF),
         secondary = Color(0xFFA1A1A6), onSecondary = Color(0xFF101014),
         secondaryContainer = Color(0xFF303034), onSecondaryContainer = Color(0xFFE6E6E6),
         tertiary = ACCENT, onTertiary = Color.White,
-        tertiaryContainer = Color(0xFF14223A), onTertiaryContainer = Color(0xFF67B3FF),
+        tertiaryContainer = Color(0xFF263C82), onTertiaryContainer = Color(0xFF8DB6FF),
         background = Color(0xFF1A1A1E), onBackground = Color(0xFFE6E6E6),
         surface = Color(0xFF1A1A1E), onSurface = Color(0xFFE6E6E6),
         surfaceVariant = Color(0xFF26262A), onSurfaceVariant = Color(0xFFA1A1A6),

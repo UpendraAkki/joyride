@@ -189,7 +189,7 @@ private fun MoreTile(more: Int, onClick: () -> Unit) {
             .semantics { contentDescription = tr("Show $more more", "나머지 ${more}장 더 보기") },
         contentAlignment = Alignment.Center,
     ) {
-        Text("+$more", style = MonoStyle, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = pu.onPrimary)
+        Text("+$more", style = MonoStyle, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = pu.onPrimary)
     }
 }
 

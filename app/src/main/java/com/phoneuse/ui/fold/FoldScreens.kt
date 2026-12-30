@@ -91,7 +91,7 @@ fun rememberMultiWindow(): Boolean {
 /** Board Unfolded / UnfoldedPhotos: the conversation's last card, large, on the right of the chat. */
 @Composable
 fun ResultPane(pane: PaneCard, onAction: (CardAction) -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.background(pu.surface).semantics { paneTitle = tr("Result", "결과") }) {
+    Box(modifier.semantics { paneTitle = tr("Result", "결과") }) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -128,7 +128,7 @@ fun FlexScreen(
     val c = pu
     val card = pane.card
     val buttons = remember(card) { FoldLayoutPolicy.flexButtons(card) }
-    Column(modifier.fillMaxSize().background(c.bg)) {
+    Column(modifier.fillMaxSize()) {
         Column(
             Modifier
                 .weight(1f)
@@ -195,7 +195,7 @@ fun FlexScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AgentDot()
                             Spacer(Modifier.width(8.dp))
-                            Text(tr("Working", "작업 중"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                            Text(tr("Working", "작업 중"), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text)
                         }
                         liveSteps.lastOrNull()?.let {
                             Text(

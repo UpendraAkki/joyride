@@ -3,7 +3,6 @@ package com.phoneuse.ui.digest
 import com.phoneuse.i18n.tr
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +67,8 @@ import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.settings.PermissionKey
 import com.phoneuse.ui.settings.Permissions
 import com.phoneuse.ui.setup.NotificationGate
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -158,7 +159,7 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
     Column(
         modifier
             .fillMaxSize()
-            .background(c.bg)
+            .skyBackdrop()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
     ) {
         Row(
@@ -166,7 +167,7 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Notification summary", "알림 요약"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Notification summary", "알림 요약"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         Column(
@@ -249,12 +250,12 @@ private fun Lead(text: String) {
 @Composable
 private fun AccessCard(onOpen: () -> Unit) {
     val c = pu
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().pane(shape).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(tr("Notification access is needed", "알림 읽기 권한이 필요해요"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text(tr("Notification access is needed", "알림 읽기 권한이 필요해요"), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text)
         Text(tr("Turn on DoThis bot in Settings and I'll group your incoming notifications. They stay on your phone for 7 days.", "설정에서 DoThis bot를 켜면 받은 알림을 묶어 보여줘요. 알림은 폰 안에만 7일 동안 둬요."), fontSize = 13.sp, color = c.textSub)
         PuButton(tr("Allow access", "권한 허용"), onOpen, Modifier.fillMaxWidth().padding(top = 10.dp), height = 44.dp, radius = 12.dp, fontSize = 14)
     }
@@ -269,12 +270,12 @@ private fun Group(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = pu
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).semantics { contentDescription = label },
+        Modifier.fillMaxWidth().pane(shape).semantics { contentDescription = label },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("$label · $count", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = labelColor)
+            Text("$label · $count", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
             trailing?.invoke()
         }
         content()
@@ -318,7 +319,7 @@ private fun MoneyGroup(items: List<StoredNotification>, facts: Map<String, Notic
     Group(
         DigestBucket.MONEY.label(),
         items.size,
-        trailing = total?.let { (t, cur) -> { Text(Money.format(t, cur), style = MonoStyle, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text) } },
+        trailing = total?.let { (t, cur) -> { Text(Money.format(t, cur), style = MonoStyle, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text) } },
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -366,7 +367,7 @@ private fun RestGroup(items: List<StoredNotification>, onClear: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(24.dp))
             .drawBehind {
                 val w = 1.dp.toPx()
                 drawRoundRect(
@@ -382,7 +383,7 @@ private fun RestGroup(items: List<StoredNotification>, onClear: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("${DigestBucket.OTHER.label()} · ${items.size}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+            Text("${DigestBucket.OTHER.label()} · ${items.size}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
             Text(DigestText.restLine(items), fontSize = 12.5.sp, color = c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         PuButton(tr("Clear all", "모두 지우기"), onClear, kind = ButtonKind.OUTLINE, height = 34.dp, radius = 10.dp, fontSize = 13)

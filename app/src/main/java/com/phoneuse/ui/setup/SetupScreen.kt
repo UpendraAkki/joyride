@@ -104,15 +104,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import com.phoneuse.agent.RunOutcome
+import com.phoneuse.app.RunOutcome
 import com.phoneuse.app.AgentRunner
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.HostedPlan
 import com.phoneuse.app.KeySetup
 import com.phoneuse.app.SettingsStore
-import com.phoneuse.data.Source
+import com.phoneuse.app.Source
 import com.phoneuse.i18n.tr
-import com.phoneuse.model.AuthMode
+import com.phoneuse.app.AuthMode
 import com.phoneuse.plans.Plans
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.stats.Fact
@@ -643,6 +643,7 @@ private fun PageFrame(buttons: @Composable ColumnScope.() -> Unit, bottom: Boole
         val below = insets.calculateBottomPadding()
         val start = (if (direction == LayoutDirection.Ltr) insets.calculateLeftPadding(direction) else insets.calculateRightPadding(direction))
         val end = (if (direction == LayoutDirection.Ltr) insets.calculateRightPadding(direction) else insets.calculateLeftPadding(direction))
+        val tall = maxHeight
         val sideways = maxWidth >= 560.dp && maxHeight <= 480.dp
         val extra = if (maxHeight >= 1000.dp) maxHeight * .07f else 0.dp
         val words: @Composable (Modifier) -> Unit = { modifier ->
@@ -660,7 +661,7 @@ private fun PageFrame(buttons: @Composable ColumnScope.() -> Unit, bottom: Boole
         }
         if (sideways) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                words(Modifier.weight(1f).height(maxHeight))
+                words(Modifier.weight(1f).height(tall))
                 Column(Modifier.width(320.dp + end).padding(end = 28.dp + end, top = above, bottom = below), horizontalAlignment = Alignment.CenterHorizontally, content = buttons)
             }
         } else {

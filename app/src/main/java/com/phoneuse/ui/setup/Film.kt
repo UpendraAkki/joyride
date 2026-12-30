@@ -160,10 +160,13 @@ internal class Film(measurer: TextMeasurer, private val look: Look, private val 
         baseY = y0 + rise * 640f + max(0f, 118f - (y0 + 150f * zz))
     }
 
-    private inline fun DrawScope.stage(crossinline inside: DrawScope.() -> Unit) = withTransform({
-        translate(left * density, top * density)
-        scale(k * density, k * density, Offset.Zero)
-    }) { inside() }
+    private inline fun DrawScope.stage(crossinline inside: DrawScope.() -> Unit) {
+        val px = density
+        withTransform({
+            translate(left * px, top * px)
+            scale(k * px, k * px, Offset.Zero)
+        }) { inside() }
+    }
 
     /** Everything but the cursor. [talk]: seconds that go on by themselves, for the bars that follow the voice. */
     fun DrawScope.back(t: Float, still: Boolean) = stage {

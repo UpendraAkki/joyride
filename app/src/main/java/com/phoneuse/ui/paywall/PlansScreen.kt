@@ -123,12 +123,13 @@ import com.phoneuse.plans.Price
 import com.phoneuse.plans.Product
 import com.phoneuse.ui.setup.Headline
 import com.phoneuse.ui.setup.Sub
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ActionInk
 import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.BigButton
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.CodeFont
-import com.phoneuse.ui.theme.Confetti
 import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
 import com.phoneuse.ui.theme.IconBtn
@@ -198,7 +199,7 @@ private fun WholeScreen() {
 @Composable
 private fun Pages(state: Plans.State) {
     val ahead = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    Box(Modifier.fillMaxSize().background(pu.bg).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().skyBackdrop().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         AnimatedContent(
             state.page,
             Modifier.widthIn(max = 520.dp).fillMaxSize(),
@@ -357,11 +358,11 @@ private fun ChoosePage(state: Plans.State) {
             }
         },
     ) { tight ->
-        EyeCursor(EyeMood.HAPPY, Modifier.size(if (tight) 48.dp else 76.dp), glow = c.dark)
+        EyeCursor(EyeMood.HAPPY, Modifier.size(if (tight) 48.dp else 76.dp))
         Spacer(Modifier.height(if (tight) 2.dp else 8.dp))
-        Headline(title, Modifier.semantics { heading() })
+        Headline(title, Modifier.semantics { heading() }, center = true)
         // Where it is tight, the plans and what they cost come first.
-        if (!tight) Sub(line)
+        if (!tight) Sub(line, center = true)
         val at = animateFloatAsState(if (pick.pro) 0f else 1f, Motion.Page, label = "planTab")
         PlanTabs(pick.pro, at, state.ownAi, { Plans.pick(Product.like(pick, it, has)) }, Modifier.padding(top = if (tight) 14.dp else 18.dp))
         // Both plans lie here on top of each other, as high as the taller one: looking at the other one moves nothing
@@ -438,13 +439,13 @@ private fun PlanTab(name: String, line: String, on: Boolean, modifier: Modifier,
     Column(
         modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(24.dp))
             .selectable(on, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(name, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center)
+        Text(name, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center)
         Text(line, fontSize = 13.sp, lineHeight = 17.sp, color = c.text2, textAlign = TextAlign.Center)
     }
 }
@@ -496,7 +497,7 @@ private fun Offer(p: Product, price: Price?, month: Price?, picked: Boolean, min
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(PlanWords.every(p), fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text(PlanWords.every(p), fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = c.text)
                 if (badge != null) {
                     Text(
                         badge, Modifier.clip(CircleShape).background(ActionInk).padding(horizontal = 9.dp, vertical = 2.dp),
@@ -511,7 +512,7 @@ private fun Offer(p: Product, price: Price?, month: Price?, picked: Boolean, min
             Box(Modifier.size(56.dp, 16.dp).clip(CircleShape).background(c.line))
         } else {
             Column(horizontalAlignment = Alignment.End) {
-                Text(price.shown(), style = MonoStyle, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1)
+                Text(price.shown(), style = MonoStyle, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1)
                 Text(PlanWords.per(p), fontSize = 13.sp, lineHeight = 17.sp, color = c.text2, maxLines = 1)
             }
         }
@@ -575,16 +576,16 @@ private fun MinePage(state: Plans.State) {
             if (sales == true) TextLink(tr("See all plans", "모든 요금제 보기"), Plans::choose, Modifier.padding(top = 2.dp))
         },
     ) {
-        EyeCursor(if (unpaid) EyeMood.ASK else EyeMood.HAPPY, Modifier.size(92.dp), glow = c.dark)
+        EyeCursor(if (unpaid) EyeMood.ASK else EyeMood.HAPPY, Modifier.size(92.dp))
         Spacer(Modifier.height(12.dp))
-        Headline(PlanWords.name(mine.product), Modifier.semantics { heading() })
+        Headline(PlanWords.name(mine.product), Modifier.semantics { heading() }, center = true)
         Text(
             PlanWords.goesOn(mine), Modifier.padding(top = 8.dp), fontSize = 16.sp, lineHeight = 22.sp,
-            fontWeight = if (unpaid) FontWeight.SemiBold else FontWeight.Normal, color = if (unpaid) c.danger else c.textSub, textAlign = TextAlign.Center,
+            fontWeight = if (unpaid) FontWeight.Medium else FontWeight.Normal, color = if (unpaid) c.danger else c.textSub, textAlign = TextAlign.Center,
         )
-        if (mine.goesOn == Bought.GoesOn.ENDS) Sub(tr("Until then everything stays as it is.", "그때까지는 모두 그대로예요."))
+        if (mine.goesOn == Bought.GoesOn.ENDS) Sub(tr("Until then everything stays as it is.", "그때까지는 모두 그대로예요."), center = true)
         if (mine.web && HostedPlan.IN_PLAY) {
-            Sub(tr("You bought this plan on the web. The link in your receipt changes or cancels it.", "웹에서 산 요금제예요. 영수증의 링크에서 바꾸거나 해지할 수 있어요."))
+            Sub(tr("You bought this plan on the web. The link in your receipt changes or cancels it.", "웹에서 산 요금제예요. 영수증의 링크에서 바꾸거나 해지할 수 있어요."), center = true)
         }
         mine.code?.let { code -> PlanCode(code) { copy(context, code) } }
     }
@@ -595,7 +596,7 @@ private fun PlanCode(code: String, onCopy: () -> Unit) {
     val c = pu
     val shape = RoundedCornerShape(20.dp)
     Column(
-        Modifier.padding(top = 24.dp).fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
+        Modifier.padding(top = 24.dp).fillMaxWidth().pane(shape).padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -642,10 +643,10 @@ private fun CodePage(state: Plans.State) {
             if (HostedPlan.codePage != null && !HostedPlan.IN_PLAY) TextLink(tr("Find my code", "내 코드 찾기"), { activity?.let(Plans::findCode) }, Modifier.padding(top = 2.dp), color = c.accentText)
         },
     ) {
-        EyeCursor(EyeMood.IDLE, Modifier.size(92.dp), glow = c.dark)
+        EyeCursor(EyeMood.IDLE, Modifier.size(92.dp))
         Spacer(Modifier.height(12.dp))
-        Headline(tr("Bring your plan back", "내 요금제 되찾기"), Modifier.semantics { heading() })
-        Sub(tr("Its code is in the receipt you got by mail. It starts with pay_ or sub_.", "메일로 받은 영수증에 코드가 있어요. pay_ 또는 sub_로 시작해요."))
+        Headline(tr("Bring your plan back", "내 요금제 되찾기"), Modifier.semantics { heading() }, center = true)
+        Sub(tr("Its code is in the receipt you got by mail. It starts with pay_ or sub_.", "메일로 받은 영수증에 코드가 있어요. pay_ 또는 sub_로 시작해요."), center = true)
         val shape = RoundedCornerShape(22.dp)
         Box(
             Modifier.padding(top = 24.dp).fillMaxWidth().height(64.dp).clip(shape).background(c.surface).border(1.dp, c.inputBorder, shape).padding(horizontal = 18.dp),
@@ -678,9 +679,9 @@ private fun PayPage(state: Plans.State) {
             TextLink(tr("Pick another plan", "다른 요금제 고르기"), Plans::back, Modifier.padding(top = 2.dp))
         },
     ) {
-        EyeCursor(EyeMood.THINK, Modifier.size(104.dp), glow = c.dark)
+        EyeCursor(EyeMood.THINK, Modifier.size(104.dp))
         Spacer(Modifier.height(14.dp))
-        Headline(tr("Waiting for your payment", "결제를 기다리고 있어요"), Modifier.semantics { heading() })
+        Headline(tr("Waiting for your payment", "결제를 기다리고 있어요"), Modifier.semantics { heading() }, center = true)
         Sub(
             if (state.pick.pack) {
                 tr("You pay in your browser. The moment it's through, your tasks are here by themselves.", "결제는 브라우저에서 해요. 끝나는 즉시 작업이 여기에 저절로 생겨요.")
@@ -689,7 +690,7 @@ private fun PayPage(state: Plans.State) {
                     "You pay in your browser. The moment it's through, ${state.pick.planName} switches on here by itself.",
                     "결제는 브라우저에서 해요. 끝나는 즉시 여기서 ${state.pick.planName}가 저절로 켜져요.",
                 )
-            },
+            }, center = true
         )
     }
 }
@@ -711,21 +712,21 @@ private fun DonePage(state: Plans.State) {
                 }
             },
         ) {
-            EyeCursor(EyeMood.HAPPY, Modifier.enter(0, rise = 34.dp).size(120.dp), glow = c.dark)
+            EyeCursor(EyeMood.HAPPY, Modifier.enter(0, rise = 34.dp).size(120.dp))
             Spacer(Modifier.height(16.dp))
-            Headline(if (state.restored) tr("Welcome back!", "다시 만나 반가워요!") else PlanWords.started(state.pick), Modifier.enter(1).semantics { heading() })
+            Headline(if (state.restored) tr("Welcome back!", "다시 만나 반가워요!") else PlanWords.started(state.pick), Modifier.enter(1).semantics { heading() }, center = true)
             Sub(
                 when {
                     !state.ownAi -> tr("One thing left: your own free key from Google. We get it together.", "하나만 남았어요. Google의 내 무료 키예요. 같이 받아요.")
                     state.pick.pro -> tr("Nothing to set up. Just tell me what you need.", "설정할 건 없어요. 필요한 걸 말해 주세요.")
                     else -> tr("Save as many shortcuts and routines as you like.", "바로 하기와 루틴을 원하는 만큼 저장하세요.")
                 },
-                Modifier.enter(2),
+                Modifier.enter(2), center = true
             )
             if (state.otherOnWeb) {
                 Sub(
                     tr("Your old subscription still renews. End it with the link in its receipt, so you don't pay twice.", "이전 구독이 아직 갱신돼요. 두 번 내지 않도록 그 영수증의 링크에서 해지해 주세요."),
-                    Modifier.enter(3).padding(top = 10.dp),
+                    Modifier.enter(3).padding(top = 10.dp), center = true
                 )
             } else if (state.otherRenews) {
                 Told(
@@ -736,11 +737,10 @@ private fun DonePage(state: Plans.State) {
                 Sub(
                     if (state.pick.pack) tr("Keep the receipt from your mail: its code brings what is left to your next phone.", "메일로 온 영수증을 보관하세요. 그 안의 코드로 남은 작업을 다음 폰에서도 쓸 수 있어요.")
                     else tr("Keep the receipt from your mail: its code brings the plan to your next phone.", "메일로 온 영수증을 보관하세요. 그 안의 코드로 다음 폰에서도 요금제를 쓸 수 있어요."),
-                    Modifier.enter(3).padding(top = 10.dp),
+                    Modifier.enter(3).padding(top = 10.dp), center = true
                 )
             }
         }
-        Confetti(Modifier.fillMaxSize())
     }
 }
 
@@ -750,7 +750,7 @@ private fun Told(text: String, link: String, onClick: () -> Unit) {
     val c = pu
     val shape = RoundedCornerShape(20.dp)
     Column(
-        Modifier.enter(3).padding(top = 22.dp).fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp),
+        Modifier.enter(3).padding(top = 22.dp).fillMaxWidth().pane(shape).padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(text, fontSize = 14.5.sp, lineHeight = 20.sp, color = c.text, textAlign = TextAlign.Center)

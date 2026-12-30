@@ -104,7 +104,7 @@ private const val FLICK_DP_PER_S = 650f
 private val ARROW = 28.dp
 private val ArrowInk = Color(0xD9111111)
 private val ArrowLine = Color(0x33FFFFFF)
-private val JoyrideBlue = Color(0xFF347AFF)
+private val JoyrideBlue = Color(0xFF2C6BF2)
 private val DotIdle = Color(0x66FFFFFF)
 
 /** The card's hold-and-swipe state. The gesture writes it; the card reads it (also from another window). */

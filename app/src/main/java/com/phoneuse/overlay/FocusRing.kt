@@ -34,8 +34,8 @@ import kotlinx.coroutines.launch
  */
 data class FocusBox(val id: Long, val bounds: Bounds, val leaving: Boolean = false)
 
-private val RingBlue = Color(0xFF347AFF)
-private val RingGlow = Color(0xFF67B3FF)
+private val RingBlue = Color(0xFF2C6BF2)
+private val RingGlow = Color(0xFF8DB6FF)
 
 /**
  * Draws [box]: the outline draws itself around the thing (about half a second) while it settles from a little larger,

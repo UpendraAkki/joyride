@@ -136,6 +136,7 @@ import com.phoneuse.ui.paywall.PlansOverlay
 import com.phoneuse.ui.setup.ControlSheet
 import com.phoneuse.ui.setup.KeySheet
 import com.phoneuse.ui.setup.SetupScreen
+import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.PuIcons
@@ -851,7 +852,7 @@ private fun AppRoot(
 
     val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+    BoxWithConstraints(Modifier.fillMaxSize().skyBackdrop()) {
         val wide = maxWidth >= WIDE
         val chatColumn = FoldLayoutPolicy.chatColumnDp(maxWidth.value.toInt()).dp
         val fold = FoldLayoutPolicy.decide(
@@ -1053,7 +1054,7 @@ private fun AppRoot(
                 )
                 when {
                     fold.mode == FoldMode.TWO_PANE -> Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.width(LIST_RAIL).fillMaxHeight().background(c.surface)) {
+                        Box(Modifier.width(LIST_RAIL).fillMaxHeight().background(c.surface.copy(alpha = 0.55f))) {
                             drawer(Modifier.fillMaxWidth())
                         }
                         Box(Modifier.width(1.dp).fillMaxHeight().background(c.line))
@@ -1081,7 +1082,7 @@ private fun AppRoot(
                         @Composable
                         fun panes() = Row(Modifier.fillMaxSize()) {
                             if (fold.listRail) {
-                                Box(Modifier.width(LIST_RAIL).fillMaxHeight().background(c.surface)) {
+                                Box(Modifier.width(LIST_RAIL).fillMaxHeight().background(c.surface.copy(alpha = 0.55f))) {
                                     drawer(Modifier.fillMaxWidth())
                                 }
                                 Box(Modifier.width(1.dp).fillMaxHeight().background(c.line))
@@ -1095,7 +1096,7 @@ private fun AppRoot(
                         if (fold.listRail) panes() else withDrawer { panes() }
                     }
                     else -> withDrawer {
-                        Box(Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(topInsets)) {
+                        Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets)) {
                             // Board UnfoldedSplit: a small window beside the app being operated shows the progress only.
                             val layout = if (fold.mode == FoldMode.SPLIT_PROGRESS) ChatPaneLayout.PROGRESS else ChatPaneLayout.NORMAL
                             chatPane(true, Modifier.fillMaxSize(), layout, current to draftState)
@@ -1119,7 +1120,7 @@ private fun AppRoot(
         AlertDialog(
             onDismissRequest = ::close,
             containerColor = c.surface,
-            title = { Text(tr("Sorry, I stopped last time", "지난번에 갑자기 멈췄어요. 죄송해요"), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text) },
+            title = { Text(tr("Sorry, I stopped last time", "지난번에 갑자기 멈췄어요. 죄송해요"), fontSize = 19.sp, fontWeight = FontWeight.Medium, color = c.text) },
             text = {
                 Text(
                     tr(

@@ -19,7 +19,7 @@ import com.phoneuse.ui.theme.pu
 fun PermissionCardView(card: PermissionCard, onAction: (CardAction) -> Unit, modifier: Modifier = Modifier) {
     val c = pu
     CardBox(modifier, label = tr("${card.label} permission request", "${card.label} 권한 요청")) {
-        Text(tr("${card.label} permission needed", "${card.label} 권한이 필요해요"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text(tr("${card.label} permission needed", "${card.label} 권한이 필요해요"), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text)
         Text(
             when (card.settings) {
                 PermissionCard.SETTINGS_NOTIFICATION_LISTENER ->

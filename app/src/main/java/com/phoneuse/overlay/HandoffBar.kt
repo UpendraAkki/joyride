@@ -60,7 +60,7 @@ internal fun HandoffBar(
     onStop: () -> Unit,
 ) {
     val c = pu
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(28.dp)
     var expanded by remember(card.id) { mutableStateOf(false) }
     // TalkBack repeats a live region whenever it changes, so the reason stops being one once the user opens it.
     var opened by remember(card.id) { mutableStateOf(false) }
@@ -82,7 +82,7 @@ internal fun HandoffBar(
             .clip(shape)
             .background(c.surface)
             .border(1.dp, c.line, shape)
-            .padding(4.dp)
+            .padding(8.dp)
             .verticalScroll(panelScroll),
     ) {
         key(card.id) {

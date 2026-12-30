@@ -413,7 +413,7 @@ private fun KeyBox(preview: String?, page: KeyPage, draft: String, onDraft: (Str
             enter = slideInHorizontally(Motion.card(IntOffset.VisibilityThreshold)) { it * 2 } + fadeIn(Motion.fade()),
             exit = fadeOut(Motion.fadeOut()),
         ) {
-            EyeCursor(if (page == KeyPage.SAVED) EyeMood.HAPPY else EyeMood.FOCUS, Modifier.size(58.dp), glow = c.dark)
+            EyeCursor(if (page == KeyPage.SAVED) EyeMood.HAPPY else EyeMood.FOCUS, Modifier.size(58.dp))
         }
     }
 }
@@ -437,12 +437,12 @@ private fun StepLine(n: Int, text: String, at: Int) {
                 if (ticked) {
                     Icon(PuIcons.Check, tr("Done", "완료"), tint = c.surface, modifier = Modifier.size(18.dp))
                 } else {
-                    Text("$n", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (now) c.surface else c.text2)
+                    Text("$n", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (now) c.surface else c.text2)
                 }
             }
         }
         Spacer(Modifier.width(13.dp))
-        Text(text, Modifier.weight(1f), fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = if (now) FontWeight.SemiBold else FontWeight.Normal, color = ink)
+        Text(text, Modifier.weight(1f), fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = if (now) FontWeight.Medium else FontWeight.Normal, color = ink)
     }
 }
 

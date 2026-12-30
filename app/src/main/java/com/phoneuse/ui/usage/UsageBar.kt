@@ -7,8 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +52,7 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.plans.Plans
 import com.phoneuse.stats.Why
 import com.phoneuse.ui.paywall.SkipKeyButton
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.pu
@@ -154,7 +153,7 @@ fun UsagePill(onClick: () -> Unit, modifier: Modifier = Modifier) {
         val shown = remember { arrayOfNulls<UsageMeter>(1) }
         meter?.let { shown[0] = it }
         val m = shown[0] ?: return@AnimatedVisibility
-        val shape = RoundedCornerShape(18.dp)
+        val shape = RoundedCornerShape(24.dp)
         val said = UsageWords.title(m)
         // 48dp to touch, 36dp to see.
         Box(
@@ -166,7 +165,7 @@ fun UsagePill(onClick: () -> Unit, modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Row(
-                Modifier.height(36.dp).clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(horizontal = 13.dp),
+                Modifier.height(36.dp).pane(shape).padding(horizontal = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (m.fraction != null) {
@@ -185,10 +184,10 @@ fun UsageCard(meter: UsageMeter, modifier: Modifier = Modifier, onAddKey: (() ->
     val c = pu
     val shape = RoundedCornerShape(24.dp)
     Column(
-        modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(20.dp),
+        modifier.fillMaxWidth().pane(shape).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(UsageWords.title(meter), fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp, color = c.text)
+        Text(UsageWords.title(meter), fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp, color = c.text)
         if (meter.fraction != null) UsageBar(meter, Modifier.fillMaxWidth(), height = 12.dp)
         UsageWords.sub(meter, System.currentTimeMillis(), ZoneId.systemDefault())?.let {
             Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)

@@ -37,7 +37,7 @@ fun ParcelCardView(card: ParcelCard, onAction: (CardAction) -> Unit, modifier: M
     val stageText = stage?.label() ?: card.status
     CardBox(modifier, label = tr("Delivery status: ${card.title}, $stageText", "배송 상태: ${card.title}, $stageText")) {
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
-            Text(card.title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1)
+            Text(card.title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1)
             val sub = card.source?.takeIf { it.isNotBlank() } ?: listOfNotNull(card.carrier, card.tracking).joinToString(" ").takeIf { it.isNotBlank() }
             sub?.let { Text(it, fontSize = 12.5.sp, color = c.textSub, maxLines = 1) }
         }
@@ -57,7 +57,7 @@ fun ParcelCardView(card: ParcelCard, onAction: (CardAction) -> Unit, modifier: M
                     if (i == current && stage != null) stage.label() else s.label(),
                     Modifier.weight(1f),
                     fontSize = 11.5.sp,
-                    fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (i == current) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (i == current) c.accentText else c.textSub,
                     textAlign = if (i == BAR.lastIndex) TextAlign.End else TextAlign.Start,
                 )

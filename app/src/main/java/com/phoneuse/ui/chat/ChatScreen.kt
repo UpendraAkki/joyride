@@ -199,7 +199,7 @@ fun ChatScreen(
     }
 
     val progress = layout == ChatPaneLayout.PROGRESS
-    Column(modifier.fillMaxSize().background(c.bg)) {
+    Column(modifier.fillMaxSize()) {
         if (progress) {
             ProgressHeader(onStop = { vm.stop() })
         } else {
@@ -389,7 +389,7 @@ private fun TopBar(title: String?, showMenuButton: Boolean, onMenu: () -> Unit, 
             Text(
                 title.ifBlank { tr("New chat", "새 대화") },
                 Modifier.weight(1f).padding(horizontal = 8.dp),
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center,
+                fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             IconBtn(PuIcons.Plus, tr("New chat", "새 대화"), onNewChat)
@@ -407,7 +407,7 @@ private fun ProgressHeader(onStop: () -> Unit) {
     ) {
         AgentDot()
         Spacer(Modifier.width(10.dp))
-        Text(tr("Operating another app", "다른 앱 조작 중"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1)
+        Text(tr("Operating another app", "다른 앱 조작 중"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1)
         Row(
             Modifier
                 .heightIn(min = 48.dp)

@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -383,13 +384,13 @@ private fun lifecycleOf(context: Context): androidx.lifecycle.LifecycleOwner? {
 }
 
 @Composable
-internal fun Headline(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.fillMaxWidth().semantics { heading() }, style = DisplayStyle, fontSize = 34.sp, lineHeight = 39.sp, color = pu.text)
+internal fun Headline(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
+    Text(text, modifier.fillMaxWidth().semantics { heading() }, style = DisplayStyle, fontSize = 34.sp, lineHeight = 39.sp, color = pu.text, textAlign = if (center) TextAlign.Center else TextAlign.Start)
 }
 
 @Composable
-internal fun Sub(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.fillMaxWidth().padding(top = 8.dp), fontSize = 17.sp, lineHeight = 24.sp, color = pu.textSub)
+internal fun Sub(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
+    Text(text, modifier.fillMaxWidth().padding(top = 8.dp), fontSize = 17.sp, lineHeight = 24.sp, color = pu.textSub, textAlign = if (center) TextAlign.Center else TextAlign.Start)
 }
 
 /** What control is used for: what is read, when, where it goes, and what always waits for the person. */

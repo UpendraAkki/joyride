@@ -85,7 +85,7 @@ fun ResultsCardView(card: ResultsCard, onAction: (CardAction) -> Unit, modifier:
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(item.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                        Text(item.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text)
                         item.subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = c.textSub) }
                         item.meta?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.5.sp, color = c.text) }
                     }
@@ -132,13 +132,13 @@ fun DraftCardView(card: DraftCard, onAction: (CardAction) -> Unit, modifier: Mod
                         listOfNotNull(channel, card.to?.takeIf { it.isNotBlank() }).joinToString(" · "),
                         Modifier.weight(1f),
                         fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = c.textSub,
                     )
                     Text(tr("${card.body.codePointCount(0, card.body.length)} chars", "${card.body.codePointCount(0, card.body.length)}자"), fontSize = 12.sp, color = c.textSub)
                 }
                 card.subject?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                    Text(it, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text)
                 }
                 Text(card.body, fontSize = 15.sp, lineHeight = 25.5.sp, color = c.text)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -212,7 +212,7 @@ private fun DigestGroupBox(group: DigestGroup, onAction: (CardAction) -> Unit) {
             "${group.label} · ${group.items.size}",
             Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
             fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = labelColor,
         )
         group.items.forEachIndexed { index, item ->
@@ -254,7 +254,7 @@ fun StatCardView(card: StatCard, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(card.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
-                Text(card.value, style = MonoStyle, fontSize = 30.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp, color = c.text)
+                Text(card.value, style = MonoStyle, fontSize = 30.sp, lineHeight = 33.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp, color = c.text)
             }
             card.delta?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MonoStyle, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText, textAlign = TextAlign.End)

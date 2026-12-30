@@ -119,7 +119,7 @@ private fun dot(density: Float, color: Int): Bitmap {
 /** The boards' `.cap`: a small bold grey section label. */
 @Composable
 internal fun Cap(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.padding(start = 2.dp, top = 4.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = pu.textSub)
+    Text(text, modifier.padding(start = 2.dp, top = 4.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = pu.textSub)
 }
 
 /** The boards' `.chip` (34dp, filled when on). */
@@ -156,7 +156,7 @@ internal fun Steps(steps: List<RoutineStep>) {
         steps.forEachIndexed { i, s ->
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(pu.bubble), contentAlignment = Alignment.Center) {
-                    Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = pu.text)
+                    Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = pu.text)
                 }
                 Text(s.text, Modifier.padding(start = 10.dp).weight(1f), fontSize = 14.sp, color = pu.text)
                 if (s.device) Text(tr("Phone action", "폰 조작"), fontSize = 12.sp, color = pu.textSub)

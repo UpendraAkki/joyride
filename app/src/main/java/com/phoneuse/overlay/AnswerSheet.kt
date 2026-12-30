@@ -234,7 +234,7 @@ private fun AnswerPill(
     )
     val alpha by animateFloatAsState(if (faded) 0.35f else 1f, tween(160), label = "fade")
     val (bg, fg) = when {
-        chosen -> Color(0xFF347AFF) to Color.White
+        chosen -> Color(0xFF2C6BF2) to Color.White
         kind == PillKind.LIGHT -> Color.White to Color.Black
         kind == PillKind.DANGER -> Color.White to Color(0xFFB4232A)
         else -> BubbleInk to Color.White
@@ -274,7 +274,7 @@ private fun AnswerPill(
             fontSize = 16.sp,
             lineHeight = 20.sp,
             fontFamily = AppFont,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             textAlign = if (lead != null) TextAlign.Start else TextAlign.Center,
             maxLines = 3,
         )
@@ -287,7 +287,7 @@ private fun AnswerPill(
  */
 @Composable
 private fun Facts(copy: ConfirmCopy) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(26.dp)
     val scroll = rememberScrollState()
     val to = copy.to
     Column(
@@ -301,7 +301,7 @@ private fun Facts(copy: ConfirmCopy) {
             .border(1.dp, Color(0x26FFFFFF), shape)
             .fadeWhileMore(scroll, BubbleInk)
             .verticalScroll(scroll)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (to != null) {
@@ -310,14 +310,14 @@ private fun Facts(copy: ConfirmCopy) {
             // A text message's note only names the person once more.
             copy.note?.takeIf { to !in it }?.let { Text(it, color = Color(0xB3FFFFFF), fontSize = 14.sp, lineHeight = 19.sp, fontFamily = AppFont) }
         } else {
-            Text(copy.kicker.uppercase(), color = FactsBlue, fontSize = 11.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold, fontFamily = AppFont)
+            Text(copy.kicker, color = FactsBlue, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, fontFamily = AppFont)
             (copy.details + listOfNotNull(copy.note)).filter { it.isNotBlank() }
-                .forEach { Text(it, color = Color.White, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = AppFont) }
+                .forEach { Text(it, color = Color.White, fontSize = 16.sp, lineHeight = 22.sp, fontFamily = AppFont) }
         }
     }
 }
 
-private val FactsBlue = Color(0xFF67B3FF)
+private val FactsBlue = Color(0xFF8DB6FF)
 
 /** About eight lines of a message; more of it scrolls. */
 private val FACTS_MAX = 260.dp

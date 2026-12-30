@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +40,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.phoneuse.i18n.tr
 import com.phoneuse.stats.Stats
 import com.phoneuse.ui.settings.PrivacyPage
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PuButton
@@ -75,7 +75,7 @@ private fun PrivacyOver(onClose: () -> Unit) {
     val textSize = LocalDensity.current
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         CompositionLocalProvider(LocalDensity provides textSize) {
-            Box(Modifier.fillMaxSize().background(pu.bg).systemBarsPadding()) { PrivacyPage(onClose) }
+            Box(Modifier.fillMaxSize().skyBackdrop().systemBarsPadding()) { PrivacyPage(onClose) }
         }
     }
 }
@@ -93,8 +93,8 @@ internal fun CountingQuestion(modifier: Modifier = Modifier) {
     }
     AnimatedVisibility(open, modifier, exit = fadeOut(Motion.fadeOut()) + shrinkVertically(Motion.card(IntSize.VisibilityThreshold))) {
         val shape = RoundedCornerShape(24.dp)
-        Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(18.dp)) {
-            Text(tr("May I count steps like “first task done”?", "“첫 작업 완료” 같은 단계를 세어도 될까요?"), fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Column(Modifier.fillMaxWidth().pane(shape).padding(18.dp)) {
+            Text(tr("May I count steps like “first task done”?", "“첫 작업 완료” 같은 단계를 세어도 될까요?"), fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = c.text)
             Text(
                 tr(
                     "They go to Google Analytics with your phone's model and country, so we see what to fix. Never your screen or your words. You can change it in Settings › Privacy.",

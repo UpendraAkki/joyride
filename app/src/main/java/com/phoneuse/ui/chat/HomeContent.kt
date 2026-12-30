@@ -2,12 +2,9 @@ package com.phoneuse.ui.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,24 +14,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -54,6 +45,7 @@ import com.phoneuse.today.TodayKind
 import com.phoneuse.today.TodayLayout
 import com.phoneuse.today.TodayTile
 import com.phoneuse.ui.home.NudgeCards
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.DisplayStyle
 import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
@@ -198,7 +190,7 @@ fun HomeContent(
                 val trial = rememberUsageMeter()?.plan == UsageMeter.Plan.FREE_TASKS
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     (if (trial) DEMOS else SUGGESTIONS).forEachIndexed { i, qa ->
-                        TaskCard(qa, TASK_COLORS[i % TASK_COLORS.size], Modifier.enter(i + 3)) { onRun(qa) }
+                        TaskCard(qa, Modifier.enter(i + 3)) { onRun(qa) }
                     }
                 }
             }
@@ -277,56 +269,44 @@ internal val SUGGESTIONS get() = listOf(
     ),
 )
 
-/** Each task sits on one of the logo sheet's colours. */
-internal val TASK_COLORS = listOf(Color(0xFF347AFF), Color(0xFF5C4CDB), Color(0xFF0F9D63))
-
 /** The cursor says hi, and the one question the home asks. */
 @Composable
 private fun HomeHello(face: Dp) {
     val c = pu
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (face > 0.dp) EyeCursor(EyeMood.IDLE, Modifier.enter(0, rise = 28.dp).size(face), glow = c.dark, label = tr("DoThis bot saying hi", "인사하는 DoThis bot"))
+        if (face > 0.dp) EyeCursor(EyeMood.IDLE, Modifier.enter(0, rise = 28.dp).size(face), label = tr("DoThis bot saying hi", "인사하는 DoThis bot"))
         Text(
             tr("What can I do for you?", "뭘 해 드릴까요?"),
             Modifier.enter(1).padding(top = 10.dp).semantics { heading() },
-            style = DisplayStyle, fontSize = 31.sp, lineHeight = 37.sp, color = c.text, textAlign = TextAlign.Center,
+            style = DisplayStyle, fontSize = 34.sp, lineHeight = 39.sp, color = c.text, textAlign = TextAlign.Center,
         )
         Text(
             tr("Tap one and watch me do it, or just tell me.", "하나를 누르면 바로 해 드려요. 말로 시켜도 돼요."),
             Modifier.enter(2).padding(top = 6.dp, start = 20.dp, end = 20.dp),
-            fontSize = 15.5.sp, lineHeight = 22.sp, color = c.textSub, textAlign = TextAlign.Center,
+            fontSize = 17.sp, lineHeight = 24.sp, color = c.textSub, textAlign = TextAlign.Center,
         )
     }
 }
 
-/** One task to start: what it is, what the bot will do, and a play sign that says a tap is all it takes. */
+/** One task to start with a tap: what it is, and what the bot will do. */
 @Composable
-internal fun TaskCard(qa: QuickAction, tile: Color, modifier: Modifier = Modifier, busy: Boolean = false, onClick: () -> Unit) {
+internal fun TaskCard(qa: QuickAction, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = pu
-    val shape = RoundedCornerShape(24.dp)
     val touch = remember { MutableInteractionSource() }
     Row(
         modifier
             .fillMaxWidth()
-            .squeeze(touch)
+            .squeeze(touch, 0.98f)
             .heightIn(min = 76.dp)
-            .clip(shape)
-            .background(c.surface)
-            .border(1.dp, c.line, shape)
+            .pane(RoundedCornerShape(26.dp))
             .clickable(touch, LocalIndication.current, role = Role.Button, onClickLabel = tr("Start this task", "이 작업 시작"), onClick = onClick)
-            .padding(12.dp),
+            .padding(horizontal = 20.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(50.dp).clip(RoundedCornerShape(17.dp)).background(tile), contentAlignment = Alignment.Center) {
-            Icon(qa.icon(), null, tint = Color.White, modifier = Modifier.size(25.dp))
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(qa.label, fontSize = 16.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-            if (qa.note.isNotEmpty()) Text(qa.note, Modifier.padding(top = 2.dp), fontSize = 13.5.sp, lineHeight = 18.sp, color = c.textSub)
-        }
-        Box(Modifier.size(34.dp).clip(CircleShape).background(c.accentSoft), contentAlignment = Alignment.Center) {
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp)
-            else Icon(PuIcons.Play, null, tint = c.accent, modifier = Modifier.size(17.dp))
+        Icon(qa.icon(), null, tint = c.accent, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(qa.label, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = c.text)
+            if (qa.note.isNotEmpty()) Text(qa.note, Modifier.padding(top = 2.dp), fontSize = 15.sp, lineHeight = 20.sp, color = c.textSub)
         }
     }
 }

@@ -186,7 +186,7 @@ private fun SourcesSheet(summary: SearchSummary, onCardAction: (CardAction) -> U
 
 @Composable
 private fun SheetTitle(text: String) {
-    Text(text, Modifier.semantics { heading() }.padding(start = 4.dp, bottom = 6.dp), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = pu.text)
+    Text(text, Modifier.semantics { heading() }.padding(start = 4.dp, bottom = 6.dp), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = pu.text)
 }
 
 @Composable

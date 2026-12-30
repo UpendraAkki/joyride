@@ -759,7 +759,7 @@ object PointMode {
                     true
                 },
         ) {
-            EyeCursor(if (thinking) EyeMood.THINK else m, Modifier.size(CURSOR_DP.dp), press = { press }, glow = true, calm = true)
+            EyeCursor(if (thinking) EyeMood.THINK else m, Modifier.size(CURSOR_DP.dp), press = { press }, glow = true)
         }
     }
 
@@ -859,7 +859,7 @@ object PointMode {
                 // The arrows straddle the card's edges (centres 2 dp outside), so they fit in the reserved room: the
                 // window draws nothing beyond its bounds.
                 arrowOutset = (-12).dp,
-                dotColor = { i -> if (list.getOrNull(i)?.mine == true) Color(0x99347AFF) else Color(0x66FFFFFF) },
+                dotColor = { i -> if (list.getOrNull(i)?.mine == true) Color(0x992C6BF2) else Color(0x66FFFFFF) },
                 footer = {
                     if (thinking && index == list.size - 1) {
                         Text("…", Modifier.padding(start = 12.dp, top = 2.dp), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -870,7 +870,7 @@ object PointMode {
                     f.text.ifEmpty { " " },
                     maxLines = 8,
                     fontSize = 15.sp,
-                    container = if (f.mine) Color(0xFF347AFF) else BubbleInk,
+                    container = if (f.mine) Color(0xFF2C6BF2) else BubbleInk,
                     animateSize = true,
                     reveal = if (f.typeIn) com.phoneuse.ui.theme.Reveal(f.index) else null,
                 )
@@ -965,7 +965,7 @@ object PointMode {
                             if (f.isFocused) wantKeyboard = true
                         },
                         textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = AppFont),
-                        cursorBrush = SolidColor(Color(0xFF67B3FF)),
+                        cursorBrush = SolidColor(Color(0xFF8DB6FF)),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { send() }),

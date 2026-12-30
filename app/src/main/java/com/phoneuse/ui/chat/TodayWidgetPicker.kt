@@ -96,7 +96,7 @@ internal fun TodayWidgetPicker(layout: TodayLayout, onDismiss: () -> Unit, onPic
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     tr("Widgets", "위젯"), Modifier.weight(1f).semantics { heading() },
-                    fontSize = 24.sp, fontWeight = FontWeight.Bold, color = pu.text,
+                    fontSize = 24.sp, fontWeight = FontWeight.Medium, color = pu.text,
                 )
                 IconBtn(PuIcons.Close, tr("Close widget picker", "위젯 선택 닫기"), onDismiss)
             }
@@ -151,7 +151,7 @@ private fun KindRow(kind: TodayKind, open: Boolean, onClick: () -> Unit) {
         Box(Modifier.size(34.dp).background(pu.chip, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = pu.textSub)
         }
-        Text(kind.displayName(), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = pu.text)
+        Text(kind.displayName(), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = pu.text)
         Icon(if (open) PuIcons.ChevronUp else PuIcons.ChevronDown, null, Modifier.size(16.dp), tint = pu.textSub)
     }
 }

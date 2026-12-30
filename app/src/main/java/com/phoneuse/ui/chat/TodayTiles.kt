@@ -1,7 +1,6 @@
 package com.phoneuse.ui.chat
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.i18n.tr
 import com.phoneuse.today.TodaySummary
 import com.phoneuse.today.TodayTile
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.understand.Money
@@ -68,7 +68,7 @@ private fun ParcelTile(t: TodayTile.Parcels, height: Int, onClick: (() -> Unit)?
             TileLabel(tr("Parcels", "택배"), Modifier.weight(1f))
             Text(tr("${t.count}", "${t.count}개"), style = MonoStyle, fontSize = 12.5.sp, lineHeight = 16.sp, color = c.textSub)
         }
-        Text(t.line, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = c.text,
+        Text(t.line, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = c.text,
             maxLines = if (height > 1) 3 else 2, overflow = TextOverflow.Ellipsis)
         val current = BAR_STAGES.indexOf(t.stage).takeIf { it >= 0 } ?: if (t.stage == ParcelStage.PICKUP_READY) BAR_STAGES.lastIndex else -1
         if (current >= 0) {
@@ -202,9 +202,9 @@ private fun Tile(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = pu
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
-        modifier.clip(shape).background(c.surface).border(1.dp, c.line, shape)
+        modifier.pane(shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(gap.dp),
