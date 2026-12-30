@@ -56,8 +56,8 @@ object VoicePacks {
     private const val VAD_BYTES = 1_936_861L
     private const val VAD_SHA = "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
     private const val LANGUAGES = "tinylid.bin"
-    private const val LANGUAGES_BYTES = 3_878_012L
-    private const val LANGUAGES_SHA = "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79"
+    private const val LANGUAGES_BYTES = 3_877_996L
+    private const val LANGUAGES_SHA = "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"
 
     val ALL = listOf(
         VoicePack("en-ru-uk", 33_400_935, "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", "en ru uk"),

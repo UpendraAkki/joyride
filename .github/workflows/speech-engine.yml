@@ -5,7 +5,7 @@ name: Speech engine
 on:
   push:
     branches: ['feat/**']
-    paths: ['native/speech/**', '.github/workflows/speech-engine.yml']
+    paths: ['native/speech/**', '.github/workflows/speech-engine.yml', 'app/src/main/java/com/phoneuse/voice/VoicePacks.kt']
   workflow_dispatch:
 
 concurrency:
@@ -42,6 +42,14 @@ jobs:
             native/speech/bench-android
           if-no-files-found: error
           retention-days: 14
+
+  # A wrong hash makes the app throw away each download, silently.
+  downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 native/speech/bench/check_downloads.py app/src/main/java/com/phoneuse/voice/VoicePacks.kt
 
   recordings:
     runs-on: ubuntu-latest
