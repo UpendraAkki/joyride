@@ -343,10 +343,10 @@ object VoicePacks {
         }
     }
 
-    /** Beyond [MOST] models, those for languages they neither chose nor spoke last give their space back. */
+    /** Beyond [MOST] models, those for languages they neither chose nor ever spoke give their space back. */
     private fun tidy(fresh: List<VoicePack>) {
         val here = ALL.filter(::isHere)
-        val used = (chosen() + listOfNotNull(now())).mapNotNull { packFor(it)?.pack } + fresh
+        val used = (chosen() + heardBefore() + listOfNotNull(now())).mapNotNull { packFor(it)?.pack } + fresh
         here.filterNot { it in used }.take(maxOf(here.size - MOST, 0)).forEach(::drop)
     }
 
