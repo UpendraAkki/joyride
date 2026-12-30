@@ -191,7 +191,7 @@ private fun ToolTile(tool: DrawerTool, modifier: Modifier = Modifier) {
     Column(
         modifier
             .squeeze(touch)
-            .height(84.dp)
+            .height(92.dp)
             .clip(shape)
             .background(c.sunken)
             .clickable(touch, LocalIndication.current, role = Role.Button, onClick = tool.onClick)

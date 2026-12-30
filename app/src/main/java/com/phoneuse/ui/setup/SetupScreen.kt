@@ -131,6 +131,7 @@ import com.phoneuse.ui.theme.BigButton
 import com.phoneuse.ui.theme.BubbleInk
 import com.phoneuse.ui.theme.CursorPose
 import com.phoneuse.ui.theme.DisplayStyle
+import com.phoneuse.ui.theme.UnderStyle
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.Sky
 import com.phoneuse.ui.theme.TextLink
@@ -735,7 +736,7 @@ private fun FilmEnd(stage: Stage, film: Film?, above: Dp, below: Dp, onNext: () 
                 )
                 Text(
                     tr("Works in the apps you already have.", "이미 쓰고 있는 앱에서 그대로 돼요."),
-                    Modifier.padding(top = 10.dp), fontSize = 17.sp, lineHeight = 24.sp, color = c.textSub, textAlign = TextAlign.Center,
+                    Modifier.padding(top = 10.dp), style = UnderStyle, fontSize = 17.sp, lineHeight = 24.sp, color = c.textSub, textAlign = TextAlign.Center,
                 )
             }
             Spacer(Modifier.height(if (short) 14.dp else 28.dp))
@@ -1044,4 +1045,4 @@ private fun DonePage(onTalk: () -> Unit, onLook: () -> Unit) {
 }
 
 @Composable
-private fun Quiet(text: String) = Text(text, Modifier.padding(top = 8.dp), fontSize = 17.sp, lineHeight = 24.sp, color = pu.textSub, textAlign = TextAlign.Center)
+private fun Quiet(text: String) = Text(text, Modifier.padding(top = 8.dp), style = UnderStyle, fontSize = 17.sp, lineHeight = 24.sp, color = pu.textSub, textAlign = TextAlign.Center)
