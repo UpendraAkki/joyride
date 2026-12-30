@@ -105,14 +105,15 @@ jobs:
           adb shell wm size; adb shell wm density
 
       - name: Get the app
-        timeout-minutes: 25
+        timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           until gh run download "$GITHUB_RUN_ID" -n emulator-app -D apk 2>/dev/null; do
-            done=$(gh run view "$GITHUB_RUN_ID" --json jobs -q '.jobs[] | select(.name=="build") | .conclusion')
+            # Six parts wait here at once and share one hourly allowance: ask seldom, and outlast a refusal.
+            done=$(gh run view "$GITHUB_RUN_ID" --json jobs -q '.jobs[] | select(.name=="build") | .conclusion' || true)
             case "$done" in failure|cancelled) echo "The build failed."; exit 1;; esac
-            sleep 6
+            sleep 25
           done
 
       - name: Walk through the app
