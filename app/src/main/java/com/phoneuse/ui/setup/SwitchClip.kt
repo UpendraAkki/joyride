@@ -217,7 +217,7 @@ internal fun StepsClip(clip: SettingsSteps, seconds: () -> Float, still: Boolean
     val c = pu
     Column(modifier.fillMaxWidth().clearAndSetSemantics { }) {
         // The line itself, not its number: while it leaves, the steps may already be other ones, and fewer.
-        val line by remember(clip, still) { derivedStateOf { clip.lines[clip.caption(clip.moment(seconds(), still))] } }
+        val line by remember(clip, still, seconds) { derivedStateOf { clip.lines[clip.caption(clip.moment(seconds(), still))] } }
         AnimatedContent(
             line,
             Modifier.fillMaxWidth().clip(RoundedCornerShape(1.dp)),
