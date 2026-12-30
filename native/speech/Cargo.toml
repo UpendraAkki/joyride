@@ -1,0 +1,24 @@
+[package]
+name = "dothis-speech"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "speech"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Pinned past the commit that moved TinyASR from GPL-3.0 to Apache-2.0. An older one must not be used.
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84" }
+jni = { version = "0.21", default-features = false }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# Not "abort": a bug in here must end one dictation (the app then uses Android's recognizer), never the app.
+panic = "unwind"
