@@ -660,9 +660,10 @@ def every_size(sizes):
         for i in range(10):
             shot(f"{name}-demo-{i}")
             time.sleep(1.6)
-        if not find("Get started", 1) and not tap("Skip", 5):
+        # The demo is over by now, or nearly: it ends by itself.
+        if not find("Get started", 15) and not tap("Skip", 1):
             continue
-        time.sleep(2.5)
+        time.sleep(1)
         shot(f"{name}-start")
         if not tap("Get started"):
             continue
