@@ -14,6 +14,8 @@ interface ScreenFrame {
     fun rows(box: Bounds): IntArray
     /** Rows [top, bottom) of the whole screen width, as a JPEG at the usual screenshot scale. */
     fun jpeg(top: Int, bottom: Int): ByteArray?
+    /** The colour (RGB) of one pixel, which must be on the screen. */
+    fun color(x: Int, y: Int): Int = 0
     fun recycle()
 }
 
