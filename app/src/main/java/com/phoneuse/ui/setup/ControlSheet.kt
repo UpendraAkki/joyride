@@ -416,7 +416,8 @@ internal fun Sub(text: String, modifier: Modifier = Modifier, center: Boolean = 
 private fun InShort(whole: BringIntoViewRequester) {
     val c = pu
     val scope = rememberCoroutineScope()
-    val shown = with(LocalDensity.current) { 320.dp.toPx() }
+    // Its first lines, and room over them for the status bar the page scrolls under.
+    val shown = with(LocalDensity.current) { Rect(0f, -72.dp.toPx(), 1f, 240.dp.toPx()) }
     Text(
         buildAnnotatedString {
             append(tr("When you ask, I read your screen and tap for you. What I read goes to the AI you chose.", "부탁하실 때 화면을 읽고 대신 눌러요. 읽은 내용은 선택한 AI로 보내요."))
@@ -424,7 +425,7 @@ private fun InShort(whole: BringIntoViewRequester) {
             withStyle(SpanStyle(color = c.accentText)) { append(tr("Details", "자세히")) }
         },
         Modifier.clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button) { scope.launch { whole.bringIntoView(Rect(0f, 0f, 1f, shown)) } }
+            .clickable(role = Role.Button) { scope.launch { whole.bringIntoView(shown) } }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         style = UnderStyle, fontSize = 14.sp, lineHeight = 19.sp, color = c.text, textAlign = TextAlign.Center,
     )
