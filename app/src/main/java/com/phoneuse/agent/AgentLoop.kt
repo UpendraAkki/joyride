@@ -352,7 +352,7 @@ class AgentLoop(
         fun annotate(
             output: String, step: Int, action: String, screen: CompressedScreen?, from: CompressedScreen? = null,
             circling: Boolean = false, count: String? = null,
-            /** What tells the step from others (see [stepKey]), and whether the picture shows it did something. */
+            /** What tells the step from others (see keyOf), and whether the picture shows it did something. */
             key: String = action, pictureMoved: Boolean = false,
         ): String {
             val seen = screen?.let { journal.revisit(step, action, it, from, key) }.takeUnless { pictureMoved }
@@ -367,7 +367,7 @@ class AgentLoop(
         // Which picture came with it, if any. In a game or on a canvas the list of elements stays the same whatever is
         // done, so a step aimed by eye is only the same step again while the picture is the same, too.
         var look: Int? = null
-        fun stepKey(call: InputItem.FunctionCall, action: String) = if (RepeatGuard.byEye(call)) "$action#$look" else action
+        fun keyOf(call: InputItem.FunctionCall, action: String) = if (RepeatGuard.byEye(call)) "$action#$look" else action
         var deviceUsed = false
         // The run worked inside an app, instead of only opening one (see stayHonoured).
         var worked = false
@@ -964,7 +964,7 @@ class AgentLoop(
                 // A link's row shows its label and host, which different links share and one link can vary. The
                 // loop check and the journal name the link itself.
                 val journalAction = if (call.name == "open_uri") describe(call, current, chatLabel = false) else RepeatGuard.nameOf(call, description)
-                val stepKey = stepKey(call, journalAction)
+                val stepKey = keyOf(call, journalAction)
                 // The same step on the very same screen, which led to the same screen each time, is refused with
                 // its own, more precise account first.
                 if (call.name in LOOP_GUARDED) {
