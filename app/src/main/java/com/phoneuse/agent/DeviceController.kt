@@ -49,6 +49,12 @@ interface DeviceController {
 
     /** Two fingers around (x, y): spreading apart when [zoomIn] (a map or photo grows), closing in otherwise. */
     suspend fun pinch(x: Int, y: Int, zoomIn: Boolean, durationMs: Long = 400): Boolean = false
+    /** Runs [plan] with real touches, through every point of it. False when the phone or the person cut it short. */
+    suspend fun touchPath(plan: TouchPlan): Boolean = false
+
+    /** A picture for the model with nothing marked on it but a ruler in screen pixels along its top and left edges. */
+    suspend fun rulerScreenshot(): ByteArray? = screenshot()
+
     /** Fit both contacts on the live display before their actual starting points are checked. */
     fun planRotate(x: Int, y: Int, degrees: Int, spreadPx: Int? = null): TwoFingerGesture? = null
     fun planTwoFingerSwipe(x1: Int, y1: Int, x2: Int, y2: Int): TwoFingerGesture? = null

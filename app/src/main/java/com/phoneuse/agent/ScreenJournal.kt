@@ -15,21 +15,22 @@ import com.phoneuse.screen.CompressedScreen
  */
 class ScreenJournal {
     /** [screen] ignores digits (a revisit); [exact] and [from] keep them, so a counter going up is never a loop. */
-    private class Visit(val screen: Int, val step: Int, val action: String, val exact: Int, val from: Int?)
+    private class Visit(val screen: Int, val step: Int, val action: String, val key: String, val exact: Int, val from: Int?)
 
     private val visits = ArrayList<Visit>()
 
     /**
      * Records that [action] at [step] led to [screen]. Returns a note when that screen was seen before, naming
-     * the earlier steps and actions; null for a new screen.
+     * the earlier steps and actions; null for a new screen. [key]: what makes two steps the same, when [action] is
+     * too little to tell (a tap in a game, whose picture changes while its list does not).
      */
-    fun revisit(step: Int, action: String, screen: CompressedScreen, from: CompressedScreen? = null): String? {
+    fun revisit(step: Int, action: String, screen: CompressedScreen, from: CompressedScreen? = null, key: String = action): String? {
         val print = fingerprint(screen)
         val exact = exactPrint(screen)
         val fromPrint = from?.let(::exactPrint)
         val before = visits.filter { it.screen == print }
-        val same = if (fromPrint == null) emptyList() else visits.filter { it.from == fromPrint && it.action == action && it.exact == exact }
-        visits += Visit(print, step, action, exact, fromPrint)
+        val same = if (fromPrint == null) emptyList() else visits.filter { it.from == fromPrint && it.key == key && it.exact == exact }
+        visits += Visit(print, step, action, key, exact, fromPrint)
         if (before.isEmpty()) return null
         val shown = before.takeLast(MAX_NAMED).joinToString(", ") { "step ${it.step} (${it.action})" }
         val more = if (before.size > MAX_NAMED) " and ${before.size - MAX_NAMED} more" else ""
@@ -54,9 +55,9 @@ class ScreenJournal {
      * The result to give instead of running [action] on [from]: non-null once that step, taken on this same screen,
      * has [rounds] times ended on the same screen. Running it once more only goes round again.
      */
-    fun loopRefusal(action: String, from: CompressedScreen?, rounds: Int = LOOP_ROUNDS): String? {
+    fun loopRefusal(action: String, from: CompressedScreen?, rounds: Int = LOOP_ROUNDS, key: String = action): String? {
         val fromPrint = from?.let(::exactPrint) ?: return null
-        val same = visits.filter { it.from == fromPrint && it.action == action }
+        val same = visits.filter { it.from == fromPrint && it.key == key }
         if (same.size < rounds || same.map { it.exact }.distinct().size != 1) return null
         return "NOT RUN: loop. $action was already done ${same.size} times on this same screen " +
             "(steps ${same.joinToString(", ") { it.step.toString() }}) and each time led to the same screen. " +

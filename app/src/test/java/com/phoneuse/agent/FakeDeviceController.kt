@@ -86,6 +86,14 @@ class FakeDeviceController(snapshots: List<ScreenSnapshot> = emptyList()) : Devi
         return true
     }
 
+    val paths = mutableListOf<TouchPlan>()
+
+    override suspend fun touchPath(plan: TouchPlan): Boolean {
+        record("touchPath()")
+        paths += plan
+        return !failAll
+    }
+
     val gestures = mutableListOf<Pair<TwoFingerGesture, Long>>()
 
     internal var gestureEdges = snapshots.first().let { EdgeGuard.Edges(it.displayWidth, it.displayHeight, 0, 0, 0) }

@@ -148,7 +148,7 @@ class RouteRecorder {
          * a choice the user made (ask_user, hand_to_user), or a link (it can carry a number, an address or a search).
          */
         private val UNRECORDABLE = setOf(
-            "delegate", "run_route", "pinch", "rotate", "two_finger_swipe", "hand_to_user", "ask_user", "open_uri",
+            "delegate", "run_route", "pinch", "rotate", "two_finger_swipe", "touch_path", "hand_to_user", "ask_user", "open_uri",
         )
 
         private val RECORDED = setOf("tap", "long_press", "type_text", "scroll", "swipe", "press_key", "open_app")

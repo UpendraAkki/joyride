@@ -16,6 +16,35 @@ object MarkPainter {
         Color.rgb(145, 30, 180), Color.rgb(0, 128, 128), Color.rgb(170, 110, 40), Color.rgb(128, 0, 0),
     )
 
+    /**
+     * Ticks with their screen pixels along the top and left edges. The picture is smaller than the screen it shows, so a
+     * point read off the picture alone lands somewhere else.
+     */
+    fun ruler(bitmap: Bitmap, scale: Float) {
+        if (!bitmap.isMutable || scale <= 0f) return
+        val canvas = Canvas(bitmap)
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = MarkLayout.textSize(bitmap.width, bitmap.height) * 0.72f
+        }
+        val back = Paint().apply { color = Color.argb(150, 0, 0, 0) }
+        val h = text.textSize * 1.2f
+        for (at in MarkLayout.ruler((bitmap.width / scale).toInt())) {
+            val x = at * scale
+            val w = text.measureText(at.toString())
+            canvas.drawRect(x, 0f, x + w + 5f, h, back)
+            canvas.drawRect(x, 0f, x + 1.5f, h * 1.6f, text)
+            canvas.drawText(at.toString(), x + 3f, h * 0.85f, text)
+        }
+        for (at in MarkLayout.ruler((bitmap.height / scale).toInt())) {
+            val y = at * scale
+            val w = text.measureText(at.toString())
+            canvas.drawRect(0f, y, w + 5f, y + h, back)
+            canvas.drawRect(0f, y, w + 9f, y + 1.5f, text)
+            canvas.drawText(at.toString(), 2f, y + h * 0.9f, text)
+        }
+    }
+
     /** [scale]: bitmap pixels per display pixel (the shot may have been scaled down). */
     fun paint(bitmap: Bitmap, marks: List<ScreenMark>, scale: Float) {
         if (!bitmap.isMutable) return

@@ -97,4 +97,14 @@ class RepeatGuardTest {
         assertEquals("Scroll (down)" to "Scroll (up)", down to up)
         assertEquals(listOf("Open app: x", "$down — 12 times in a row", up), RepeatGuard.compact(listOf("Open app: x") + List(12) { down } + up, 10))
     }
+
+    @Test fun stepsAimedByEyeAreToldApartByTheirPlace() {
+        fun name(tool: String, args: String) = RepeatGuard.nameOf(InputItem.FunctionCall("a", tool, args), "Do")
+        assertEquals("Do (100, 200)", name("tap", """{"x":100,"y":200}"""))
+        assertEquals("Do", name("tap", """{"index":3}"""))
+        assertEquals("Do (left)", name("swipe", """{"x1":900,"y1":500,"x2":200,"y2":520}"""))
+        assertEquals("Do (up right)", name("swipe", """{"x1":200,"y1":900,"x2":800,"y2":300}"""))
+        assertTrue(RepeatGuard.byEye(InputItem.FunctionCall("a", "tap", """{"x":1,"y":2}""")))
+        assertTrue(!RepeatGuard.byEye(InputItem.FunctionCall("a", "tap", """{"index":2}""")))
+    }
 }

@@ -2,6 +2,10 @@ package com.phoneuse.agent
 
 import com.phoneuse.model.InputItem
 import com.phoneuse.screen.CompressedScreen
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.math.abs
 
 /** How often a request says to do something: "scroll 2 3 posts" is 2 to 3, "like 5 reels" is 5. */
 internal data class AskedCount(val from: Int, val to: Int) {
@@ -164,14 +168,43 @@ internal class RepeatGuard(request: String) {
         /** Screens one post may take. */
         const val TALL = 3
 
-        private val DIRECTION = Regex("\"direction\"\\s*:\\s*\"(\\w+)\"")
+        private fun args(call: InputItem.FunctionCall): JsonObject? =
+            runCatching { Json.parseToJsonElement(call.argumentsJson) as? JsonObject }.getOrNull()
 
-        /** The step as the loop checks and the pilot read it: [description] with the way it went, so up is not down. */
+        private fun JsonObject.number(key: String): Int? = (this[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt()
+
+        /** The step as the loop checks and the pilot read it: [description] with its way or its place, so up is not down. */
         fun nameOf(call: InputItem.FunctionCall, description: String): String {
-            if (call.name != "scroll" && call.name != "swipe") return description
-            val way = DIRECTION.find(call.argumentsJson)?.groupValues?.get(1) ?: return description
-            return "$description ($way)"
+            val args = args(call) ?: return description
+            val detail = when (call.name) {
+                "scroll" -> (args["direction"] as? JsonPrimitive)?.content
+                "pinch" -> (args["zoom"] as? JsonPrimitive)?.content
+                "swipe" -> way(args)
+                "tap", "long_press" -> if (args.number("index") == null && args.number("x") != null) "${args.number("x")}, ${args.number("y")}" else null
+                "touch_path" -> (args["strokes"] ?: args["shape"])?.toString()?.take(PATH_CHARS)
+                else -> null
+            } ?: return description
+            return "$description ($detail)"
         }
+
+        /** Which way a swipe's finger went, one of eight. */
+        private fun way(args: JsonObject): String? {
+            val dx = (args.number("x2") ?: return null) - (args.number("x1") ?: return null)
+            val dy = (args.number("y2") ?: return null) - (args.number("y1") ?: return null)
+            val across = if (dx < 0) "left" else "right"
+            val along = if (dy < 0) "up" else "down"
+            return when {
+                abs(dx) > 2 * abs(dy) -> across
+                abs(dy) > 2 * abs(dx) -> along
+                else -> "$along $across"
+            }
+        }
+
+        private const val PATH_CHARS = 80
+        private val BY_EYE = setOf("tap", "long_press", "swipe", "pinch", "touch_path")
+
+        /** Aimed at a point of the picture. What it does may show there only: a game's list of elements never changes. */
+        fun byEye(call: InputItem.FunctionCall): Boolean = call.name in BY_EYE && args(call)?.number("index") == null
 
         /** The last [most] steps of [trail], a step done several times in a row on one line with how often. */
         fun compact(trail: List<String>, most: Int): List<String> {

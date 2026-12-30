@@ -886,7 +886,7 @@ class ToolExecutorTest {
         assertEquals(names.toSet().size, names.size)
         assertEquals(
             setOf(
-                "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri",
+                "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri",
                 "list_apps", "screenshot", "wait", "batch", "ask_user", "hand_to_user", "finish",
                 "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file",
                 "trash_files", "get_screen", "show_card", "open_route", "delegate", "update_plan", "note_outcome",
@@ -1100,6 +1100,27 @@ class ToolExecutorTest {
         assertTrue(result.output, result.output.contains("must be the first step"))
         assertTrue(dev.calls.none { it.startsWith("globalAction(") })
         assertTrue(dev.gestures.isEmpty())
+    }
+
+    @Test fun aDrawnPathIsRunExactlyAndOnePastTheScreenIsNot() = runTest {
+        val dev = FakeDeviceController(listOf(base))
+        val ex = ToolExecutor(dev, FakeUserGate())
+        val ok = ex.execute(call("touch_path", """{"strokes":[[200,1400,600,1500,900,1400]]}"""), screenOf(base))
+        assertTrue(ok.output, ok.output.startsWith("OK (the list cannot show"))
+        assertEquals(listOf(200 to 1400, 600 to 1500, 900 to 1400), dev.paths.single().strokes.single().points)
+        assertTrue(ex.execute(call("touch_path", """{"strokes":[[200,9000]]}"""), screenOf(base)).output.startsWith("ERROR"))
+        assertEquals(1, dev.paths.size)
+    }
+
+    @Test fun aPathThatTapsOrDropsOnPayAsksFirst() = runTest {
+        for (args in listOf("""{"strokes":[[200,1400],[200,330]]}""", """{"strokes":[[200,1400,200,330]],"hold":true}""")) {
+            val dev = FakeDeviceController(listOf(base))
+            val gate = FakeUserGate().apply { confirmResult = false }
+            val r = ToolExecutor(dev, gate).execute(call("touch_path", args), screenOf(base))
+            assertTrue(r.output, r.output.startsWith("CANCELLED"))
+            assertEquals(1, gate.confirms.size)
+            assertTrue(dev.paths.isEmpty())
+        }
     }
 
     @Test fun swipeWithTwoDifferentSensitiveTargetsShowsBothOnOneCard() = runTest {

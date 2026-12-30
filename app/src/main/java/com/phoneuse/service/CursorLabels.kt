@@ -11,6 +11,8 @@ object CursorLabels {
     val TAP: String get() = tr("Tap", "탭")
     val HOLD: String get() = tr("Hold", "길게 누르기")
     val SWIPE: String get() = tr("Scroll", "스크롤")
+    val DRAW: String get() = tr("Draw", "그리기")
+    val DRAG: String get() = tr("Drag", "끌기")
 
     /** "Tap Search": [verb] and the element's own name, when it has a short readable one. */
     fun of(verb: String, node: UiNode): String {

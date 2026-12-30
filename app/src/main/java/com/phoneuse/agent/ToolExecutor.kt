@@ -498,7 +498,8 @@ class ToolExecutor(
                 }
             }
             if (unchanged(settled, baseline)) {
-                val head = when (frameBefore?.let { listMoved(it, args, baseline) }) {
+                val head = if (name in BY_EYE && args.int("index") == null && (name == "touch_path" || baseline?.let(::needsPicture) == true)) SEE_PICTURE_HEAD
+                else when (frameBefore?.let { listMoved(it, args, baseline) }) {
                     null -> if (frameBefore == null) NO_CHANGE_HEAD else UNSURE_MOVE_HEAD
                     0 -> NO_CHANGE_HEAD
                     else -> TEXTLESS_MOVE_HEAD
@@ -719,14 +720,20 @@ class ToolExecutor(
                     "half" -> SCROLL_HALF
                     else -> null
                 }
-                if (node == null && px == null && reach == null) {
+                // No place given: the one list that is not where the middle of the screen is (a widget, a sheet).
+                val small = if (node == null && px == null) ScrollArea.small(direction, now) else null
+                if (small != null) {
+                    val (index, box) = small
+                    if (!device.scrollBy(box, direction, reach ?: SCROLL_PAGE)) throw StepFail("$tool failed")
+                    return "OK: scrolled inside [$index]. For another area pass its index or a point in it"
+                } else if (node == null && px == null && reach == null) {
                     if (!device.scroll(null, direction)) throw StepFail("$tool failed")
                 } else if (node != null && px == null && reach == null) {
                     // A full page in an element: the app's own scroll action first, as before.
                     if (!device.scroll(node, direction)) throw StepFail("$tool failed")
                 } else {
                     val box = node?.bounds ?: if (px != null && py != null) {
-                        scrollAreaAt(px, py, now)
+                        scrollAreaAt(px, py, direction, now)
                     } else null
                     if (!device.scrollBy(box, direction, reach ?: SCROLL_PAGE)) throw StepFail("$tool failed")
                 }
@@ -755,6 +762,26 @@ class ToolExecutor(
                 liveScreen(live)
                 if (!device.pinch(args.requireInt("x"), args.requireInt("y"), zoomIn)) throw StepFail("$tool failed")
             }
+            "touch_path" -> {
+                val seen = need(screenOrNull)
+                val now = liveScreen(live)
+                val plan = touchPlan(args, seen, now)
+                // Where each finger comes down is judged like a tap or a swipe there; a drag also where it lets go.
+                fun touches(s: TouchStroke) = s.length < TAP_SLOP_PX
+                val downs = plan.strokes.map { it.points.first() to touches(it) } +
+                    if (plan.hold) listOf(plan.strokes[0].points.last() to true) else emptyList()
+                for ((at, tap) in downs) if (tap && !sameContact(at.first, at.second, seen, now)) throw StaleTarget(now)
+                val judged = HashSet<Any>()
+                for ((at, tap) in downs) {
+                    val index = pointTarget(at.first, at.second, now).index
+                    if (!judged.add((index?.takeIf { !now.fullLabels[it].isNullOrBlank() } ?: at) to tap)) continue
+                    if (allowed(tool, index, now, args, at, swipe = !tap) == Gate.DENIED) return null
+                }
+                // A card may have been up meanwhile, and the screen under it may have moved on.
+                val fresh = lastRead?.screen
+                if (fresh != null && fresh !== now && downs.any { (at, _) -> !sameContact(at.first, at.second, now, fresh) }) throw StaleTarget(fresh)
+                if (!device.touchPath(plan)) throw StepFail("$tool failed: it was cut short")
+            }
             in TWO_FINGER_TOOLS -> return twoFingerStep(tool, args, need(screenOrNull), live, seenInterruptions ?: device.interruptions())
             "press_key" -> {
                 val action = KEYS[args.requireStr("key")] ?: throw ArgException("unknown key")
@@ -778,6 +805,26 @@ class ToolExecutor(
             else -> throw StepFail("unknown tool $tool")
         }
         return "OK"
+    }
+
+    private fun touchPlan(args: JsonObject, seen: CompressedScreen, now: CompressedScreen): TouchPlan {
+        val ms = args.int("duration_ms")
+        val shape = args.str("shape")
+        if (shape == null) {
+            val strokes = (args["strokes"] as? JsonArray).orEmpty().map { s ->
+                (s as? JsonArray ?: throw ArgException("strokes is a list of lists of numbers"))
+                    .map { (it as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: throw ArgException("strokes holds numbers only") }
+            }
+            return TouchPaths.ofPoints(
+                strokes, now.displayWidth, now.displayHeight, args.bool("smooth") == true, args.bool("hold") == true,
+                args.bool("together") == true, ms,
+            )
+        }
+        val box = args.int("index")?.let { element(liveIndex(it, seen, now), now).let { n -> n.uncovered ?: n.bounds } }
+            ?: Bounds(args.requireInt("x1"), args.requireInt("y1"), args.requireInt("x2"), args.requireInt("y2"))
+        return TouchPaths.ofShape(
+            shape, box.clippedTo(now.displayWidth, now.displayHeight), (SCRATCH_GAP_DP * now.density.coerceAtLeast(1f)).toInt(), ms,
+        )
     }
 
     private fun checkGestureTarget(args: JsonObject?) {
@@ -1167,14 +1214,11 @@ class ToolExecutor(
     }
 
     /**
-     * Where to scroll for a point: the smallest scrollable element under it (a carousel, dropdown, comment sheet),
+     * Where to scroll for a point: the smallest element under it that scrolls that way (a carousel, widget, comment sheet),
      * else a modest area around the point, so the stroke stays where the model pointed.
      */
-    private fun scrollAreaAt(x: Int, y: Int, screen: CompressedScreen): com.phoneuse.screen.Bounds {
-        val hit = screen.elements.values
-            .filter { it.scrollable && x >= it.bounds.left && x < it.bounds.right && y >= it.bounds.top && y < it.bounds.bottom }
-            .minByOrNull { (it.bounds.right - it.bounds.left).toLong() * (it.bounds.bottom - it.bounds.top) }
-        if (hit != null) return hit.bounds.clippedTo(screen.displayWidth, screen.displayHeight)
+    private fun scrollAreaAt(x: Int, y: Int, direction: String, screen: CompressedScreen): com.phoneuse.screen.Bounds {
+        ScrollArea.at(x, y, direction, screen)?.let { return it }
         val halfW = screen.displayWidth * 3 / 10
         val halfH = screen.displayHeight * 3 / 20
         return com.phoneuse.screen.Bounds(x - halfW, y - halfH, x + halfW, y + halfH).clippedTo(screen.displayWidth, screen.displayHeight)
@@ -1865,7 +1909,7 @@ class ToolExecutor(
         val image = when (capture) {
             Capture.PROBE -> null
             Capture.MARKED -> markedScreenshot(screen)
-            Capture.PLAIN -> device.screenshot()
+            Capture.PLAIN -> device.rulerScreenshot()
         }
         val visible = if (capture == Capture.PROBE) device.canCaptureScreen() else image != null
         if (visible) {
@@ -2078,6 +2122,11 @@ class ToolExecutor(
 
         /** Swipes shorter than this land as taps, and the risk gate judges them as taps. */
         private const val TAP_SLOP_PX = 24.0
+        /** Between the lines of a zigzag: about what a fingertip rubs clear. */
+        private const val SCRATCH_GAP_DP = 22
+        /** Steps aimed at a point of the picture: in a game or on a canvas the list never shows what they did. */
+        private val BY_EYE = setOf("tap", "long_press", "swipe", "pinch", "touch_path")
+        private const val SEE_PICTURE_HEAD = "%s (the list cannot show what this did: the picture does)"
         private val GENERIC_AFFIRMATIVES = listOf(
             "확인", "예", "네", "계속", "동의", "허용", "OK", "Yes", "Continue", "Confirm", "Done", "Accept", "Allow",
             "はい", "確認", "続ける", "同意する", "许可", "許可", "确认", "确定", "確定", "继续", "繼續", "同意", "允许", "允許",
@@ -2103,11 +2152,11 @@ class ToolExecutor(
         private const val MAX_SEEN_DECIMALS = 4000
         private const val COORD_SLACK = 0.0005
         private val TWO_FINGER_TOOLS = setOf("rotate", "two_finger_swipe")
-        private val COORDINATE_GESTURES = setOf("swipe", "pinch") + TWO_FINGER_TOOLS
+        private val COORDINATE_GESTURES = setOf("swipe", "pinch", "touch_path") + TWO_FINGER_TOOLS
         private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "scroll", "batch") + COORDINATE_GESTURES
         /** Tools that act on or read the phone screen; their results carry deviceTool=true. */
         val DEVICE_TOOLS: Set<String> = setOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
+            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri", "batch",
             "get_screen", "screenshot", "wait", "open_route", "run_route",
         )
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */
@@ -2151,7 +2200,7 @@ class ToolExecutor(
         private const val UNSURE_MOVE_HEAD = "%s (no text changed: the picture shows whether the list moved)"
 
         private val BATCH_TOOLS = setOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "wait",
+            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "touch_path", "press_key", "open_app", "open_uri", "wait",
         )
     }
 }

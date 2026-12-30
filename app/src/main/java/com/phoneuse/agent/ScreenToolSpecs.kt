@@ -13,8 +13,8 @@ import kotlinx.serialization.json.putJsonObject
  */
 
 private val index = prop("integer", "Element number shown as [n] on the screen.")
-private val coordX = prop("integer", "X pixel coordinate.")
-private val coordY = prop("integer", "Y pixel coordinate.")
+private val coordX = prop("integer", "X in screen pixels (the ruler along a picture's top edge; a picture is smaller than the screen).")
+private val coordY = prop("integer", "Y in screen pixels (the ruler along a picture's left edge).")
 
 internal const val MAX_LINK_LABEL_LENGTH = 120
 
@@ -24,7 +24,7 @@ private val batchActions = buildJsonObject {
     put("type", "array")
     put(
         "description",
-        "Steps run in order. Allowed tools: tap, long_press, type_text, scroll, swipe, pinch, rotate, two_finger_swipe, press_key, " +
+        "Steps run in order. Allowed tools: tap, long_press, type_text, scroll, swipe, pinch, rotate, two_finger_swipe, touch_path, press_key, " +
             "open_app, open_uri, wait. Use rotate or two_finger_swipe only as the first step, with coordinates and no args.target. " +
             "A step that names an element uses args.index (on the screen you saw) or " +
             "args.target, the element's visible label (button text, tab name, field hint). target works on screens " +
@@ -43,6 +43,15 @@ private val batchActions = buildJsonObject {
             add(JsonPrimitive("tool"))
             add(JsonPrimitive("args"))
         }
+    }
+}
+
+private val strokes = buildJsonObject {
+    put("type", "array")
+    put("description", "Each stroke is [x, y, x, y, ...] in screen pixels, in order, with a point at every turn. One point alone is a tap.")
+    putJsonObject("items") {
+        put("type", "array")
+        putJsonObject("items") { put("type", "integer") }
     }
 }
 
@@ -79,7 +88,7 @@ internal object ScreenToolSpecs {
         ToolSpec(
             "scroll",
             "Scroll by index (a scrollable element), at a point (x, y: scrolls just the list, carousel, picker, " +
-                "dropdown or comment sheet under it), or the screen center. Pick the size for the situation: " +
+                "dropdown or comment sheet under it), or the main list. A widget on the home screen scrolls only inside itself: pass its index. Pick the size for the situation: " +
                 "'nudge' moves a few lines (reveal a half-hidden item, line up a row, step a picker or slider list), " +
                 "'half' about half the box, 'page' a full screenful (reading on, next reel or post). A small area " +
                 "takes a small scroll inside its own edges.",
@@ -149,6 +158,24 @@ internal object ScreenToolSpecs {
                 props = mapOf(
                     "x1" to coordX, "y1" to coordY, "x2" to coordX, "y2" to coordY,
                     "duration_ms" to prop("integer", "Duration in milliseconds, from 1 to 10000 (default 300)."),
+                ) + RiskJudge.PROPS,
+            ),
+        ),
+        ToolSpec(
+            "touch_path",
+            "Move a finger like a hand does: draw, write, trace, scratch a card off, join dots, make a move in a game, double tap " +
+                "(the same one-point stroke twice), or drag and drop (hold). The finger passes exactly through your points, one " +
+                "stroke after another. Look at the picture before and after; if it landed off, correct by what you see.",
+            schema(
+                props = mapOf(
+                    "strokes" to strokes,
+                    "smooth" to prop("boolean", "Curve through the points instead of straight lines."),
+                    "hold" to prop("boolean", "Drag and drop: press the first point until it lifts, move, rest on the last point, let go."),
+                    "together" to prop("boolean", "All strokes at once, one finger each."),
+                    "shape" to enumProp("Instead of strokes: fill a box with a zigzag (scratching) or draw a circle in it.", listOf("zigzag", "circle")),
+                    "index" to prop("integer", "The element whose box the shape fills, or give the box as x1, y1, x2, y2."),
+                    "x1" to coordX, "y1" to coordY, "x2" to coordX, "y2" to coordY,
+                    "duration_ms" to prop("integer", "Time for each stroke, 1 to 10000. Leave it out for a natural speed."),
                 ) + RiskJudge.PROPS,
             ),
         ),
