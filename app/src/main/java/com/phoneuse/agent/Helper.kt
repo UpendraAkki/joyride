@@ -64,6 +64,7 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
         var shown = start.screen
         input += InputItem.UserText(start.output)
         val journal = ScreenJournal()
+        val repeats = RepeatGuard(task)
         start.screen?.let { journal.revisit(0, "start", it) }
         val tools = executor.specs.filter { it.name in TOOLS }.map(::withoutClaim) + REPORT
         var scrolls = 0
@@ -108,6 +109,15 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
                 sendBackUnrun()
                 continue
             }
+            // Held to the same loop check as the main model: a step that twice led nowhere is not run again.
+            val action = call.name + " " + call.argumentsJson
+            val acts = call.name !in LOOKS
+            val from = current.takeIf { acts }
+            journal.loopRefusal(action, from, repeats.tooMany - 1)?.let { refusal ->
+                input += InputItem.FunctionOutput(call.callId, refusal)
+                sendBackUnrun()
+                continue
+            }
             val id = onAction(call, current)
             val result = executor.execute(call, current, fromHelper = true, onFact = { progress.recordFact(id, it) })
             progress.complete(id, call.name, result, observations, imageSent = false)
@@ -118,8 +128,10 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
                 screenAt = input.size
                 shown = screen
                 current = screen
-                journal.revisit(step, call.name + " " + call.argumentsJson.take(60), screen)?.let { seen ->
-                    out = ScreenJournal.withNote(out, seen)
+                journal.revisit(step, action, screen, from)?.let { seen -> out = ScreenJournal.withNote(out, seen) }
+                if (acts && !out.startsWith("ERROR")) {
+                    repeats.did(action)
+                    repeats.note()?.let { out = ScreenJournal.withNote(out, it) }
                 }
             }
             input += InputItem.FunctionOutput(call.callId, out)
@@ -156,6 +168,9 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
 
         const val DEFAULT_STEPS = 15
         const val MAX_STEPS = 30
+
+        /** Calls that change nothing, which may rightly be made again on the same screen. */
+        private val LOOKS = setOf("wait", "get_screen", "screenshot", "batch")
 
         const val ONE_CALL = "NOT RUN: only the first call of a response runs. Use batch for several steps; call it again if it is still needed on the screen above."
         const val LAST_STEP = "This is your last step: call report now with everything you collected so far (ok=false if the task is not finished, saying where you stopped)."

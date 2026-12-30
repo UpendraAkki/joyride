@@ -349,12 +349,12 @@ class AgentLoop(
         /** [circling]: the step just repeated the same steps a second time (see CYCLE_NOTE). */
         fun annotate(
             output: String, step: Int, action: String, screen: CompressedScreen?, from: CompressedScreen? = null,
-            circling: Boolean = false,
+            circling: Boolean = false, count: String? = null,
         ): String {
             val seen = screen?.let { journal.revisit(step, action, it, from) }
             val loop = seen != null && "\nLoop: " in seen
             if (loop) recorder.loopSeen()
-            val noted = if (seen == null) output else ScreenJournal.withNote(output, seen)
+            val noted = listOfNotNull(seen, count).fold(output, ScreenJournal::withNote)
             // The journal's own loop note already says it, more precisely, for the same step on the same screen.
             return if (circling && !loop) ScreenJournal.withNote(noted, CYCLE_NOTE) else noted
         }
@@ -436,11 +436,8 @@ class AgentLoop(
         fun noteScroll(call: InputItem.FunctionCall, screen: CompressedScreen?) {
             PilotMoves.scrollsUp(call)?.let { up -> scrollUpIn = if (up) screen?.packageName else null }
         }
-        // Each step with the screen it started on: a repeat only counts as a circle when the screens repeat too, so
-        // scrolling on to new content or liking post after post never does. Asked-for repeats are exempt.
-        val cycleTrail = ArrayList<String>()
-        val repeatsAsked = REPEAT_ASKED.containsMatchIn(message)
-        fun cycleKey(action: String, screen: CompressedScreen?) = "$action@${screen?.let(ScreenJournal::fingerprint) ?: 0}"
+        // Steps done over and over: in circles, or more often than the person asked for.
+        val repeats = RepeatGuard(message)
         var lastThought: String? = null
         var pilotStreak = 0
         var pilotCalls = 0
@@ -746,6 +743,7 @@ class AgentLoop(
                 badTaps.clear()
                 stuckSeen = 0
                 stuckTold = false
+                instructed.forEach(repeats::instructed)
             }
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             val pilotScreen = current
@@ -753,17 +751,18 @@ class AgentLoop(
                 pilotStreak < PILOT_STREAK && !pilotScreen.captureBlocked && !steering.pending()
             ) {
                 val scrollingUp = scrollUpIn != null && scrollUpIn == pilotScreen.packageName
-                val pilotReply = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen, scrollingUp))
+                val pilotReply = decide(PilotMoves.input(asked.toString(), trail, lastThought, pilotScreen), PilotMoves.questions(pilotScreen, scrollingUp, counted = repeats.asked != null))
                 stuckSeen = if (PilotMoves.stuck(pilotReply)) stuckSeen + 1 else 0
                 val move = pilotReply?.let { PilotMoves.move(it, ++pilotCalls) }
                 // The user spoke while it decided: that move was for the old instruction.
                 if (steering.pending()) continue@steps
                 val call = move?.call
                 val pilotAction = call?.let { describe(it, pilotScreen) }
+                val pilotStep = pilotAction?.let { RepeatGuard.nameOf(call, it) }
                 // The pilot is held to the same loop checks as the main model: never a third round of the same steps.
-                if (call != null && pilotAction != null && refusal(call) == null &&
-                    (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotAction, pilotScreen) == null) &&
-                    (repeatsAsked || call.name !in TIP_ACTIONS || cycleRounds(cycleTrail + cycleKey(pilotAction, pilotScreen)) < 3)
+                if (call != null && pilotAction != null && pilotStep != null && refusal(call) == null &&
+                    (call.name !in LOOP_GUARDED || journal.loopRefusal(pilotStep, pilotScreen, repeats.tooMany - 1) == null) &&
+                    (call.name !in TIP_ACTIONS || !repeats.circles(pilotStep, pilotScreen) && repeats.refusal(pilotStep) == null)
                 ) {
                     step++
                     pilotStreak++
@@ -775,21 +774,23 @@ class AgentLoop(
                         val executed = executor.execute(call, pilotScreen, onFact = { progress.recordFact(actionId, it) }, fromPilot = true)
                             .also { recorder.step(call, pilotScreen, it.output) }
                         // The judge of a page it opened reads the step that opened it, as on the main path.
-                        trail += pilotAction
+                        trail += pilotStep
                         guardPage(call, pilotScreen, executed)
                     }
                     progress.complete(actionId, call.name, result, observations)
                     noteScroll(call, pilotScreen)
-                    if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(pilotAction, pilotScreen)
+                    if (call.name in TIP_ACTIONS) repeats.acts(pilotStep, pilotScreen)
+                    val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
+                    if (counted) repeats.did(pilotStep)
                     if (!pageGuarded) recordTip(call, pilotScreen, pilotAction, result.output, pilotScreen.packageName)
                     // A step that failed or was refused goes to the main model, which sees why.
                     if (result.output.startsWith("ERROR") || result.output.startsWith("CANCELLED") || pageGuarded) pilotStreak = PILOT_STREAK
                     pageGuarded = false
                     val from = pilotScreen.takeIf { call.name in LOOP_GUARDED }
-                    val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
+                    val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
                     if (UserDeclined.inOutput(result.output)) declined = true
                     val pilotOutput = if (declined) UserDeclined.withNote(result.output, changed = steering.pending()) else result.output
-                    val annotated = annotate(pilotOutput, step, pilotAction, result.screen, from, circling)
+                    val annotated = annotate(pilotOutput, step, pilotStep, result.screen, from, circling, if (counted) repeats.note() else null)
                     addOutput(InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotated), result.screen)
                     result.screenshot?.let { addImage(input, it) }
                     result.screen?.let { current = it }
@@ -949,11 +950,11 @@ class AgentLoop(
                 // The same step on the same screen that already went round twice is not run a third time.
                 // A link's row shows its label and host, which different links share and one link can vary. The
                 // loop check and the journal name the link itself.
-                val journalAction = if (call.name == "open_uri") describe(call, current, chatLabel = false) else description
+                val journalAction = if (call.name == "open_uri") describe(call, current, chatLabel = false) else RepeatGuard.nameOf(call, description)
                 // The same step on the very same screen, which led to the same screen each time, is refused with
                 // its own, more precise account first.
                 if (call.name in LOOP_GUARDED) {
-                    journal.loopRefusal(journalAction, current)?.let { refusal ->
+                    journal.loopRefusal(journalAction, current, repeats.tooMany - 1)?.let { refusal ->
                         recorder.loopSeen()
                         pilotBlocked = true
                         input += call
@@ -963,11 +964,17 @@ class AgentLoop(
                 }
                 // Going round in circles (the same few steps again and again, even on changing screens): the third
                 // round is not run; the model has to ask the user or finish with an honest account.
-                if (!repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail + cycleKey(journalAction, current)) >= 3) {
+                // Far more often than they asked for: not run either, though every scroll of a feed shows something new.
+                val tooOften = when {
+                    call.name !in TIP_ACTIONS -> null
+                    repeats.circles(journalAction, current) -> CYCLE_REFUSAL
+                    else -> repeats.refusal(journalAction)
+                }
+                if (tooOften != null) {
                     recorder.loopSeen()
                     pilotBlocked = true
                     input += call
-                    addOutput(InputItem.FunctionOutput(call.callId, CYCLE_REFUSAL), null)
+                    addOutput(InputItem.FunctionOutput(call.callId, tooOften), null)
                     continue
                 }
                 // A refused call did nothing, so it gets no row.
@@ -980,7 +987,7 @@ class AgentLoop(
                 val late = if (call.name == RouteReplay.TOOL && routes != null) null else lateLanding(call)
                 if (call.name !in QUIET_TOOLS && late == null) trail += journalAction
                 noteScroll(call, current)
-                if (call.name in TIP_ACTIONS) cycleTrail += cycleKey(journalAction, current)
+                if (call.name in TIP_ACTIONS) repeats.acts(journalAction, current)
                 if (call.name == "delegate" && helper != null) {
                     pilotBlocked = true
                     landFrom = null
@@ -1036,10 +1043,12 @@ class AgentLoop(
                     declinedNow -> UserDeclined.withNote(result.output, changed = steering.pending())
                     else -> result.output
                 }
-                val circling = !repeatsAsked && call.name in TIP_ACTIONS && cycleRounds(cycleTrail) == 2
+                val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
+                val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
+                if (counted) repeats.did(journalAction)
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
-                addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, journalAction, result.screen, from, circling)), result.screen)
+                addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, journalAction, result.screen, from, circling, if (counted) repeats.note() else null)), result.screen)
                 result.screenshot?.let { addImage(input, it) }
                 if (result.extraShots.isNotEmpty()) addImages(input, result.extraShots)
                 result.screen?.let { current = it }
@@ -1483,29 +1492,6 @@ class AgentLoop(
          * batches apart, and waiting or reading the screen again may rightly repeat.
          */
         val LOOP_GUARDED = TIP_ACTIONS - "batch"
-
-        /**
-         * How many times the end of [trail] repeats one block of 1 to 4 steps back to back (1 when it does not).
-         * [A, B, A, B, A, B] is 3 rounds of [A, B].
-         */
-        fun cycleRounds(trail: List<String>): Int {
-            var best = 1
-            for (k in 1..4) {
-                if (trail.size < 2 * k) break
-                val block = trail.subList(trail.size - k, trail.size)
-                var rounds = 1
-                var end = trail.size - k
-                while (end - k >= 0 && trail.subList(end - k, end) == block) { rounds++; end -= k }
-                if (rounds > best) best = rounds
-            }
-            return best
-        }
-
-        /** The person asked for repeated work ("3 times", "repeat", "every", "all of them"): repeats are the task. */
-        val REPEAT_ASKED = Regex(
-            "\\b(\\d+|two|three|four|five|ten) times\\b|\\b(repeat|again|each|every|all (the|of)|one by one|keep)\\b",
-            RegexOption.IGNORE_CASE,
-        )
 
         const val CYCLE_NOTE = "# You are going round in circles\nYou have now repeated the same steps twice and the " +
             "task is no closer. Do not repeat them again. Either call ask_user with a short question and 2 to 4 options " +

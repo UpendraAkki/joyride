@@ -254,6 +254,32 @@ class AgentLoopTest {
         assertTrue(outputs[2], outputs[2].startsWith("NOT RUN: loop."))
     }
 
+    private fun scroll() = turn(call("scroll", """{"direction":"down"}"""))
+
+    // "Scroll 2 3 posts": every post is a new screen, so only a count can tell that it is enough.
+    @Test fun aCountedScrollInAFeedIsCountedAndStopped() = runTest {
+        val model = FakeModelClient(List(12) { scroll() } + finish())
+        val r = rig(model, dev = FakeDeviceController(wordPages))
+        r.loop.run(emptyList(), "scroll 2 3 posts on Instagram", observeFirst = true).toList()
+        val outputs = model.inputs.last().filterIsInstance<InputItem.FunctionOutput>().map { it.output }
+        assertFalse(outputs[0], "# Count" in outputs[0])
+        assertTrue(outputs[1], outputs[1].contains("2 times in a row. The user asked for 2 to 3"))
+        assertTrue(outputs[10], outputs[10].startsWith("OK"))
+        assertTrue(outputs[11], outputs[11].startsWith("NOT RUN: enough."))
+    }
+
+    @Test fun thePilotLeavesACountedScrollToTheMainModel() {
+        val list = UiNode(
+            windowId = 0, path = listOf(0), className = "androidx.recyclerview.widget.RecyclerView", text = null,
+            contentDescription = null, hint = null, viewId = null, bounds = Bounds(0, 0, 1080, 2400),
+            scrollable = true, moreAfter = true, children = listOf(button("Post", 300)),
+        )
+        val screen = com.phoneuse.screen.TreeCompressor.compress(ScreenSnapshot("com.app", 1080, 2400, listOf(list)))
+        fun scrolls(counted: Boolean) = PilotMoves.questions(screen, counted = counted).getValue(PilotMoves.NEXT).options.keys.any { it.startsWith("scroll") }
+        assertTrue(scrolls(counted = false))
+        assertFalse(scrolls(counted = true))
+    }
+
     @Test fun theSameTapThatMovesOnEachTimeIsNotALoop() = runTest {
         val pages = (1..4).map { n -> snap.copy(roots = snap.roots + button("페이지 $n 내용 ${"가".repeat(n)}", 900)) }
         val model = FakeModelClient(listOf(tap(), tap(), tap(), finish()))

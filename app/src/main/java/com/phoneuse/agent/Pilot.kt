@@ -65,7 +65,7 @@ internal object PilotMoves {
         append("The user's request:\n").append(task.take(1500)).append("\n\n")
         if (trail.isNotEmpty()) {
             append("Actions taken so far, oldest first:\n")
-            trail.takeLast(10).forEach { append("- ").append(it.take(160)).append('\n') }
+            RepeatGuard.compact(trail, 10).forEach { append("- ").append(it.take(160)).append('\n') }
             append('\n')
         }
         thought?.takeIf { it.isNotBlank() }?.let { append("The assistant's latest note:\n").append(it.take(600)).append("\n\n") }
@@ -76,8 +76,9 @@ internal object PilotMoves {
     /**
      * [scrollingUp]: the run's last scroll on this app went up. The pilot then may only scroll on up, and otherwise
      * only down: offered down after the assistant had scrolled up to look for something, it scrolled straight back.
+     * [counted]: the user named how many ("scroll 2 3 posts"). It cannot count, so it does not scroll at all then.
      */
-    fun questions(screen: CompressedScreen, scrollingUp: Boolean = false): Map<String, PilotQuestion> {
+    fun questions(screen: CompressedScreen, scrollingUp: Boolean = false, counted: Boolean = false): Map<String, PilotQuestion> {
         val options = LinkedHashMap<String, String>()
         for ((i, node) in screen.elements) {
             if (options.size >= MAX_OPTIONS) break
@@ -87,7 +88,9 @@ internal object PilotMoves {
             if (label.isEmpty()) continue
             options["e$i"] = "Tap element [$i]: ${label.take(80)}"
         }
-        if (scrollingUp) {
+        if (counted) {
+            // The main model scrolls and counts.
+        } else if (scrollingUp) {
             if (screen.elements.values.any { it.scrollable && it.moreBefore && !it.horizontal }) {
                 options[SCROLL_UP] = "Scroll up: what is needed is probably further up this screen"
             }
@@ -191,7 +194,7 @@ internal object FinishReview {
         append("The user's request:\n").append(task.take(1500)).append("\n\n")
         if (trail.isNotEmpty()) {
             append("Actions taken, oldest first:\n")
-            trail.takeLast(20).forEach { append("- ").append(it.take(160)).append('\n') }
+            RepeatGuard.compact(trail, 20).forEach { append("- ").append(it.take(160)).append('\n') }
             append('\n')
         }
         screen?.let {

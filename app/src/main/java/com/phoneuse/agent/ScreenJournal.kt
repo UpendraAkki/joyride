@@ -52,12 +52,12 @@ class ScreenJournal {
 
     /**
      * The result to give instead of running [action] on [from]: non-null once that step, taken on this same screen,
-     * has twice ended on the same screen. Running it a third time only goes round again.
+     * has [rounds] times ended on the same screen. Running it once more only goes round again.
      */
-    fun loopRefusal(action: String, from: CompressedScreen?): String? {
+    fun loopRefusal(action: String, from: CompressedScreen?, rounds: Int = LOOP_ROUNDS): String? {
         val fromPrint = from?.let(::exactPrint) ?: return null
         val same = visits.filter { it.from == fromPrint && it.action == action }
-        if (same.size < LOOP_ROUNDS || same.map { it.exact }.distinct().size != 1) return null
+        if (same.size < rounds || same.map { it.exact }.distinct().size != 1) return null
         return "NOT RUN: loop. $action was already done ${same.size} times on this same screen " +
             "(steps ${same.joinToString(", ") { it.step.toString() }}) and each time led to the same screen. " +
             "Do not repeat it. Use what this screen shows, take a genuinely different action, ask_user, " +
