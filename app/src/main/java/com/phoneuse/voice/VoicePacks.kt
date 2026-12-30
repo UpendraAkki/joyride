@@ -164,8 +164,18 @@ object VoicePacks {
     /** [language] was spoken. When its voice is not here yet, the mic now offers it. */
     fun heard(language: String) {
         val before = prefs().getString(NOW, null)
+        if (before != null && before != language && ready(before) != null) prefs().edit().putString(BACK, before).apply()
         prefs().edit().putString(NOW, language).putLong(NOW_AT, System.currentTimeMillis()).apply()
         if (before != language) changed()
+    }
+
+    /** Nothing more came in a language that has no voice here: back to the one before it, whose voice hears by itself. */
+    fun quiet() {
+        val now = (if (started()) prefs().getString(NOW, null) else null) ?: return
+        if (ready(now) != null) return
+        val back = prefs().getString(BACK, null)?.takeIf { ready(it) != null }
+        prefs().edit().putString(NOW, back).apply()
+        changed()
     }
 
     /** What they are likely to speak: chosen or heard, else the phone's languages and those of its keyboards. */
@@ -409,6 +419,7 @@ object VoicePacks {
     private const val CHOSEN = "languages"
     private const val NOW = "now"
     private const val NOW_AT = "now_at"
+    private const val BACK = "back"
     private const val HEARD = "heard"
     private const val HOLDS_MS = 10 * 60_000L
 

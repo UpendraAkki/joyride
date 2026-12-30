@@ -254,12 +254,13 @@ internal class LocalDictation(
                 // All of it now, for something short, or a language that has no voice here.
                 val last = pick.end(tellApart(apart, said, chosen))
                 if (VoicePacks.ready(pick.language) == null) {
-                    VoicePacks.heard(pick.language)
+                    if (!SpeechMic.held || stray.believe(pick.language, android.os.SystemClock.uptimeMillis())) VoicePacks.heard(pick.language)
                     return tell { listener.onError(ERROR_OTHER_LANGUAGE) }
                 }
                 if (last != null && switchTo(last, said)?.failed == true) return giveUp("$last not loaded")
             }
             val text = if (spoke) SpeechEngine.text(dictation, 1).orEmpty() else ""
+            if (text.isNotBlank()) stray.forget()
             if (text.isNotBlank() && pick.sure) VoicePacks.spoke(pick.language)
             tell { if (text.isBlank()) listener.onError(SpeechRecognizer.ERROR_NO_MATCH) else listener.onResults(words(text)) }
         } finally {
@@ -324,6 +325,9 @@ internal class LocalDictation(
         /** Beside SpeechRecognizer's own codes: they spoke a language whose voice is not here ([VoicePacks.now]). */
         const val ERROR_OTHER_LANGUAGE = 100
         private const val TAG = "LocalDictation"
+
+        /** On the speech thread only. */
+        private val stray = StrayLanguage()
         const val RATE = 16_000
 
         private val END = ShortArray(0)

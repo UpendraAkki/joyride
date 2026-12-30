@@ -26,7 +26,9 @@ internal object SpeechMic {
     /** A tenth of a second. */
     private const val PART = RATE / 10
 
-    private var held = false
+    /** It is open to whatever is said near the phone, not to one thing someone tapped to say. */
+    @Volatile var held = false
+        private set
 
     /** The microphone kept between dictations; one that is open for a single dictation is not here. */
     private var line: Line? = null
@@ -157,6 +159,32 @@ internal class KeptSound(private val most: Int = 80) {
 
     fun take(): List<ShortArray> = parts.toList().also { parts.clear() }
     fun clear() = parts.clear()
+}
+
+/**
+ * An open microphone also hears the room: a cough, or someone passing by. One sound taken for a language that has no
+ * voice here is not a reason to hear everything in that language from then on (Android's recognizer has to do it, which
+ * closes and opens the microphone); the same one twice in a row is.
+ */
+internal class StrayLanguage {
+    private var last = ""
+    private var at = 0L
+
+    fun believe(language: String, now: Long): Boolean {
+        val again = language == last && now - at <= SOON_MS
+        last = if (again) "" else language
+        at = now
+        return again
+    }
+
+    /** Something was understood in a language of theirs. */
+    fun forget() {
+        last = ""
+    }
+
+    companion object {
+        const val SOON_MS = 60_000L
+    }
 }
 
 /**

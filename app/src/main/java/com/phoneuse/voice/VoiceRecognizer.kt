@@ -282,6 +282,7 @@ class VoiceRecognizer(
 
         override fun onError(error: Int) = current {
             if (dictation is LocalDictation && error == SpeechRecognizer.ERROR_NO_MATCH) local.worked()
+            if (dictation !is LocalDictation && SpeechMic.held && _state.value.partial.isBlank() && voiceErrorOf(error) == VoiceError.NO_MATCH) VoicePacks.quiet()
             val retry = start.reconnectAfter(error, _state.value)
             // A manual stop that ends in "no match" still has whatever was heard.
             if (_state.value.partial.isNotBlank() && voiceErrorOf(error) == VoiceError.NO_MATCH) {
