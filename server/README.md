@@ -92,7 +92,8 @@ Tests: `npm test`. Type check: `npm run typecheck`. Logs: `npx wrangler tail`.
 receipt. The code is `src/dodo.ts`. We keep no email and nothing about how people pay, only the ID of what they bought.
 
 1. Put the pages of `site/` online: Dodo looks at the website before it takes live payments, and wants the prices, the
-   terms and how money is given back on it (`site/terms.html`), beside the privacy page.
+   terms and how money is given back on it (`site/terms.html`), beside the privacy page. It approves every domain by
+   itself, also the one buyers come back to: `PAID_URL` is on dothis.bot, so that one domain is enough.
 2. Open an account, pass its checks (identity, bank) and ask its support whether an app that works the phone for people
    may be sold there.
 3. Products: create the five plans from the table above with the same prices, and switch on **tax inclusive pricing** for each:

@@ -28,6 +28,11 @@ export interface Env {
    * than once: the last one is sold, the ones before it still count for whoever bought them.
    */
   DODO_PRODUCTS?: string;
+  /**
+   * Where the shop sends the browser after a payment; `/paid` of this server when missing. The shop takes live payments
+   * only for websites it has approved, so this is on dothis.bot, which leads on to our `/paid`.
+   */
+  PAID_URL?: string;
   /** https://test.dodopayments.com while trying it out. */
   DODO_API?: string;
   /** Dodo's page where buyers sign in with their email and find the ID of their payment. */

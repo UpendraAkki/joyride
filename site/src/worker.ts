@@ -167,6 +167,11 @@ export default {
       const release = await latest(env);
       return Response.json(release ?? { error: "none_yet" }, { status: release ? 200 : 404, headers: { "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
     }
+    // Where a payment ends. The shop puts the buyer's email and the payment's ID in the address: only the outcome goes on.
+    if (path === "/paid") {
+      const status = url.searchParams.get("status") ?? "";
+      return Response.redirect("https://api.thee.bot/paid" + (/^[a-z_]{1,20}$/.test(status) ? `?status=${status}` : ""), 302);
+    }
     if (path === "/team") return team(url);
     if (path === "/.well-known/assetlinks.json" && env.CERT_SHA256) {
       const cert = env.CERT_SHA256.replace(/[^0-9a-fA-F]/g, "").toUpperCase().match(/../g)!.join(":");

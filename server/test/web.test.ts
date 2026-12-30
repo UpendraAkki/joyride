@@ -244,6 +244,9 @@ describe("buying", () => {
       minimal_address: true,
       return_url: "https://api.test/paid",
     });
+    vars = { PAID_URL: "https://dothis.bot/paid" };
+    await post(other, "/v1/checkout", { productId: "dothis_own_it" });
+    expect(shop.opened[1]).toMatchObject({ return_url: "https://dothis.bot/paid" });
     expect((await usageOf(token)).plan).toBe("trial");
 
     expect((await message("payment.succeeded", { payment_id: paymentId, subscription_id: subscriptionId })).status).toBe(200);

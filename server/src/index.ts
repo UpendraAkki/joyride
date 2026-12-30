@@ -391,7 +391,7 @@ async function webRoute(path: string, req: Request, c: Caller, env: Env, now: nu
     // A pack of tasks comes on top of whatever they have: it takes no plan's place.
     const pack = productKind(productId) === "pack";
     const replaces = pack ? [] : subs.filter((p) => RENEWING.has(p.state) || UNPAID.has(p.state)).map((p) => webCode(p.purchase_token));
-    return Response.json(await openCheckout(shop, productId, c.installId, replaces, new URL("/paid", req.url).href));
+    return Response.json(await openCheckout(shop, productId, c.installId, replaces, env.PAID_URL || new URL("/paid", req.url).href));
   }
   if (path === "/v1/checkout/check") {
     if (typeof body.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.id)) return err(400, "bad_checkout");
