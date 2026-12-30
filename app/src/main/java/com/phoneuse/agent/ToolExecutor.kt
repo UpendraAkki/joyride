@@ -2126,7 +2126,7 @@ class ToolExecutor(
     private fun marks(screen: CompressedScreen): List<ScreenMark> {
         val tagged = screen.elements.filterValues { it.isActionable }.ifEmpty { screen.elements }
         return tagged.entries.take(MAX_MARKS).map { (i, n) ->
-            ScreenMark(i, (n.uncovered ?: n.bounds).clippedTo(screen.displayWidth, screen.displayHeight))
+            ScreenMark(i, (n.uncovered ?: n.bounds).clippedTo(screen.displayWidth, screen.displayHeight), !screen.fullLabels[i].isNullOrBlank())
         }
     }
 

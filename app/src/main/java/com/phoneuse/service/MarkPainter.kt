@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import com.phoneuse.agent.MarkLayout
 import com.phoneuse.agent.ScreenMark
@@ -45,8 +46,44 @@ object MarkPainter {
         }
     }
 
+    fun closeUps(picture: Bitmap, marks: List<ScreenMark>, scale: Float): List<MarkLayout.CloseUp> {
+        val text = Paint().apply {
+            textSize = MarkLayout.textSize(picture.width, picture.height)
+            isFakeBoldText = true
+        }
+        return MarkLayout.closeUps(marks, scale, picture.width, picture.height) { text.measureText(it) }
+    }
+
+    /** [picture] with [icons], cut from the full-size [screen], beside it. */
+    fun beside(picture: Bitmap, screen: Bitmap, icons: List<MarkLayout.CloseUp>): Bitmap {
+        val size = MarkLayout.textSize(picture.width, picture.height)
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = size
+            isFakeBoldText = true
+        }
+        val heading = Paint(text).apply { textSize = size * 0.72f }
+        val right = maxOf(icons.maxOf { it.icon.right }, picture.width + size + heading.measureText(HEADING)) + size / 2
+        val out = Bitmap.createBitmap(right.toInt(), picture.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.rgb(40, 40, 40))
+        canvas.drawBitmap(picture, 0f, 0f, null)
+        canvas.drawText(HEADING, picture.width + size / 2, size * 1.4f, heading)
+        val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (i in icons) {
+            canvas.drawText(i.index.toString(), i.textX, (i.icon.top + i.icon.bottom) / 2 + size / 3, text)
+            canvas.drawBitmap(
+                screen, Rect(i.from.left, i.from.top, i.from.right, i.from.bottom),
+                RectF(i.icon.left, i.icon.top, i.icon.right, i.icon.bottom), smooth,
+            )
+        }
+        return out
+    }
+
+    private const val HEADING = "enlarged"
+
     /** [scale]: bitmap pixels per display pixel (the shot may have been scaled down). */
-    fun paint(bitmap: Bitmap, marks: List<ScreenMark>, scale: Float) {
+    fun paint(bitmap: Bitmap, marks: List<ScreenMark>, scale: Float, untagged: Set<Int> = emptySet()) {
         if (!bitmap.isMutable) return
         val canvas = Canvas(bitmap)
         val textSize = MarkLayout.textSize(bitmap.width, bitmap.height)
@@ -68,6 +105,7 @@ object MarkPainter {
         }
         // Tags after all outlines, so no outline crosses a number.
         for (t in tags) {
+            if (t.index in untagged) continue
             fill.color = COLORS[t.index % COLORS.size]
             canvas.drawRect(RectF(t.tag.left, t.tag.top, t.tag.right, t.tag.bottom), fill)
             canvas.drawText(t.label, t.tag.left + t.pad, t.tag.bottom - t.pad - text.descent() / 2, text)

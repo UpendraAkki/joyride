@@ -698,7 +698,8 @@ class AgentLoop(
             val check = reviewed(answer, followUp, wantPoint)
             if (declined || !finishCheck) return check
             val undone = undoneNow(trail)
-            if (picture != ResultPicture.NONE && look == null) showProof()?.let { look = it }
+            // Going back anyway: the clean picture comes along, whatever it saw before.
+            if (picture != ResultPicture.NONE && (look == null || check != null)) showProof()?.let { look = it }
             return listOfNotNull(check, undone, PROOF_NOTE.takeIf { proof != null }).joinToString("\n").ifEmpty { null }
         }
         /**

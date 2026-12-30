@@ -20,6 +20,46 @@ object MarkLayout {
     /** Where a ruler along an edge of [length] screen pixels has its ticks; none too near the end to be read. */
     fun ruler(length: Int): List<Int> = (RULER_STEP..length - RULER_STEP / 2 step RULER_STEP).toList()
 
+    /** A small icon shown again beside the picture: [from] in display pixels, drawn into [icon], its number left of it. */
+    class CloseUp(val index: Int, val from: Bounds, val icon: Box, val textX: Float)
+
+    /** Icons are shown again only up to this share of the picture's width, and when the tag would hide this much of them. */
+    private const val SMALL = 0.12f
+    private const val HIDDEN = 0.25f
+    private const val MAX_COLUMNS = 3
+    private const val MIN_ICON = 14f
+
+    /**
+     * The elements with no words whose own tag would hide what they are: a paint program's tools, a toolbar. They keep
+     * their outline in the picture and are shown larger to the right of it, from [width] on, in columns [height] high,
+     * the first row left for a heading. On the phone a tag covered most of each tool, and it took text for the brush.
+     */
+    fun closeUps(marks: List<ScreenMark>, scale: Float, width: Int, height: Int, measure: (String) -> Float): List<CloseUp> {
+        val size = textSize(width, height)
+        val pad = size / 6
+        val hidden = marks.filter { m ->
+            val w = (m.bounds.right - m.bounds.left) * scale
+            val h = (m.bounds.bottom - m.bounds.top) * scale
+            val tag = (measure(m.index.toString()) + 2 * pad) * (size + 2 * pad)
+            !m.named && w >= MIN_ICON && h >= MIN_ICON && w <= width * SMALL && h <= width * SMALL && tag >= w * h * HIDDEN
+        }
+        if (hidden.isEmpty()) return emptyList()
+        val icon = size * 2.4f
+        val row = icon + 2 * pad
+        val rows = ((height - row) / row).toInt()
+        if (rows < 1) return emptyList()
+        val column = hidden.maxOf { measure(it.index.toString()) } + icon + 6 * pad
+        return hidden.take(rows * MAX_COLUMNS).mapIndexed { i, m ->
+            val left = width + (i / rows) * column + 2 * pad
+            val top = row + (i % rows) * row
+            val w = (m.bounds.right - m.bounds.left).toFloat()
+            val h = (m.bounds.bottom - m.bounds.top).toFloat()
+            val f = icon / maxOf(w, h)
+            val x = left + column - icon - 4 * pad
+            CloseUp(m.index, m.bounds, Box(x, top, x + w * f, top + h * f), left)
+        }
+    }
+
     /** [scale]: image pixels per display pixel; [measure] the drawn width of a label. */
     fun place(marks: List<ScreenMark>, scale: Float, width: Int, height: Int, measure: (String) -> Float): List<Tag> {
         val size = textSize(width, height)

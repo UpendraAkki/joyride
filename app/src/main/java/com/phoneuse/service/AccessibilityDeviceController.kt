@@ -258,9 +258,12 @@ class AccessibilityDeviceController(
         val scale = scaled.width.toFloat() / bitmap.width
         val look = lookOf(scaled, scale)
         if (ruler) MarkPainter.ruler(scaled, scale)
-        if (marks.isNotEmpty()) MarkPainter.paint(scaled, marks, scale)
+        val icons = if (marks.isEmpty()) emptyList() else MarkPainter.closeUps(scaled, marks, scale)
+        if (marks.isNotEmpty()) MarkPainter.paint(scaled, marks, scale, icons.mapTo(HashSet()) { it.index })
+        val shown = if (icons.isEmpty()) scaled else MarkPainter.beside(scaled, bitmap, icons)
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
+        shown.compress(Bitmap.CompressFormat.JPEG, 70, out)
+        if (shown !== scaled) shown.recycle()
         if (scaled !== bitmap) scaled.recycle()
         bitmap.recycle()
         return out.toByteArray().also { jpeg -> synchronized(looks) { looks[jpeg.contentHashCode()] = look } }
