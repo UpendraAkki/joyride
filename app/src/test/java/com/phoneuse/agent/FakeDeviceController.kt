@@ -9,6 +9,10 @@ class FakeDeviceController(snapshots: List<ScreenSnapshot> = emptyList()) : Devi
     val snapshots: MutableList<ScreenSnapshot> = snapshots.toMutableList()
     val calls = mutableListOf<String>()
     var screenshotResult: ByteArray? = byteArrayOf(1, 2, 3)
+
+    /** Every picture differs from the last, as when a step shows only there (a like turning red). */
+    var pictureMoves = false
+    private var shots = 0
     var apps: List<AppInfo> = emptyList()
     var unavailable = false
     var failAll = false
@@ -53,7 +57,7 @@ class FakeDeviceController(snapshots: List<ScreenSnapshot> = emptyList()) : Devi
 
     override suspend fun screenshot(): ByteArray? {
         record("screenshot()")
-        return screenshotResult
+        return if (pictureMoves) screenshotResult?.plus((++shots).toByte()) else screenshotResult
     }
 
     /** What an accessibility click reports; false (the default) makes every tap a real touch. */

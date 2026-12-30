@@ -729,15 +729,18 @@ class AgentLoop(
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
         var overflowRetried = false
-        /** Keeps [call] (run on [screen], in [pkg]'s app) as a step of that app's tip, unless it failed or says nothing. */
-        fun recordTip(call: InputItem.FunctionCall, screen: CompressedScreen?, description: String, output: String, pkg: String?) {
+        /**
+         * Keeps [call] (run on [screen], in [pkg]'s app) as a step of that app's tip, unless it failed or says nothing.
+         * [nothing]: it changed neither the list nor the picture, so it is kept as one that does not help there.
+         */
+        fun recordTip(call: InputItem.FunctionCall, screen: CompressedScreen?, description: String, output: String, pkg: String?, nothing: Boolean = false) {
             // A step stopped or refused did nothing: on the phone a stale tap ("STOPPED") was kept as a tip step.
             if (appTips == null || call.name !in TIP_ACTIONS || NOT_DONE.any { output.startsWith(it) }) return
             // Tips go back into the model's input: English, so they never pull the reply into another language.
             val tipDescription = if (!Lang.korean) description else describe(call, screen, korean = false)
             val stepText = tipStep(call, screen, tipDescription)
             if (pkg == null || pkg in NO_TIP_PACKAGES || stepText == null) return
-            if (NO_CHANGE in output.lineSequence().first()) misses.getOrPut(pkg) { LinkedHashSet() } += RepeatGuard.nameOf(call, stepText)
+            if (nothing) misses.getOrPut(pkg) { LinkedHashSet() } += RepeatGuard.nameOf(call, stepText)
             else actions.getOrPut(pkg) { ArrayList() } += stepText
         }
         steps@ while (true) {
@@ -1063,6 +1066,8 @@ class AgentLoop(
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
                 val picture = result.screenshot?.contentHashCode()
+                // The list alone cannot say so: a like only turns red.
+                val nothing = call.name != "type_text" && NO_CHANGE in result.output.lineSequence().first() && picture != null && picture == look
                 val pictureMoved = RepeatGuard.byEye(call) && picture != null && look != null && picture != look
                 val noted = annotate(output, step, journalAction, result.screen, from, circling, if (counted) repeats.note() else null, stepKey, pictureMoved)
                 addOutput(InputItem.FunctionOutput(call.callId, noted), result.screen)
@@ -1076,7 +1081,7 @@ class AgentLoop(
                 // Opening an app counts for the app it opened; other actions for the app they acted in.
                 if (!pageGuarded) {
                     recordTip(call, screenBefore, description, result.output,
-                        if (call.name == "open_app" || call.name == "open_uri") current?.packageName else before)
+                        if (call.name == "open_app" || call.name == "open_uri") current?.packageName else before, nothing)
                 }
                 // The pilot may take the next step only after screen actions that ran (see pilotMayAct).
                 if (call.name !in PILOT_AFTER || result.finishedSummary != null || NOT_DONE.any { result.output.startsWith(it) } || pageGuarded) {
