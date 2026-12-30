@@ -23,6 +23,16 @@ class CardActionsTest {
     }
 
     @Test
+    fun noReminderForATimeThatHasPassed() {
+        val now = java.time.LocalTime.of(21, 17)
+        assertEquals(false, CardActions.canPrepare("21:17", now))
+        assertEquals(false, CardActions.canPrepare("21:24", now))
+        assertEquals(true, CardActions.canPrepare("21:25", now))
+        assertEquals(true, CardActions.canPrepare("00:02", now))
+        assertEquals(false, CardActions.canPrepare("곧", now))
+    }
+
+    @Test
     fun photoPromptsNameSelectedPhotosByNumber() {
         val p = PhotosCard("t", listOf("content://a", "content://b", "content://c"))
         assertEquals(CardAction.Prompt("사진 1, 3번으로 앨범 만들어줘"), CardActions.makeAlbum(p, setOf("content://c", "content://a")))
