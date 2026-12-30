@@ -24,7 +24,7 @@ import java.security.MessageDigest
  * without Accessibility: it installs and opens with the control features off, so phones that block apps from
  * websites that use Accessibility let it through. The first time it is opened it checks our server for an update,
  * brings the new code down, and turns those features on; the app then asks for Accessibility and notification
- * access ([com.phoneuse.ui.setup.SiteOnboarding]) and the person is on their way.
+ * access ([com.phoneuse.ui.setup.SetupScreen]) and the person is on their way.
  *
  * Quick and safe by design: one small JSON read at start, never holding a screen up; the code bundle is checked
  * against the SHA-256 the manifest carries before it is loaded; it is only ever read from this app's own files;
@@ -98,7 +98,7 @@ object SiteUpdate {
         }
     }
 
-    /** The app has asked for Accessibility and notification access ([com.phoneuse.ui.setup.SiteOnboarding]). */
+    /** The app has asked for Accessibility and notification access ([com.phoneuse.ui.setup.SetupScreen]). */
     fun markAsked(context: Context) {
         if (!isSiteBuild) return
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

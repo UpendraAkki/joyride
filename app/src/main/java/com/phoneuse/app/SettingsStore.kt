@@ -317,6 +317,13 @@ class SettingsStore internal constructor(
         store.edit { it[SETUP_DONE] = true }
     }
 
+    /** Whether the short demo of the very first open was shown: it never comes a second time. */
+    val introSeen: Flow<Boolean> = store.data.map { it[INTRO_SEEN] ?: false }
+
+    suspend fun setIntroSeen() {
+        store.edit { it[INTRO_SEEN] = true }
+    }
+
     /** The first run's page: a trip to Android's settings, or a restart, comes back to the same one. Empty at the start. */
     val setupStep: Flow<String> = store.data.map { it[SETUP_STEP].orEmpty() }
 
@@ -527,6 +534,7 @@ class SettingsStore internal constructor(
         )
         private val NOTIF_ASKED = booleanPreferencesKey("notifications_asked")
         private val SETUP_DONE = booleanPreferencesKey("setup_done")
+        private val INTRO_SEEN = booleanPreferencesKey("intro_seen")
         private val SETUP_STEP = stringPreferencesKey("setup_step")
         private val PLAN_WELCOME = booleanPreferencesKey("plan_welcome_shown")
         private val PLAN_PAUSED_UNTIL = longPreferencesKey("plan_paused_until")

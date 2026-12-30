@@ -65,8 +65,29 @@ class VoicePackUi internal constructor(val tag: String, val state: PackState) {
     /** The mic brings it up: it is not here, and they were not asked yet (or a download they wanted broke off). */
     val offers: Boolean get() = state == PackState.Missing(asked = false) || state == PackState.Failed
 
-    val title: String get() = if (state == PackState.Failed) tr("The download stopped", "다운로드가 멈췄어요") else tr("Want me to hear you better?", "더 잘 알아들을까요?")
-    val detail: String get() = if (state == PackState.Failed) tr("It goes on from where it was", "멈춘 곳부터 이어서 받아요") else tr("${VoicePacks.megabytes(tag)} MB, once", "${VoicePacks.megabytes(tag)}MB, 한 번만")
+    private val code: String? = VoicePacks.packFor(tag)?.language
+
+    /** The language it is for, in the app's language: "Telugu". */
+    private val language: String = code?.let(VoicePacks::nameOf).orEmpty()
+
+    /** Whether that is simply the phone's own language: then it is about "you", not about a language. */
+    private val own: Boolean = language.isEmpty() || code == Locale.getDefault().language
+
+    val title: String get() = when {
+        state == PackState.Failed -> tr("The download stopped", "다운로드가 멈췄어요")
+        own -> tr("I can hear you better", "더 잘 알아들을 수 있어요")
+        else -> tr("I can hear $language better", "${language}를 더 잘 알아들을 수 있어요")
+    }
+    val detail: String get() = if (state == PackState.Failed) tr("It goes on from where it was", "멈춘 곳부터 이어서 받아요") else {
+        val size = VoicePacks.megabytes(tag)
+        tr("$language, $size MB. Your voice stays on this phone.", "$language, ${size}MB. 음성은 이 폰을 떠나지 않아요.")
+    }
+
+    /** While it downloads: "Better English on its way, 42%". */
+    val coming: String get() = tr("Better $language on its way, ${percent.orEmpty()}", "더 나은 $language 음성 인식을 받는 중, ${percent.orEmpty()}")
+
+    /** Once it is here. */
+    val ready: String get() = if (own) tr("I hear you better now", "이제 더 잘 들려요") else tr("I hear $language better now", "이제 ${language}가 더 잘 들려요")
 
     /** "42%", while it downloads. */
     val percent: String? get() = (state as? PackState.Downloading)?.let { "${(it.progress * 100).toInt()}%" }

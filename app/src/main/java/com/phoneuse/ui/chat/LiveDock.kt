@@ -75,6 +75,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.launch
+import com.phoneuse.ui.voice.VoicePackUi
 import com.phoneuse.i18n.tr
 import com.phoneuse.live.LiveVoice
 import com.phoneuse.service.PhoneUseAccessibilityService
@@ -94,7 +100,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /** What the dock's words are about; the words glide only when this changes, never for each word heard. */
-private enum class DockLine { IDLE, OFFER, DOWNLOADING, OPENING, LISTENING, PAUSED, HEARD, NOTICE }
+private enum class DockLine { IDLE, OFFER, DOWNLOADING, READY, OPENING, LISTENING, PAUSED, HEARD, NOTICE }
 
 /** The end of a long sentence, from a word's start: what was just said matters more than how it began. */
 internal fun liveTail(text: String, max: Int = 84): String {
@@ -130,15 +136,16 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
 
     // The better voice is offered here, in the button itself, once it is clear they want to talk. While it downloads,
     // a ring fills around the microphone and talking works as before.
-    val pack = rememberVoicePack()
+    val better = rememberBetterVoice()
+    val pack = better.pack
     val controlOn by PhoneUseAccessibilityService.connected.collectAsState()
-    var asking by remember { mutableStateOf(false) }
-    val offering = asking && !on && pack.offers
+    val offering = better.asking && !on && pack.offers
     val speak = { ControlGate.whenOn { LiveVoice.turnOn(context) } }
 
     val line = when {
         offering -> DockLine.OFFER
         !on && pack.percent != null -> DockLine.DOWNLOADING
+        !on && better.justCame -> DockLine.READY
         !on -> DockLine.IDLE
         notice.isNotBlank() -> DockLine.NOTICE
         heard.isNotBlank() -> DockLine.HEARD
@@ -149,27 +156,21 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
     val words = lasting(heard)
     val note = lasting(notice)
     val touch = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(DOCK_HEIGHT / 2)
     Column(
-        modifier
-            .fillMaxWidth()
-            .squeeze(touch, 0.98f)
-            .shadow(10.dp, shape, ambientColor = ActionInk, spotColor = ActionInk)
-            .clip(shape)
-            .background(ActionBrush)
-            .then(
-                // The whole pill is the button; once it listens, only End, Start and the bars are.
-                if (on || offering) Modifier else Modifier.clickable(touch, LocalIndication.current, role = Role.Button) {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (controlOn && pack.offers) asking = true else speak()
-                },
-            ),
+        modifier.dockSurface(touch, better).then(
+            // The whole pill is the button; once it listens, only End, Start and the bars are.
+            if (on || offering) Modifier else Modifier.clickable(touch, LocalIndication.current, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                // One question at a time: without control on, this tap leads to that; the voice comes up on a later one.
+                if (controlOn && pack.offers) better.asking = true else speak()
+            },
+        ),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = DOCK_HEIGHT).padding(start = 12.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LiveOrb(on, listening, onEnd = { LiveVoice.turnOff() }, Modifier.packRing(pack.state, Color.White))
+            LiveOrb(on, listening, onEnd = { LiveVoice.turnOff() }, Modifier.packRing(pack.state, Color.White), tick = !on && better.justCame)
             Spacer(Modifier.width(14.dp))
             AnimatedContent(
                 targetState = line,
@@ -187,34 +188,17 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
                 when (shown) {
                     DockLine.IDLE -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
                     DockLine.OFFER -> DockWords(pack.title, pack.detail)
-                    DockLine.DOWNLOADING -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("Clearer voice on its way", "더 또렷한 음성 인식을 받는 중") + pack.percent?.let { " · $it" }.orEmpty())
+                    DockLine.DOWNLOADING -> DockWords(tr("Tap and talk", "누르고 말하세요"), pack.coming)
+                    DockLine.READY -> DockWords(pack.ready, tr("Tap and talk", "누르고 말하세요"))
                     DockLine.OPENING -> DockWords(tr("One moment…", "잠깐만요…"), tr("Opening the microphone", "마이크를 켜는 중"))
-                    DockLine.LISTENING -> DockWords(tr("I'm listening", "듣고 있어요"), tr("Say what you want done", "할 일을 말해 주세요"))
+                    DockLine.LISTENING -> DockWords(tr("I'm listening", "듣고 있어요"), if (pack.percent != null) pack.coming else tr("Say what you want done", "할 일을 말해 주세요"))
                     DockLine.PAUSED -> DockWords(tr("Paused", "잠시 멈춤"), if (inCall) tr("You're on a call", "통화 중이에요") else tr("Your phone is playing sound", "폰에서 소리가 나고 있어요"))
                     DockLine.HEARD -> DockWords(liveTail(words), null)
-                    DockLine.NOTICE -> DockWords(note, null)
+                    DockLine.NOTICE -> DockWords(note.substringBefore(". "), note.substringAfter(". ", "").ifBlank { null })
                 }
             }
         }
-        AnimatedVisibility(
-            visible = offering,
-            enter = expandVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
-            exit = shrinkVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeOut(Motion.fadeOut()),
-        ) {
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                DockButton(tr("Not now", "나중에"), Color(0x33FFFFFF), Color.White, Modifier.weight(1f)) {
-                    asking = false
-                    VoicePacks.decline()
-                    speak()
-                }
-                Spacer(Modifier.width(8.dp))
-                DockButton(if (pack.state == PackState.Failed) tr("Go on", "이어받기") else tr("Get", "받기"), Color.White, ActionInk, Modifier.weight(1.4f)) {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    asking = false
-                    pack.get()
-                }
-            }
-        }
+        BetterVoiceButtons(offering, better) { speak() }
         AnimatedVisibility(
             visible = on,
             enter = expandVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
@@ -227,7 +211,7 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
                 if (start > 0.02f) {
                     Spacer(Modifier.width(8.dp * start.coerceAtMost(1f)))
                     DockButton(
-                        tr("Start now", "바로 시작"), Color.White, ActionInk,
+                        tr("Start now", "바로 시작"), Color.White, DockInk,
                         Modifier.weight(1.4f * start).graphicsLayer { alpha = start.coerceIn(0f, 1f) },
                     ) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -242,26 +226,134 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
 private val DOCK_HEIGHT = 76.dp
 private val ORB = 52.dp
 
-/** The dock at rest, for the last page of the first run: it looks and sits as it will on the home, and works. */
+/** The offer of a better voice inside the dock: asked for, on its way, and here. */
+private class BetterVoice {
+    lateinit var pack: VoicePackUi
+    var asking by mutableStateOf(false)
+
+    /** It arrived just now, while this dock was on the screen: said once, for a moment. */
+    var justCame by mutableStateOf(false)
+
+    /** The button that was tapped, on its way to become the ring around the microphone. */
+    val flight = Animatable(1f)
+}
+
 @Composable
-fun LiveDockAtRest(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val touch = remember { MutableInteractionSource() }
+private fun rememberBetterVoice(): BetterVoice {
+    val better = remember { BetterVoice() }
+    better.pack = rememberVoicePack()
+    val here = better.pack.state == PackState.Ready
+    val before = remember { booleanArrayOf(here) }
+    LaunchedEffect(here) {
+        if (here && !before[0]) {
+            better.justCame = true
+            delay(CAME_MS)
+            better.justCame = false
+        }
+        before[0] = here
+    }
+    return better
+}
+
+private const val CAME_MS = 3_200L
+
+/** The blue pill itself, for the dock and the dock at rest. */
+@Composable
+private fun Modifier.dockSurface(touch: MutableInteractionSource, better: BetterVoice): Modifier {
     val shape = RoundedCornerShape(DOCK_HEIGHT / 2)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .squeeze(touch, 0.98f)
-            .shadow(10.dp, shape, ambientColor = ActionInk, spotColor = ActionInk)
-            .clip(shape)
-            .background(ActionBrush)
-            .clickable(touch, LocalIndication.current, role = Role.Button, onClick = onClick)
-            .heightIn(min = DOCK_HEIGHT)
-            .padding(start = 12.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    return fillMaxWidth()
+        .squeeze(touch, 0.98f)
+        .shadow(12.dp, shape, ambientColor = DockShade, spotColor = DockShade)
+        .clip(shape)
+        .background(ActionBrush)
+        .drawWithContent {
+            drawContent()
+            val p = better.flight.value
+            if (p >= 1f) return@drawWithContent
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            val gap = 12.dp.toPx()
+            val orb = ORB.toPx()
+            val wide = size.width * 0.55f
+            val w = wide + (orb - wide) * p
+            val h = 48.dp.toPx() + (orb - 48.dp.toPx()) * p
+            val x0 = if (rtl) gap else size.width - gap - wide
+            val x1 = if (rtl) size.width - gap - orb else gap
+            val top = DOCK_HEIGHT.toPx()
+            val x = x0 + (x1 - x0) * p
+            val y = top + ((top - orb) / 2 - top) * p
+            drawRoundRect(Color.White, Offset(x, y), Size(w, h), CornerRadius(h / 2), alpha = 1f - ((p - 0.8f) * 5f).coerceIn(0f, 1f))
+        }
+}
+
+private val DockShade = Color(0xFF0A2278)
+
+/** "Not now" goes straight on to listening, and is remembered for that language only. */
+@Composable
+private fun BetterVoiceButtons(open: Boolean, better: BetterVoice, speak: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    AnimatedVisibility(
+        visible = open,
+        enter = expandVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
+        exit = shrinkVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeOut(Motion.fadeOut()),
     ) {
-        LiveOrb(on = false, listening = false, onEnd = {})
-        Spacer(Modifier.width(14.dp))
-        DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            DockButton(tr("Not now", "나중에"), Color(0x33FFFFFF), Color.White, Modifier.weight(1f)) {
+                better.asking = false
+                VoicePacks.decline()
+                speak()
+            }
+            Spacer(Modifier.width(8.dp))
+            DockButton(if (better.pack.state == PackState.Failed) tr("Go on", "이어받기") else tr("Get it", "받기"), Color.White, DockInk, Modifier.weight(1.4f)) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                better.asking = false
+                better.pack.get()
+                scope.launch {
+                    better.flight.snapTo(0f)
+                    better.flight.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
+                }
+            }
+        }
+    }
+}
+
+/** What stands on the dock's white: the deep blue of the logo. */
+private val DockInk = Color(0xFF102578)
+
+/**
+ * The dock at rest, for the last page of the first run: it looks and sits as it will on the home, offers the better
+ * voice as there, and works. [onTalk] goes to the home, listening.
+ */
+@Composable
+fun LiveDockAtRest(onTalk: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = LocalHapticFeedback.current
+    val touch = remember { MutableInteractionSource() }
+    val better = rememberBetterVoice()
+    val pack = better.pack
+    val controlOn by PhoneUseAccessibilityService.connected.collectAsState()
+    val offering = better.asking && pack.offers
+    Column(
+        modifier.dockSurface(touch, better).then(
+            if (offering) Modifier else Modifier.clickable(touch, LocalIndication.current, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (controlOn && pack.offers) better.asking = true else onTalk()
+            },
+        ),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = DOCK_HEIGHT).padding(start = 12.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LiveOrb(on = false, listening = false, onEnd = {}, Modifier.packRing(pack.state, Color.White), tick = better.justCame)
+            Spacer(Modifier.width(14.dp))
+            when {
+                offering -> DockWords(pack.title, pack.detail)
+                pack.percent != null -> DockWords(tr("Tap and talk", "누르고 말하세요"), pack.coming)
+                better.justCame -> DockWords(pack.ready, tr("Tap and talk", "누르고 말하세요"))
+                else -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
+            }
+        }
+        BetterVoiceButtons(offering, better, onTalk)
     }
 }
 
@@ -272,12 +364,12 @@ private fun DockWords(title: String, sub: String?) {
             title,
             fontSize = 18.sp,
             lineHeight = 23.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             color = Color.White,
-            maxLines = if (sub == null) 3 else 1,
+            maxLines = if (sub == null) 3 else 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (sub != null) Text(sub, fontSize = 14.sp, lineHeight = 19.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (sub != null) Text(sub, Modifier.padding(top = 1.dp), fontSize = 14.5.sp, lineHeight = 19.sp, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -294,7 +386,7 @@ private fun DockButton(text: String, fill: Color, ink: Color, modifier: Modifier
             .clickable(touch, LocalIndication.current, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1, softWrap = false)
+        Text(text, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, softWrap = false)
     }
 }
 
@@ -303,27 +395,15 @@ private fun DockButton(text: String, fill: Color, ink: Color, modifier: Modifier
  * where to tap; while listening the rings follow the voice. Rings and bars change only in the draw phase.
  */
 @Composable
-private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit, modifier: Modifier = Modifier) {
+private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit, modifier: Modifier = Modifier, tick: Boolean = false) {
     val level = rememberVoiceLevel(on)
     val live = animateFloatAsState(if (on) 1f else 0f, Motion.Card, label = "micToBars")
-    val hint = remember { Animatable(0f) }
-    LaunchedEffect(on) {
-        hint.snapTo(0f)
-        if (on) return@LaunchedEffect
-        delay(HINT_AFTER_MS)
-        repeat(HINT_TIMES) {
-            hint.animateTo(1f, tween(HINT_MS, easing = Motion.EaseOut))
-            hint.snapTo(0f)
-            delay(HINT_GAP_MS)
-        }
-    }
+    val done = animateFloatAsState(if (tick) 1f else 0f, tween(if (tick) 420 else 260, easing = FastOutSlowInEasing), label = "voiceTick")
     Box(
         modifier
             .size(ORB)
             .drawBehind {
                 val r = size.minDimension / 2
-                val h = hint.value
-                if (h > 0f) drawCircle(Color.White.copy(alpha = 0.30f * (1f - h)), r + 20.dp.toPx() * h)
                 val v = live.value.coerceIn(0f, 1f)
                 if (v > 0f) {
                     val l = level.value
@@ -343,17 +423,23 @@ private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit, modifier
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            PuIcons.Mic, null, tint = ActionInk,
+            PuIcons.Mic, null, tint = DockInk,
             modifier = Modifier.size(26.dp).graphicsLayer {
-                val v = live.value
+                val v = maxOf(live.value, done.value)
                 alpha = (1f - v).coerceIn(0f, 1f)
                 val s = 1f - 0.4f * v
                 scaleX = s
                 scaleY = s
             },
         )
+        Icon(PuIcons.Check, null, tint = ActionInk, modifier = Modifier.size(28.dp).graphicsLayer {
+            alpha = done.value
+            val s = 0.6f + 0.4f * done.value
+            scaleX = s
+            scaleY = s
+        })
         val bars by remember { derivedStateOf { live.value > 0.01f } }
-        if (bars) VoiceBars(level, listening, ActionInk, Modifier.fillMaxSize().graphicsLayer { alpha = live.value.coerceIn(0f, 1f) })
+        if (bars) VoiceBars(level, listening, DockInk, Modifier.fillMaxSize().graphicsLayer { alpha = live.value.coerceIn(0f, 1f) })
     }
 }
 
@@ -408,10 +494,6 @@ private fun lasting(value: String): String {
     return kept[0]
 }
 
-private const val HINT_AFTER_MS = 700L
-private const val HINT_MS = 1500
-private const val HINT_GAP_MS = 500L
-private const val HINT_TIMES = 4
 
 /**
  * Live as a round button, for the composer inside a conversation: it sits where Send is while there is nothing to

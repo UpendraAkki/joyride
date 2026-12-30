@@ -136,7 +136,6 @@ import com.phoneuse.ui.paywall.PlansOverlay
 import com.phoneuse.ui.setup.ControlSheet
 import com.phoneuse.ui.setup.KeySheet
 import com.phoneuse.ui.setup.SetupScreen
-import com.phoneuse.ui.setup.SiteOnboarding
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.PuIcons
@@ -237,32 +236,28 @@ class MainActivity : ComponentActivity() {
                 val setupDone by remember { AppGraph.settings.setupDone.map<Boolean, Boolean?> { it } }.collectAsState(initial = null)
                 val siteContext = LocalContext.current
                 val siteAsk by com.phoneuse.app.SiteUpdate.askPermissions.collectAsState()
-                if (siteAsk) {
-                    // The website's copy, once its code has updated from the server: ask for control and
-                    // notification access once, before the first run. Nothing is forced; "Continue" goes on either way.
-                    SiteOnboarding(onDone = { com.phoneuse.app.SiteUpdate.markAsked(siteContext) })
-                } else {
-                    when (setupDone) {
-                        null -> Unit
-                        false -> {
-                            fun finish(then: AppScreen? = null) {
-                                // The first task's own chat was asked to open when it ended; the home comes first.
-                                openRequest = null
-                                screenRequest = then
-                                setupScope.launch { AppGraph.settings.setSetupDone() }
-                            }
-                            SetupScreen(
-                                AppGraph.settings,
-                                onDone = { finish() },
-                                onTalk = {
-                                    finish()
-                                    com.phoneuse.ui.setup.ControlGate.whenOn { LiveVoice.turnOn(this) }
-                                },
-                                onOtherAi = { finish(AppScreen.AI) },
-                            )
+                // The website's copy asks for control where everyone does: when the first task needs it.
+                LaunchedEffect(siteAsk) { if (siteAsk) com.phoneuse.app.SiteUpdate.markAsked(siteContext) }
+                when (setupDone) {
+                    null -> Unit
+                    false -> {
+                        fun finish(then: AppScreen? = null) {
+                            // The first task's own chat was asked to open when it ended; the home comes first.
+                            openRequest = null
+                            screenRequest = then
+                            setupScope.launch { AppGraph.settings.setSetupDone() }
                         }
-                        else -> AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                        SetupScreen(
+                            AppGraph.settings,
+                            onDone = { finish() },
+                            onTalk = {
+                                finish()
+                                com.phoneuse.ui.setup.ControlGate.whenOn { LiveVoice.turnOn(this) }
+                            },
+                            onOtherAi = { finish(AppScreen.AI) },
+                        )
                     }
+                    else -> AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
                 }
                 // "Get my free key", over any screen: what will happen, then the key arriving.
                 KeySheet()

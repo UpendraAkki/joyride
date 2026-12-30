@@ -221,7 +221,7 @@ private val BODY by lazy { PathParser().parsePathString(BODY_PATH).toPath() }
  * The pearl body in its box, [u] pixels to a unit: a drop shadow and a dark outline under it, then a highlight. The
  * pearl reads on dark screens; the outline and shadow keep it apart from white ones, as a pointer's dark edge does.
  */
-private fun bodyPicture(u: Float): ImageBitmap {
+private fun bodyPicture(u: Float, fine: Boolean = false): ImageBitmap {
     val side = ceil(BOX * u).toInt().coerceAtLeast(1)
     val picture = ImageBitmap(side, side)
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(picture), Size(side.toFloat(), side.toFloat())) {
@@ -230,7 +230,7 @@ private fun bodyPicture(u: Float): ImageBitmap {
             drawIntoCanvas { canvas ->
                 val paint = Paint().apply {
                     color = EyeInk
-                    asFrameworkPaint().setShadowLayer(1.5f * u, 0f, 0.8f * u, Color(0x701B1840).toArgb())
+                    asFrameworkPaint().setShadowLayer((if (fine) 1.7f else 1.5f) * u, 0f, (if (fine) 1.2f else 0.8f) * u, Color(if (fine) 0x57060E38 else 0x701B1840).toArgb())
                 }
                 val shape = Path().apply {
                     addPath(BODY)
@@ -239,7 +239,7 @@ private fun bodyPicture(u: Float): ImageBitmap {
                 canvas.drawPath(shape, paint)
             }
             scale(u, u, Offset.Zero) {
-                drawPath(BODY, EyeInk.copy(alpha = 0.78f), style = Stroke(width = 1.5f, join = StrokeJoin.Round))
+                drawPath(BODY, EyeInk.copy(alpha = if (fine) 0.5f else 0.78f), style = Stroke(width = if (fine) 0.7f else 1.5f, join = StrokeJoin.Round))
                 drawPath(BODY, Brush.radialGradient(listOf(Pearl0, Pearl1, Pearl2), Offset(6.7f, 6f), 18.2f))
                 drawOval(
                     Brush.radialGradient(listOf(Color(0xCCFFFFFF), Color(0x00FFFFFF)), Offset(5.6f, 4.2f), 3.2f),
@@ -249,6 +249,78 @@ private fun bodyPicture(u: Float): ImageBitmap {
         }
     }
     return picture
+}
+
+/**
+ * Where the cursor is and how it looks at one moment, for scenes that place it themselves ([drawPearl]): its tip at
+ * ([x], [y]), its body [size] wide; where the eyes look, how open they are, how much they smile (0..1), how far it is
+ * pressed (0..1) and how it leans, in degrees.
+ */
+class CursorPose(
+    var x: Float = 0f, var y: Float = 0f, var size: Float = 0f,
+    var lookX: Float = 0f, var lookY: Float = 0f, var open: Float = 1f, var smile: Float = 0f,
+    var press: Float = 0f, var lean: Float = 0f,
+) {
+    fun set(from: CursorPose) {
+        x = from.x; y = from.y; size = from.size
+        look(from.lookX, from.lookY, from.open, from.smile)
+        press = from.press; lean = from.lean
+    }
+
+    fun look(x: Float, y: Float, open: Float = 1f, smile: Float = 0f) {
+        lookX = x; lookY = y; this.open = open; this.smile = smile
+    }
+}
+
+/** The body [drawPearl] draws, sharp up to [size] pixels. Made once; every size on the way is drawn from it. */
+fun pearlPicture(size: Float): ImageBitmap = bodyPicture((size / BODY_UNITS).coerceAtLeast(0.5f), fine = true)
+
+private const val BODY_UNITS = 24f
+
+/** Draws the cursor in [pose], from the [body] made by [pearlPicture]. */
+fun DrawScope.drawPearl(body: ImageBitmap, pose: CursorPose, alpha: Float = 1f) {
+    if (pose.size < 1f || alpha <= 0f) return
+    val u = pose.size / BODY_UNITS
+    val tip = Offset(2.6f + PAD, 2.6f + PAD) * u
+    translate(pose.x - tip.x, pose.y - tip.y) {
+        rotate(pose.lean, tip) {
+            scale(1f - 0.12f * pose.press, 1f - 0.12f * pose.press, tip) {
+                val side = (BOX * u).toInt().coerceAtLeast(1)
+                drawImage(
+                    body, dstSize = androidx.compose.ui.unit.IntSize(side, side), alpha = alpha,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+                )
+                translate(PAD * u, PAD * u) {
+                    drawPlainEye(LEFT_EYE, u, pose, alpha)
+                    drawPlainEye(RIGHT_EYE, u, pose, alpha)
+                }
+            }
+        }
+    }
+}
+
+/** The app's sign, flat: the cursor's shape in [color] with its two eyes, [side] wide at ([x], [y]). */
+fun DrawScope.drawMark(x: Float, y: Float, side: Float, color: Color) = translate(x, y) {
+    scale(side / BODY_UNITS, side / BODY_UNITS, Offset.Zero) {
+        drawPath(BODY, color)
+        for (eye in listOf(LEFT_EYE, RIGHT_EYE)) drawOval(EyeInk, Offset(eye.x - EYE_RX, eye.y - EYE_RY), Size(EYE_RX * 2, EYE_RY * 2))
+    }
+}
+
+private fun DrawScope.drawPlainEye(place: Offset, u: Float, pose: CursorPose, alpha: Float) {
+    val smile = pose.smile.coerceIn(0f, 1f)
+    if (smile < 0.99f) {
+        val rx = EYE_RX * u
+        val ry = EYE_RY * pose.open.coerceAtLeast(0.1f) * u
+        drawOval(EyeInk, Offset((place.x + pose.lookX) * u - rx, (place.y + pose.lookY) * u - ry), Size(rx * 2, ry * 2), alpha = (1f - smile) * alpha)
+    }
+    if (smile > 0.01f) {
+        val arc = Path().apply {
+            moveTo((place.x - 1.4f) * u, (place.y + 0.6f) * u)
+            quadraticTo(place.x * u, (place.y - 1.6f) * u, (place.x + 1.4f) * u, (place.y + 0.6f) * u)
+        }
+        drawPath(arc, EyeInk, alpha = smile * alpha, style = Stroke(width = 0.85f * u, cap = StrokeCap.Round))
+    }
 }
 
 private fun DrawScope.drawEye(place: Offset, u: Float, open: Float, scale: Float, happy: Float, gaze: Offset) {

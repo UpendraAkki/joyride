@@ -23,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -32,25 +31,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The app's action blue, on what a page wants tapped: the Live button and [BigButton]. White text reads on both ends. */
-val ActionBrush = Brush.verticalGradient(listOf(Color(0xFF2F8BFF), Color(0xFF1A5FE8)))
-val ActionInk = Color(0xFF1A66F0)
+/** The app's action blue: the Live button, where the person talks to the bot. White text reads on both ends. */
+val ActionBrush = Brush.linearGradient(listOf(Color(0xFF2F74FF), Color(0xFF1C4FE0)))
+val ActionInk = Color(0xFF2C6BF2)
 
-/** The one thing to do on a page: wide, blue, and easy to hit with a thumb. */
+/** The one thing to do on a page: wide, in the text's own colour, and easy to hit with a thumb. */
 @Composable
 fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
-    val shape = RoundedCornerShape(29.dp)
+    val shape = RoundedCornerShape(31.dp)
     val touch = remember { MutableInteractionSource() }
-    val ink by animateColorAsState(if (enabled) Color.White else pu.textSub, Motion.fade(), label = "bigInk")
+    val ink by animateColorAsState(if (enabled) pu.onPrimary else pu.textSub, Motion.fade(), label = "bigInk")
     Box(
         modifier
             .fillMaxWidth()
             .squeeze(touch)
-            .then(if (enabled) Modifier.shadow(8.dp, shape, ambientColor = ActionInk, spotColor = ActionInk) else Modifier)
             .clip(shape)
-            .then(if (enabled) Modifier.background(ActionBrush) else Modifier.background(pu.lineSoft))
+            .then(if (enabled) Modifier.background(pu.primary) else Modifier.background(pu.lineSoft))
             .clickable(touch, LocalIndication.current, enabled = enabled && !loading, role = Role.Button, onClick = onClick)
-            .heightIn(min = 58.dp)
+            .heightIn(min = 62.dp)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -58,7 +56,7 @@ fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
             if (busy) {
                 CircularProgressIndicator(Modifier.size(24.dp), color = ink, strokeWidth = 2.5.dp)
             } else {
-                Text(text, fontSize = 17.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center)
+                Text(text, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center)
             }
         }
     }
@@ -75,6 +73,6 @@ fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, c
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = color, textAlign = TextAlign.Center)
+        Text(text, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = color, textAlign = TextAlign.Center)
     }
 }

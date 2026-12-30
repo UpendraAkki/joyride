@@ -14,9 +14,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.phoneuse.R
 import com.phoneuse.app.ThemeMode
 
 /** Design tokens for the light and dark themes. */
@@ -69,96 +73,109 @@ data class PuColors(
     val memoryText: Color,
     /** Background of a memory the app is not sure about ("맞나요?"). */
     val guessBg: Color,
+    /** A sheet of glass on the sky ([pane]): its tint from top to bottom, and the light along its edge. */
+    val paneTop: Color,
+    val paneBottom: Color,
+    val paneRim: Color,
+    val paneEdge: Color,
 )
 
 val LightPu = PuColors(
     dark = false,
-    bg = Color(0xFFF5F5F7),
+    bg = Color(0xFFEFF4FE),
     surface = Color(0xFFFFFFFF),
-    line = Color(0xFFE6E6E8),
-    lineSoft = Color(0xFFEFEFF1),
-    inputBorder = Color(0xFFDCDCE0),
-    text = Color(0xFF101014),
-    textSub = Color(0xFF6E6E73),
-    text2 = Color(0xFF3A3A3F),
-    bubble = Color(0xFFE9F1FF),
-    primary = Color(0xFF101014),
+    line = Color(0xFFDCE5F5),
+    lineSoft = Color(0xFFE8EEFA),
+    inputBorder = Color(0xFFCAD6EB),
+    text = Color(0xFF0D1220),
+    textSub = Color(0xFF4B5468),
+    text2 = Color(0xFF2E374C),
+    bubble = Color(0xFFDCE8FF),
+    primary = Color(0xFF0D1220),
     onPrimary = Color(0xFFFFFFFF),
-    accent = Color(0xFF347AFF),
-    accentText = Color(0xFF1967D2),
-    accentSoft = Color(0xFFEAF2FF),
-    accentBorder = Color(0xFFC9DCFF),
+    accent = Color(0xFF2C6BF2),
+    accentText = Color(0xFF2259D6),
+    accentSoft = Color(0xFFE2ECFF),
+    accentBorder = Color(0xFFC2D5FF),
     danger = Color(0xFFD0333A),
     dangerSoft = Color(0xFFFFEEEF),
     dangerBorder = Color(0xFFFFCDD0),
     money = Color(0xFFD9590A),
     moneySoft = Color(0xFFFFF0E2),
     moneyBorder = Color(0xFFFFD8B8),
-    secure = Color(0xFF101014),
-    secureSoft = Color(0xFFF0F0F2),
-    secureBorder = Color(0xFFE6E6E8),
+    secure = Color(0xFF0D1220),
+    secureSoft = Color(0xFFE8EEFA),
+    secureBorder = Color(0xFFDCE5F5),
     success = Color(0xFF17A864),
-    sunken = Color(0xFFF0F0F2),
-    chip = Color(0xFFF0F0F2),
-    segmentBg = Color(0xFFEDEDF0),
+    sunken = Color(0xFFE9F0FC),
+    chip = Color(0xFFE4ECFA),
+    segmentBg = Color(0xFFDFE8F7),
     segmentOn = Color(0xFFFFFFFF),
-    switchOff = Color(0xFFD1D1D6),
-    radioOff = Color(0xFFA1A1A6),
-    scrim = Color(0x5214161A),
-    glow = Color(0xFF347AFF),
-    agentDot = Color(0xFF347AFF),
-    liveBg = Color(0xFFEAF2FF),
-    liveBorder = Color(0xFFC9DCFF),
-    liveText = Color(0xFF1967D2),
+    switchOff = Color(0xFF9CA7BC),
+    radioOff = Color(0xFF8E99AF),
+    scrim = Color(0x660A1540),
+    glow = Color(0xFF2C6BF2),
+    agentDot = Color(0xFF2C6BF2),
+    liveBg = Color(0xFFE2ECFF),
+    liveBorder = Color(0xFFC2D5FF),
+    liveText = Color(0xFF2259D6),
     memory = Color(0xFF8B5CF6),
     memorySoft = Color(0xFFF2EDFF),
     memoryText = Color(0xFF4C2DB8),
-    guessBg = Color(0xFFF5F8FF),
+    guessBg = Color(0xFFF3F7FF),
+    paneTop = Color(0xE0FFFFFF),
+    paneBottom = Color(0xB8F1F6FF),
+    paneRim = Color(0xF2FFFFFF),
+    paneEdge = Color(0x8CFFFFFF),
 )
 
 val DarkPu = PuColors(
     dark = true,
-    bg = Color(0xFF101014),
-    surface = Color(0xFF1A1A1E),
-    line = Color(0xFF262626),
-    lineSoft = Color(0xFF202024),
-    inputBorder = Color(0xFF303034),
-    text = Color(0xFFE6E6E6),
-    textSub = Color(0xFFA1A1A6),
-    text2 = Color(0xFFCDCDD2),
-    bubble = Color(0xFF1C2A44),
+    bg = Color(0xFF0D1540),
+    surface = Color(0xFF1B2860),
+    line = Color(0xFF2C3B78),
+    lineSoft = Color(0xFF24326C),
+    inputBorder = Color(0xFF40529A),
+    text = Color(0xFFF3F6FF),
+    textSub = Color(0xFFBAC6E8),
+    text2 = Color(0xFFD6DEF6),
+    bubble = Color(0xFF2C4AA6),
     primary = Color(0xFFFFFFFF),
-    onPrimary = Color(0xFF000000),
-    accent = Color(0xFF408BFF),
-    accentText = Color(0xFF67B3FF),
-    accentSoft = Color(0xFF14223A),
-    accentBorder = Color(0xFF1F3A66),
-    danger = Color(0xFFFF7A80),
-    dangerSoft = Color(0xFF3A1C22),
-    dangerBorder = Color(0xFF5E2A32),
+    onPrimary = Color(0xFF0D1220),
+    accent = Color(0xFF5089FF),
+    accentText = Color(0xFFA9C6FF),
+    accentSoft = Color(0xFF263C82),
+    accentBorder = Color(0xFF3F5CB4),
+    danger = Color(0xFFFF9AA0),
+    dangerSoft = Color(0xFF43264F),
+    dangerBorder = Color(0xFF71406C),
     money = Color(0xFFFFB27A),
-    moneySoft = Color(0xFF3A2518),
-    moneyBorder = Color(0xFF5C3A22),
-    secure = Color(0xFFE6E6E6),
-    secureSoft = Color(0xFF202024),
-    secureBorder = Color(0xFF262626),
-    success = Color(0xFF4AD98E),
-    sunken = Color(0xFF202024),
-    chip = Color(0xFF262626),
-    segmentBg = Color(0xFF202024),
-    segmentOn = Color(0xFF303034),
-    switchOff = Color(0xFF3A3A3F),
-    radioOff = Color(0xFF6E6E73),
-    scrim = Color(0x8C000000),
-    glow = Color(0xFF408BFF),
-    agentDot = Color(0xFF408BFF),
-    liveBg = Color(0xFF14223A),
-    liveBorder = Color(0xFF1F3A66),
-    liveText = Color(0xFF67B3FF),
-    memory = Color(0xFFB9A3FF),
-    memorySoft = Color(0xFF2A2440),
+    moneySoft = Color(0xFF43304A),
+    moneyBorder = Color(0xFF6E4F55),
+    secure = Color(0xFFF3F6FF),
+    secureSoft = Color(0xFF24326C),
+    secureBorder = Color(0xFF2C3B78),
+    success = Color(0xFF63E2A4),
+    sunken = Color(0xFF152054),
+    chip = Color(0xFF2A3A7A),
+    segmentBg = Color(0xFF152054),
+    segmentOn = Color(0xFF384C9A),
+    switchOff = Color(0xFF6E7CA8),
+    radioOff = Color(0xFF8492C0),
+    scrim = Color(0x99040A26),
+    glow = Color(0xFF5089FF),
+    agentDot = Color(0xFF6E9DFF),
+    liveBg = Color(0xFF263C82),
+    liveBorder = Color(0xFF3F5CB4),
+    liveText = Color(0xFFA9C6FF),
+    memory = Color(0xFFC4B2FF),
+    memorySoft = Color(0xFF352F78),
     memoryText = Color(0xFFE4DBFF),
-    guessBg = Color(0xFF1A2030),
+    guessBg = Color(0xFF1F2D6A),
+    paneTop = Color(0xD1344A9E),
+    paneBottom = Color(0xDB1C2A6C),
+    paneRim = Color(0x4DFFFFFF),
+    paneEdge = Color(0x1FFFFFFF),
 )
 
 val LocalPu = staticCompositionLocalOf { LightPu }
@@ -168,16 +185,21 @@ val pu: PuColors
     @Composable get() = LocalPu.current
 
 /**
- * The phone's own typeface for everything: there from the first frame, in every weight and script, on any phone. (A
- * downloaded font arrived late and without its bold weights, so headlines changed under the reader and went thin.)
+ * Rethink Sans (SIL Open Font License 1.1, res/raw/rethink_sans_license.txt), one file for every weight. It is part of
+ * the app, so it is there from the first frame. It has the Latin letters, Vietnamese included; what it lacks (Korean,
+ * Arabic, Telugu, the rupee sign) Android takes from the phone's own typeface, letter by letter.
  */
-val AppFont: FontFamily = FontFamily.Default
+val AppFont: FontFamily = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map {
+        Font(R.font.rethink_sans, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+    },
+)
 
 /** Code and keys, where every letter counts. */
 val CodeFont: FontFamily = FontFamily.Monospace
 
 /** A big friendly headline: "Hey! What should I do?" */
-val DisplayStyle = TextStyle(fontFamily = AppFont, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+val DisplayStyle = TextStyle(fontFamily = AppFont, fontWeight = FontWeight.Medium, letterSpacing = (-0.028).em)
 
 /** Figures of one width, for times, distances and counts: they don't jump while they change. */
 val MonoStyle = TextStyle(fontFamily = AppFont, fontFeatureSettings = "tnum")
@@ -186,13 +208,13 @@ private val BaseText = TextStyle(fontFamily = AppFont, fontSize = 15.sp, lineHei
 
 private val PuTypography = Typography().let { t ->
     Typography(
-        displayLarge = t.displayLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
-        displayMedium = t.displayMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
-        displaySmall = t.displaySmall.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
-        headlineLarge = t.headlineLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
-        headlineMedium = t.headlineMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
-        headlineSmall = t.headlineSmall.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
-        titleLarge = t.titleLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.ExtraBold),
+        displayLarge = t.displayLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold),
+        displayMedium = t.displayMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold),
+        displaySmall = t.displaySmall.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold),
+        headlineLarge = t.headlineLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold),
+        headlineMedium = t.headlineMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold),
+        headlineSmall = t.headlineSmall.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold),
+        titleLarge = t.titleLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold),
         titleMedium = t.titleMedium.copy(fontFamily = AppFont),
         titleSmall = t.titleSmall.copy(fontFamily = AppFont),
         bodyLarge = BaseText,
