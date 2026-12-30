@@ -654,7 +654,7 @@ class AgentLoop(
             pointRead = trail.size to s
             return s
         }
-        suspend fun finishCheckFor(answer: String, followUp: String? = null, wantPoint: Boolean = false): String? {
+        suspend fun reviewed(answer: String, followUp: String?, wantPoint: Boolean): String? {
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
             // After the user's no, the request is meant to stay part-done: no review pushes to finish it.
@@ -693,6 +693,13 @@ class AgentLoop(
             finishChecked = true
             checkedAt = trail.size
             return (verdict as? FinishVerdict.Incomplete)?.let { "$FINISH_CHECK\n${it.note}" } ?: FINISH_CHECK
+        }
+        suspend fun finishCheckFor(answer: String, followUp: String? = null, wantPoint: Boolean = false, picture: ResultPicture = ResultPicture.NONE): String? {
+            val check = reviewed(answer, followUp, wantPoint)
+            if (declined || !finishCheck) return check
+            val undone = undoneNow(trail)
+            if (picture != ResultPicture.NONE && look == null) showProof()?.let { look = it }
+            return listOfNotNull(check, undone, PROOF_NOTE.takeIf { proof != null }).joinToString("\n").ifEmpty { null }
         }
         /**
          * Where the screen goes after [answer] (ask, back or stay): the decision model's choice from the review's
@@ -1053,7 +1060,7 @@ class AgentLoop(
                 val languageRecheck = !idleRecheck && result.finishedSummary != null &&
                     wrongLanguage(listOfNotNull(result.finishedSummary, result.followUp).joinToString(" "))
                 val recheck = if (!idleRecheck && !languageRecheck && result.finishedSummary != null) {
-                    finishCheckFor(result.finishedSummary, result.followUp, wantPoint = result.pointElement == null && result.pointBox == null)
+                    finishCheckFor(result.finishedSummary, result.followUp, wantPoint = result.pointElement == null && result.pointBox == null, result.picture)
                 } else {
                     null
                 }
@@ -1080,7 +1087,7 @@ class AgentLoop(
                 val noted = annotate(output, step, journalAction, result.screen, from, circling, if (counted) repeats.note() else null, stepKey, pictureMoved)
                 addOutput(InputItem.FunctionOutput(call.callId, noted), result.screen)
                 if (result.screen != null) look = picture
-                result.screenshot?.let { addImage(input, it) }
+                addShot(input, result.screenshot)
                 if (result.extraShots.isNotEmpty()) addImages(input, result.extraShots)
                 result.screen?.let { current = it }
                 result.card?.let { emit(AgentEvent.Card(it)) }
@@ -1386,6 +1393,37 @@ class AgentLoop(
         }
     }
 
+    /** The picture a reply is about to show, for the model to see before the user does; see [showProof]. */
+    private var proof: ByteArray? = null
+    private var proofs = 0
+    private var undoneAt = -1
+    private var undoneTimes = 0
+
+    /**
+     * The reply says its result can be seen, on a screen the model has no picture of: it looks first. Returns what the
+     * picture shows as a number (see [ToolExecutor.look]), null when there is none or it looked often enough.
+     */
+    private suspend fun showProof(): Int? {
+        if (proofs >= MAX_PROOFS) return null
+        proof = executor.reviewShot() ?: return null
+        proofs++
+        return executor.look(proof)
+    }
+
+    /** That the last thing it did came to nothing, said once for each such step; null when it worked. */
+    private fun undoneNow(trail: List<String>): String? {
+        val last = trail.lastOrNull()?.takeIf { it.startsWith(NO_MARK) || it.startsWith(UNDONE) } ?: return null
+        if (undoneAt == trail.size || undoneTimes >= MAX_UNDONE) return null
+        undoneAt = trail.size
+        undoneTimes++
+        return "Your last step did nothing ($last). Whatever it was for is still open: do it another way, or tell the user it is not done."
+    }
+
+    private fun addShot(input: MutableList<InputItem>, shot: ByteArray?) {
+        (shot ?: proof)?.let { addImage(input, it) }
+        proof = null
+    }
+
     private fun addImage(input: MutableList<InputItem>, bytes: ByteArray) = addImages(input, listOf(bytes))
 
     /** Like [addImage] for a scan's pictures: all of them stay together until the next picture replaces them. */
@@ -1527,9 +1565,23 @@ class AgentLoop(
         fun markOutcome(trail: MutableList<String>, output: String) {
             if (trail.isEmpty()) return
             val first = output.lineSequence().first()
-            if (ToolExecutor.NO_LINE in first) trail[trail.lastIndex] = "Left no mark: ${trail.last()}"
-            else if (NOT_DONE.any { first.startsWith(it) }) trail[trail.lastIndex] = "Not done: ${trail.last()}"
+            if (ToolExecutor.NO_LINE in first) trail[trail.lastIndex] = NO_MARK + trail.last()
+            else if (NOT_DONE.any { first.startsWith(it) } || BATCH_STOP.find(first)?.groupValues?.get(1) == "1") trail[trail.lastIndex] = UNDONE + trail.last()
+            else if (output.lineSequence().takeWhile { it.isNotBlank() }.any { BATCH_STOP.containsMatchIn(it) }) trail[trail.lastIndex] = HALF_DONE + trail.last()
         }
+
+        const val NO_MARK = "Left no mark: "
+        const val UNDONE = "Not done: "
+        const val HALF_DONE = "Stopped partway: "
+
+        /** The line of a batch's result for the step it ended at. */
+        private val BATCH_STOP = Regex("^(\\d+)\\. \\w+: (?:ERROR|STOPPED|CANCELLED)")
+        const val MAX_UNDONE = 2
+
+        /** How often a run is shown the picture its reply would show. */
+        const val MAX_PROOFS = 2
+        const val PROOF_NOTE = "The picture is the screen now, as the user would see it under your reply. If it shows what the reply says, " +
+            "finish again; if not, go on, or tell the user what is really there."
 
         val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate", PlanModule.NAME, StepNoteModule.NAME)
 

@@ -806,7 +806,8 @@ class ToolExecutor(
                 val fit = args.bool("fit") == true && !asked.hold
                 if (!fit) overControls(asked, args, now)?.let { throw StepFail(it) }
                 // Within a batch the surface found for its first stroke holds for the others.
-                val look = fit || DrawSurface.isDrawing(asked) && (inkWanted || paper == null) || inkWanted && paper != null && !asked.hold
+                val look = fit || DrawSurface.isDrawing(asked) && (inkWanted || paper == null) || inkWanted && paper != null && !asked.hold ||
+                    batchInk?.before == null && batchInk != null && !asked.hold && asked.strokes.any { it.length >= TAP_SLOP_PX }
                 val frame = if (screenshots && look) device.captureFrame() else null
                 val area = if (fit) frame?.let { plainArea(it, now) } else null
                 val plan = area?.let { TouchPaths.fit(asked, it) } ?: asked
@@ -814,7 +815,12 @@ class ToolExecutor(
                 if (surface != null && DrawSurface.isDrawing(plan) && !DrawSurface.leaves(plan, surface) && frame != null && paper?.box != surface) {
                     paper = Paper(now, surface, DrawSurface.color(frame, surface))
                 }
-                if (frame != null) if (inkWanted && (fit || DrawSurface.isDrawing(asked))) inked = Inked(frame, plan, area) else frame.recycle()
+                val ink = batchInk
+                if (frame != null) when {
+                    inkWanted && (fit || DrawSurface.isDrawing(asked)) -> inked = Inked(frame, plan, area)
+                    ink != null && ink.before == null -> ink.before = frame
+                    else -> frame.recycle()
+                }
                 if (fit && area == null) throw StepFail("nothing was touched: this screen has no free area")
                 if (!fit && surface != null) offSurface(surface, plan, args)?.let { throw StepFail(it) }
                 // Where each finger comes down is judged like a tap or a swipe there; a drag also where it lets go.
@@ -832,6 +838,7 @@ class ToolExecutor(
                 val fresh = lastRead?.screen
                 if (fresh != null && fresh !== now && downs.any { (at, _) -> !sameContact(at.first, at.second, now, fresh) }) throw StaleTarget(fresh)
                 if (!device.touchPath(plan)) throw StepFail("$tool failed: it was cut short")
+                if (!plan.hold) ink?.strokes?.addAll(plan.strokes)
             }
             in TWO_FINGER_TOOLS -> return twoFingerStep(tool, args, need(screenOrNull), live, seenInterruptions ?: device.interruptions())
             "press_key" -> {
@@ -862,6 +869,13 @@ class ToolExecutor(
     private class Inked(val before: ScreenFrame, val plan: TouchPlan, val placedIn: Bounds?)
     private var inked: Inked? = null
     private var inkWanted = false
+
+    /** What a batch drew, all of it, with the picture from before its first stroke. */
+    private class BatchInk {
+        var before: ScreenFrame? = null
+        val strokes = ArrayList<TouchStroke>()
+    }
+    private var batchInk: BatchInk? = null
 
     /** What this run draws on: once lines are on it, the pixels alone no longer say where it ends. */
     private class Paper(screen: CompressedScreen, val box: Bounds, val color: Int) {
@@ -1618,6 +1632,31 @@ class ToolExecutor(
     private var replaying = false
 
     private suspend fun batch(args: JsonObject, current: CompressedScreen, context: ToolContext): ToolResult {
+        val ink = BatchInk().also { batchInk = it }
+        try {
+            val result = batchSteps(args, current, context)
+            val before = ink.before ?: return result
+            val plan = TouchPlan(ink.strokes)
+            if (!DrawSurface.isDrawing(plan)) return result
+            val after = device.captureFrame() ?: return result
+            val share = try {
+                DrawSurface.marked(before, after, plan)
+            } finally {
+                after.recycle()
+            }
+            // Each step says only that the finger moved: whether a line came of it is said first, for all of them.
+            return when {
+                share >= 0.6 -> result
+                share >= 0.2 -> result.copy(output = "The strokes left a mark on ${(share * 100).toInt()}% of their way\n${result.output}")
+                else -> result.copy(output = "$NO_LINE along the strokes: the picture is the same there\n${result.output}")
+            }
+        } finally {
+            ink.before?.recycle()
+            batchInk = null
+        }
+    }
+
+    private suspend fun batchSteps(args: JsonObject, current: CompressedScreen, context: ToolContext): ToolResult {
         val actions = args["actions"] as? JsonArray ?: throw ArgException("actions must be an array")
         if (actions.isEmpty()) throw ArgException("actions is empty")
         // A gesture's coordinates refer to the initial screen. Reject a malformed batch before moving it.

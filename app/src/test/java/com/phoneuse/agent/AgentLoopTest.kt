@@ -1974,10 +1974,38 @@ class AgentLoopTest {
     @Test fun theReviewIsToldWhichActionsDidNotHappen() = runTest {
         val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95)) else emptyMap() }
         val missed = turn(call("tap", """{"index":99}"""))
-        val model = FakeModelClient(listOf(tap(), tap(), missed, finish()))
-        pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        val model = FakeModelClient(listOf(tap(), tap(), missed, finish(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
         val asked = pilot.inputs.last { "wants to stop with the reply" in it }
         assertEquals(asked, 1, asked.lines().count { it.startsWith("- Not done: ") })
+        // Even a review that calls it complete does not let a last step that did nothing pass: said once, then the reply stands.
+        val said = model.inputs.last().filterIsInstance<InputItem.FunctionOutput>().last().output
+        assertTrue(said, "Your last step did nothing" in said)
+        assertTrue(events.last() is AgentEvent.Finished)
+    }
+
+    @Test fun aBatchThatStoppedIsNotKeptAsDone() = runTest {
+        val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95)) else emptyMap() }
+        fun steps(vararg index: Int) = turn(call("batch", """{"actions":[${index.joinToString { """{"tool":"tap","args":{"index":$it}}""" }}]}"""))
+        val model = FakeModelClient(listOf(steps(1, 99), steps(99), tap(), finish()))
+        pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        val asked = pilot.inputs.last { "wants to stop with the reply" in it }
+        assertEquals(asked, 1, asked.lines().count { it.startsWith("- Stopped partway: ") })
+        assertEquals(asked, 1, asked.lines().count { it.startsWith("- Not done: ") })
+    }
+
+    // On the phone it called an empty canvas a finished drawing: it had only the list of elements to go by.
+    @Test fun aPictureItNeverSawIsShownToItBeforeTheUser() = runTest {
+        val show = turn(call("finish", """{"summary":"완료","picture":"screen"}"""))
+        val model = FakeModelClient(listOf(show, show))
+        // Words from top to bottom: read as text alone.
+        val full = ScreenSnapshot("com.app", 1080, 2400, List(24) { button("A line of words number $it", it * 100) })
+        val executor = ToolExecutor(FakeDeviceController(listOf(full)), FakeUserGate(), autoShots = true)
+        val events = AgentLoop(model, executor, SteeringQueue(), 60, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertTrue(model.inputs.first().none { it is InputItem.UserImage })
+        assertEquals(2, model.inputs.size)
+        assertTrue(model.inputs.last().last() is InputItem.UserImage)
+        assertTrue((events.last() as AgentEvent.Finished).picture != null)
     }
 
     // A tool picked on the page since then leaves the picture as good as it was.

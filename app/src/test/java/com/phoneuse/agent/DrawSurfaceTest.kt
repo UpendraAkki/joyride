@@ -101,6 +101,21 @@ class DrawSurfaceTest {
         assertEquals(3, dev.paths.size)
     }
 
+    @Test fun strokesInABatchAreLookedAtTogether() = runTest {
+        val first = """{"strokes":[[400,700,900,700,900,1300]]}"""
+        val second = """{"strokes":[[900,1300,400,1300,400,700]]}"""
+        val both = TouchPlan(plan(first).strokes + plan(second).strokes)
+        for (drawn in listOf(false, true)) {
+            val dev = FakeDeviceController(listOf(screen))
+            // A capture the steps do not need is not taken, so every later one shows how it ended.
+            dev.frames += listOf(Paint()) + List(4) { if (drawn) Paint(both) else Paint() }
+            val steps = """{"actions":[{"tool":"touch_path","args":$first},{"tool":"touch_path","args":$second}]}"""
+            val said = ToolExecutor(dev, FakeUserGate()).execute(InputItem.FunctionCall("b", "batch", steps), TreeCompressor.compress(screen)).output
+            assertEquals(said, 2, dev.paths.size)
+            assertEquals(said, !drawn, "NO MARK was left" in said.lineSequence().first())
+        }
+    }
+
     @Test fun aStrokeOffTheCanvasIsSentBackOnceAndThenReportedAsNoLine() = runTest {
         val dev = FakeDeviceController(listOf(screen))
         val ex = ToolExecutor(dev, FakeUserGate())
