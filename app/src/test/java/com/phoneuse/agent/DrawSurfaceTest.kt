@@ -1,5 +1,6 @@
 package com.phoneuse.agent
 
+import com.phoneuse.model.InputItem
 import com.phoneuse.screen.Bounds
 import com.phoneuse.screen.ScreenSnapshot
 import com.phoneuse.screen.TreeCompressor
