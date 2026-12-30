@@ -32,6 +32,20 @@ class TouchPathTest {
         assertEquals(40f to 50f, TouchStroke(listOf(40 to 50, 40 to 50), 60).at(0.7f))
     }
 
+    @Test fun theFingerRestsBeforeItLiftsUnlessItFlicks() {
+        val line = TouchStroke(listOf(100 to 100, 100 to 500), 500)
+        val rested = line.resting()
+        assertTrue("${rested.ms}", rested.ms - line.ms in 140..160)
+        // At the end in the time it always took, and then no more than a pixel from there.
+        assertEquals(500f, rested.at(line.ms.toFloat() / rested.ms).second, 3f)
+        assertTrue(rested.points.drop(1).all { (x, y) -> y == 500 && x in 99..100 })
+        assertEquals(100 to 500, rested.points.last())
+        val flick = TouchStroke(listOf(100 to 100, 100 to 900), 200)
+        assertEquals(flick, flick.resting())
+        val tap = TouchStroke(listOf(100 to 100), 60)
+        assertEquals(tap, tap.resting())
+    }
+
     @Test fun theSamePointTwiceIsADoubleTap() {
         val g = plan(listOf(300, 300), listOf(300, 300)).gestures(20).single()
         val gap = g[1].startMs - (g[0].startMs + g[0].stroke.ms)

@@ -30,6 +30,20 @@ data class TouchStroke(val points: List<Pair<Int, Int>>, val ms: Long) {
         return x to y
     }
 
+    /**
+     * The same way with a short rest before the finger lifts, as a hand does: a slow page that is still drawing when it
+     * lifts drops the end of the line. A rest is a one-pixel tremble, since Android moves a stroke evenly along its
+     * length. A flick keeps its speed to the end.
+     */
+    fun resting(): TouchStroke {
+        val pace = length / ms.coerceAtLeast(1)
+        if (points.size < 2 || length < 1 || pace > FLICK_PACE) return this
+        val (x, y) = points.last()
+        val beside = (if (x > 0) x - 1 else x + 1) to y
+        val trembles = (REST_MS * pace / 2).roundToInt().coerceAtLeast(1)
+        return TouchStroke(points + List(trembles) { listOf(beside, x to y) }.flatten(), ms + (2 * trembles / pace).toLong())
+    }
+
     /** True when the finger comes down in or runs through [box]. */
     fun passes(box: Bounds): Boolean {
         fun within(x: Double, y: Double) = x >= box.left && x < box.right && y >= box.top && y < box.bottom
@@ -46,6 +60,9 @@ data class TouchStroke(val points: List<Pair<Int, Int>>, val ms: Long) {
     private companion object {
         /** Finer than any button is wide. */
         const val PASS_STEP_PX = 12
+        const val REST_MS = 150
+        /** px per ms from which a stroke is a flick, not a line being drawn. */
+        const val FLICK_PACE = 2.0
     }
 }
 
@@ -58,6 +75,7 @@ data class TouchPlan(val strokes: List<TouchStroke>, val hold: Boolean = false, 
 
     /** The strokes as gestures of at most [most] strokes each (Android's limit), each with its start in that gesture. */
     fun gestures(most: Int): List<List<Timed>> {
+        val strokes = strokes.map { it.resting() }
         if (together) return listOf(strokes.map { Timed(it, 0) })
         return strokes.chunked(most).map { part ->
             var at = 0L
