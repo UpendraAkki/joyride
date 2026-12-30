@@ -216,16 +216,17 @@ internal fun rememberSettingsSteps(steps: Steps): SettingsSteps {
 internal fun StepsClip(clip: SettingsSteps, seconds: () -> Float, still: Boolean, cursor: () -> Boolean, maxHeight: Dp, modifier: Modifier = Modifier, window: Modifier = Modifier) {
     val c = pu
     Column(modifier.fillMaxWidth().clearAndSetSemantics { }) {
-        val at by remember(clip, still) { derivedStateOf { clip.caption(clip.moment(seconds(), still)) } }
+        // The line itself, not its number: while it leaves, the steps may already be other ones, and fewer.
+        val line by remember(clip, still) { derivedStateOf { clip.lines[clip.caption(clip.moment(seconds(), still))] } }
         AnimatedContent(
-            at,
+            line,
             Modifier.fillMaxWidth().clip(RoundedCornerShape(1.dp)),
             transitionSpec = {
                 val glide = Motion.page(IntOffset(1, 1))
                 (slideInVertically(glide) { it } + fadeIn(Motion.fade())) togetherWith (slideOutVertically(glide) { -it } + fadeOut(Motion.fadeOut())) using SizeTransform(clip = true)
             },
             label = "stepCaption",
-        ) { n -> Text(clip.lines[n], Modifier.fillMaxWidth(), fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = c.text) }
+        ) { shown -> Text(shown, Modifier.fillMaxWidth(), fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = c.text) }
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = maxHeight), contentAlignment = Alignment.TopCenter) {
             // The whole screen, always: where there is less room it is smaller, never cut.
