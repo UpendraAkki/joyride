@@ -267,7 +267,7 @@ class AccessibilityDeviceController(
     }
 
     override suspend fun picture(area: Bounds): ByteArray? {
-        val bitmap = (capture(copyPixels = true) as? ShotResult.Ok)?.bitmap ?: return null
+        val bitmap = (capture(copyPixels = true, bare = true) as? ShotResult.Ok)?.bitmap ?: return null
         try {
             val metrics = (service().getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics
             val scale = bitmap.width.toFloat() / metrics.bounds.width().coerceAtLeast(1)
@@ -374,7 +374,7 @@ class AccessibilityDeviceController(
         class Error(val code: Int) : ShotResult
     }
 
-    private suspend fun capture(copyPixels: Boolean): ShotResult {
+    private suspend fun capture(copyPixels: Boolean, bare: Boolean = false): ShotResult {
         val s = service()
         val run: suspend () -> ShotResult = {
             val first = takeScreenshotOnce(s, copyPixels)
@@ -386,7 +386,7 @@ class AccessibilityDeviceController(
         val o = overlay
         // Only a capture whose pixels are kept needs the overlay off the screen. The check that the screen can be
         // captured at all (every step) reads none: hiding the card for it made the card blink on every step.
-        return if (o != null && copyPixels) o.hiddenForCapture(run) else run()
+        return if (o != null && copyPixels) o.hiddenForCapture(bare, run) else run()
     }
 
     /** The GPU readback and copy run off the main thread, so the overlay and event delivery do not stall. */

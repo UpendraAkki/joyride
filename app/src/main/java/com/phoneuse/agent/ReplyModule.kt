@@ -165,9 +165,10 @@ internal class ReplyModule(
                                 "they must answer or decide. The app decides whether to show it. \"\" only when nothing follows.",
                         ),
                         "picture" to enumProp(
-                            "The picture of the screen, as it is when you finish, that the app puts under your reply. A result " +
-                                "that is something to look at is shown, not only described: part for just the thing point or box " +
-                                "names, screen for all of it. none when the words say it all.",
+                            "What of the screen, as it is when you finish, the app shows as a picture under your reply. The user did " +
+                                "not watch you work: when the result can be seen on this screen, show it. part for just the thing point " +
+                                "or box names (name it), screen for all of it. none when the screen does not show the result, or a few " +
+                                "words say all there is to see.",
                             ResultPicture.entries.map { it.wire },
                         ),
                         "point" to prop(
