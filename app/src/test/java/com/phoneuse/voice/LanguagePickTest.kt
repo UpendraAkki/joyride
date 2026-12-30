@@ -15,14 +15,14 @@ class LanguagePickTest {
         assertFalse(p.due(8_000))
         assertTrue(p.due(20_000))
         assertNull(p.hear("1.0 en=0.8 cy=0.1", 20_000))
-        assertTrue(p.sure && p.settled)
+        assertTrue(p.sure && p.shows)
         assertFalse(p.due(200_000))
     }
 
     @Test fun aNewLanguageNeedsEnoughSpeechAndThenIsFollowed() {
         val p = pick()
         assertNull(p.hear("1.0 te=0.6 kn=0.3 en=0.001", 20_000))
-        assertFalse(p.settled)
+        assertFalse(p.shows)
         assertEquals("te", p.hear("2.0 te=0.6 kn=0.3 en=0.001", 36_000))
         assertEquals("te", p.language)
     }
@@ -69,8 +69,20 @@ class LanguagePickTest {
         val p = pick()
         var at = 0
         repeat(7) { at += 40_000; p.hear("2.0 en=0.1 de=0.4 nl=0.3", at) }
-        assertTrue(p.settled && p.shows)
+        assertTrue(p.shows)
         assertFalse(p.sure)
+    }
+
+    @Test fun theLikelierOfTheirsIsHeardWhileItGoesOnAsking() {
+        val p = pick(likely = setOf("en", "te"))
+        assertNull(p.hear("0.7 te=0.6 en=0.1", 10_000))
+        assertEquals("te", p.hear("1.2 te=0.5 en=0.1", 18_000))
+        assertTrue(p.shows)
+        assertFalse(p.sure)
+        assertEquals("en", p.hear("1.7 te=0.02 en=0.8", 26_000))
+        assertTrue(p.sure)
+        // Not to one whose voice would have to be downloaded first.
+        assertNull(LanguagePick("en", emptyList(), setOf("en", "te")) { false }.hear("1.2 te=0.5 en=0.1", 18_000))
     }
 
     @Test fun wordsShowAsSoonAsTheLanguageLooksRight() {
