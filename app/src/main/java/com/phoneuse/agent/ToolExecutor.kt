@@ -805,12 +805,18 @@ class ToolExecutor(
                 val asked = touchPlan(args, seen, now)
                 val fit = args.bool("fit") == true && !asked.hold
                 if (!fit) overControls(asked, args, now)?.let { throw StepFail(it) }
-                val frame = if (screenshots && (fit || inkWanted && DrawSurface.isDrawing(asked))) device.captureFrame() else null
+                // Within a batch the surface found for its first stroke holds for the others.
+                val look = fit || DrawSurface.isDrawing(asked) && (inkWanted || paper == null) || inkWanted && paper != null && !asked.hold
+                val frame = if (screenshots && look) device.captureFrame() else null
                 val area = if (fit) frame?.let { plainArea(it, now) } else null
                 val plan = area?.let { TouchPaths.fit(asked, it) } ?: asked
-                if (frame != null) if (inkWanted) inked = Inked(frame, plan, area) else frame.recycle()
+                val surface = if (plan.hold) null else surfaceFor(frame, plan, now)
+                if (surface != null && DrawSurface.isDrawing(plan) && !DrawSurface.leaves(plan, surface) && frame != null && paper?.box != surface) {
+                    paper = Paper(now, surface, DrawSurface.color(frame, surface))
+                }
+                if (frame != null) if (inkWanted && (fit || DrawSurface.isDrawing(asked))) inked = Inked(frame, plan, area) else frame.recycle()
                 if (fit && area == null) throw StepFail("nothing was touched: this screen has no free area")
-                if (!fit && inkWanted && frame != null) offSurface(frame, plan, args, now)?.let { throw StepFail(it) }
+                if (!fit && surface != null) offSurface(surface, plan, args)?.let { throw StepFail(it) }
                 // Where each finger comes down is judged like a tap or a swipe there; a drag also where it lets go.
                 fun touches(s: TouchStroke) = s.length < TAP_SLOP_PX
                 val downs = plan.strokes.map { it.points.first() to touches(it) } +
@@ -856,7 +862,20 @@ class ToolExecutor(
     private class Inked(val before: ScreenFrame, val plan: TouchPlan, val placedIn: Bounds?)
     private var inked: Inked? = null
     private var inkWanted = false
-    private var offSurfaceSaid = false
+
+    /** What this run draws on: once lines are on it, the pixels alone no longer say where it ends. */
+    private class Paper(screen: CompressedScreen, val box: Bounds, val color: Int) {
+        private val app = screen.packageName
+        private val width = screen.displayWidth
+        private val height = screen.displayHeight
+
+        fun isOn(screen: CompressedScreen) = app == screen.packageName && width == screen.displayWidth && height == screen.displayHeight
+    }
+    private var paper: Paper? = null
+
+    /** Strokes sent back in a row for leaving the surface, and whether leaving it turned out to be meant. */
+    private var strayed = 0
+    private var strayingMeant = false
 
     private fun controls(screen: CompressedScreen): Map<Int, Bounds> {
         val display = screen.displayWidth.toLong() * screen.displayHeight
@@ -864,22 +883,42 @@ class ToolExecutor(
             .filterValues { b -> !b.isEmpty && SMALL_CONTROL * (b.right - b.left).toLong() * (b.bottom - b.top) <= display }
     }
 
-    /**
-     * Once a run: what to say in place of a drawing that would mostly miss the largest plain area, null to let it go.
-     * Tracing a photo or a game's path is meant, so the same call again goes through.
-     */
-    private fun offSurface(frame: ScreenFrame, plan: TouchPlan, args: JsonObject, screen: CompressedScreen): String? {
-        if (offSurfaceSaid || args.int("index") != null || args == sentBack) return null
-        val plain = plainArea(frame, screen) ?: return null
-        if (DrawSurface.inside(plan, plain) >= 0.5) return null
-        offSurfaceSaid = true
-        sentBack = args
-        return "nothing was touched: most of this path is outside the free area. ${ways(plain)}"
+    /** The surface [plan] is for: the one this run draws on already while it is still there, else what [frame] shows. */
+    private fun surfaceFor(frame: ScreenFrame?, plan: TouchPlan, screen: CompressedScreen): Bounds? {
+        val known = paper?.takeIf { it.isOn(screen) && (frame == null || DrawSurface.plainShare(frame, it.box, it.color) >= STILL_THERE) }?.box
+        return known ?: frame?.let { DrawSurface.surface(it, controls(screen).values.toList(), drawable(it), plan) }
     }
 
+    /**
+     * What to say in place of a drawing that leaves its [surface], null to let it go: a page gives a stroke to whatever
+     * it begins on, so one that begins outside a canvas leaves nothing on it, or presses something else. Tracing a photo
+     * or a game's path is meant: the same call again goes through, and nothing after it is held up.
+     */
+    private fun offSurface(surface: Bounds, plan: TouchPlan, args: JsonObject): String? {
+        if (strayingMeant || args.int("index") != null) return null
+        if (!DrawSurface.leaves(plan, surface)) {
+            strayed = 0
+            return null
+        }
+        // A short move somewhere else altogether is no part of the drawing: a slider beside it.
+        if (!DrawSurface.isDrawing(plan) && DrawSurface.inside(plan, surface) == 0.0) return null
+        if (args == sentBack) {
+            strayingMeant = true
+            return null
+        }
+        if (strayed >= MAX_SENT_BACK) return null
+        strayed++
+        sentBack = args
+        return "nothing was touched: this path leaves the free area, and what begins outside it leaves no line. ${ways(surface)}"
+    }
+
+    private fun drawable(frame: ScreenFrame) = Bounds(0, frame.height / 20, frame.width, frame.height - frame.height / 40)
+
     private fun plainArea(frame: ScreenFrame, screen: CompressedScreen): Bounds? {
-        val h = frame.height
-        return DrawSurface.plain(frame, controls(screen).values.toList(), Bounds(0, h / 20, frame.width, h - h / 40))
+        val controls = controls(screen).values.toList()
+        // The room left on what it draws on already comes before a larger one beside it.
+        return paper?.takeIf { it.isOn(screen) }?.let { DrawSurface.plain(frame, controls, it.box) }
+            ?: DrawSurface.plain(frame, controls, drawable(frame))
     }
 
     /** What the same path can still do, in the tool's own terms. */
@@ -2355,6 +2394,9 @@ class ToolExecutor(
         private const val PICTURE_FIRST = "ERROR: nothing was touched yet: there was no picture of this screen to aim by. Here it is"
 
         private const val MAX_SENT_BACK = 3
+
+        /** The share of a known drawing surface that must still have its colour for it to be the same. */
+        private const val STILL_THERE = 0.3
         /** In the first line of a drawn stroke that left nothing. */
         internal const val NO_LINE = "NO MARK was left"
         /** A button takes at most one part in this many of the screen; a larger clickable thing is a canvas or a page. */
