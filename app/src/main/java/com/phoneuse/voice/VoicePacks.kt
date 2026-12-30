@@ -154,7 +154,9 @@ object VoicePacks {
 
     /** Not now: the mic leaves them alone; Settings still has it. */
     fun decline() {
-        prefs().edit().putBoolean(DECLINED, true).apply()
+        prefs().edit().putBoolean(DECLINED, true).remove(WANTED).apply()
+        // Also after a download that failed: "not now" ends it.
+        if (_work.value?.failed == true) _work.value = null
         changed()
     }
 
