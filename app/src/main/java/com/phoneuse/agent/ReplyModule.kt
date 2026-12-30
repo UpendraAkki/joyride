@@ -197,7 +197,7 @@ private val cardSchema = buildJsonObject {
         "description",
         "The card. Fields by kind - " +
             "places: title, center?{lat,lng} (the user's location or search origin, drawn as a blue dot), " +
-            "items[1-10]{name, lat, lng, distance_m?, walk_min?, status_text?, phone?, address?} (nearest/best first). " +
+            "items[1-10]{name, lat, lng, distance_m?, walk_min?, status_text?, phone?, address?} (nearest/best first; the app fills in center, distance_m and walk_min). " +
             "route: depart_at (HH:mm), arrive_at (HH:mm), summary, legs[{at (HH:mm), kind: walk|bus|subway|train|car, label, detail}], " +
             "dest{name, lat?, lng?}. " +
             "event: title, start (ISO 8601), end (ISO 8601), location?, reminder_min?, conflicts[{title, start, end}]. " +

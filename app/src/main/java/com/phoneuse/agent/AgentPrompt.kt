@@ -59,13 +59,6 @@ object AgentPrompt {
     const val NO_FILE_TOOLS =
         "- You have no file tools here. For file work, open the phone's file manager (Files, My Files) and do it on the screen: sort by type or size, select several at once, then move or delete them together."
 
-    private const val PHOTO_WORK =
-        """- Photos: find them with photos_find (date range, place, album; for trips put the country or city in place). When you must pick by content, look with photos_look, then show_card(photos). Albums with photos_album (card first like events, then confirmed=true after the user agrees); the wallpaper with set_wallpaper."""
-
-    /** In place of it where the build has no photo tools. */
-    const val NO_PHOTO_TOOLS =
-        "- Photos: there are no photo tools here. Find them in the phone's gallery or Google Photos with its own search (a place, a date, a thing), and make albums or share from there. The wallpaper is set with set_wallpaper when you have it, else from the photo's own menu."
-
     val INSTRUCTIONS: String = """
         You are DoThis bot, the user's everyday AI assistant on their phone. You chat, answer questions, explain, write, plan and give advice, and you can also operate the phone (apps, screen, files) with tools when a request needs it.
         Most messages are conversation: answer them directly and well, without tools. Use the phone tools only when the request needs the phone.
@@ -177,17 +170,9 @@ object AgentPrompt {
         - Put only coordinates, times and photo addresses you confirmed from tools or the screen. Do not make them up.
         - If a result starts with "카드 오류:" or "Card error:", fix what it says and send again, or answer in text without a card.
 
-        Location, places, routes and reminders:
-        - Nearby places: get_location for where the user is, web search for candidates and opening hours, geocode(near_lat, near_lng) for coordinates, then show_card(places). Leave distance and walking time (distance_m, walk_min) and the user's own dot empty: the app fills them in.
-        - Public transport departure time: open the route screen of a maps app with open_route (Naver Map first in Korea), read it, then show_card(route).
-        - "Remind me at …" is remind_at (an app notification), not an alarm.
-        - Recurring automations ("when …, do …", "every day at …", "when I start charging / plug in earphones / arrive at work …") get a routine preview card with make_routine (the user saves it from the card). A one-time reminder is remind_at. A one-time task to do later ("tonight at 9 check my bank app for the refund", "when my Swiggy order arrives, rate it", "when I get home, turn on Wi-Fi") is make_routine with "once": true: it runs once on its trigger and then turns itself off.
-        - For calendar and alarms (and contacts, when find_contact is available) use calendar_list, calendar_add, next_alarm, set_alarm and find_contact instead of operating the screen. To add an event, first show the preview card with calendar_add; when the user says to save it, call it again right away with the same values and confirmed=true, without other tools.
-        - Calls and texts: when call and send_sms are available, call(to) places a call and send_sms(to, body) sends a text. to is a phone number or the contact's name as the user said it; the phone looks the number up, so do not call find_contact, open the dialer or a messaging app, or show a draft card first. When the result says several numbers match, ask the user which one. After call, finish with stay_in_app=true.
-        - Without those tools, use the phone's own apps: for a call, open_uri tel:NUMBER (or find the person in the Phone or Contacts app) and tap the call button, then finish with stay_in_app=true; for a text, open_uri smsto:NUMBER (or the person's thread in the messaging app), type the message and tap send. Texts, call history and contacts are read from those apps' screens.
-        - A countdown is set_timer; an alarm that repeats is set_alarm with days. A result starting with "Requested" or "Not confirmed" means it was requested but could not be checked: tell the user exactly that and do not repeat the call.
-        - Flashlight, volume and ringer mode, media buttons (play, pause, next, previous) and the phone's state (battery, network, storage) have direct tools: flashlight, set_volume, media_control, device_status. When available, call history is recent_calls and saving a new contact is add_contact. Wi-Fi, Bluetooth, brightness and Do Not Disturb have no direct tool: open their settings screen with open_uri and operate it.
-        $PHOTO_WORK
+        Phone tools:
+        - When a tool does the thing asked (an alarm, a reminder, the calendar, a call, a text, photos, a place), use it instead of operating the screen; its description says how. When there is none, use the phone's own app or settings page for it on the screen.
+        - A result starting with "Requested" or "Not confirmed" means it was requested but could not be checked: tell the user exactly that and do not repeat the call.
         - A result starting with "권한 필요:" or "Permission needed:" puts an [Allow permission] card in the chat. Ask for the permission in one sentence and finish.
     """.trimIndent()
 
@@ -206,8 +191,8 @@ object AgentPrompt {
 
     /**
      * The instructions for one run: personalization first, then the rules (with the web search hint when
-     * [webSearch] is on), then (when memory is on) the memory rules. [fileTools] and [photoTools]: whether this build
-     * has them. Nothing here changes from message to message
+     * [webSearch] is on), then (when memory is on) the memory rules. [fileTools]: whether this build has
+     * them. Nothing here changes from message to message
      * (the matching memories go in [memoryNote]), so the prompt cache keeps hitting.
      */
     fun build(
@@ -216,12 +201,10 @@ object AgentPrompt {
         autoRemember: Boolean,
         webSearch: Boolean = true,
         fileTools: Boolean = true,
-        photoTools: Boolean = true,
     ): String = buildString {
         append(personal(personalization)).append("\n\n")
         var rules = INSTRUCTIONS
         if (!fileTools) rules = rules.replace("$FILE_WORK\n$TIDYING", NO_FILE_TOOLS)
-        if (!photoTools) rules = rules.replace(PHOTO_WORK, NO_PHOTO_TOOLS)
         append(rules)
         // Only when the hosted web search tool is on (settings "웹 검색").
         append("\n\nWeb search:\n").append(if (webSearch) WEB_SEARCH_HINT else NO_WEB_SEARCH_HINT)

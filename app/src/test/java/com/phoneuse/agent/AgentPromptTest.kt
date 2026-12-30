@@ -95,13 +95,13 @@ class AgentPromptTest {
 
     @Test fun rulesNameOnlyToolsThisBuildHas() {
         val full = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false)
-        val store = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false, fileTools = false, photoTools = false)
-        for (tool in listOf("move_files", "list_dir", "photos_find", "photos_album")) {
+        val store = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false, fileTools = false)
+        for (tool in listOf("move_files", "list_dir")) {
             assertTrue(tool, tool in full)
             assertFalse(tool, tool in store)
         }
-        assertTrue(AgentPrompt.NO_FILE_TOOLS in store && AgentPrompt.NO_PHOTO_TOOLS in store)
-        assertFalse(AgentPrompt.NO_FILE_TOOLS in full || AgentPrompt.NO_PHOTO_TOOLS in full)
+        assertTrue(AgentPrompt.NO_FILE_TOOLS in store)
+        assertFalse(AgentPrompt.NO_FILE_TOOLS in full)
         // Each rule keeps its own line.
         assertFalse(".- " in store)
     }

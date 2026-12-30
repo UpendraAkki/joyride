@@ -611,7 +611,7 @@ class AgentRunner(
             val webSearch = settings.webSearch.first() && ModelProviders.supportsWebSearch(backend.mode)
             val instructions = AgentPrompt.build(
                 personalization, policy.inject, policy.offerRemember, webSearch,
-                fileTools = com.phoneuse.phone.Declared.files(context), photoTools = com.phoneuse.phone.Declared.photos(context),
+                fileTools = com.phoneuse.phone.Declared.files(context),
             )
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val allLessons = if (policy.appTips) {
