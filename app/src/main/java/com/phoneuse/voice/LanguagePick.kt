@@ -7,12 +7,14 @@ package com.phoneuse.voice
  * outweigh all of those together: related languages share the score, so Telugu heard for the first time looks like some
  * Telugu, some Kannada, some Tamil, and very little English.
  *
- * [start] is what the dictation begins with, [chosen] the only possible ones when the person named them. Plain JVM code.
+ * [start] is what the dictation begins with, [chosen] the only possible ones when the person named them, [around] those
+ * spoken where the phone is: among related languages, the likelier guess. Plain JVM code.
  *
  * The numbers are from 40 recordings each of 14 languages and 100 of Indian English (native/speech/bench, the
- * "languages" job): English stays English in 98, Telugu is found in 35 of 40 the first time and in 39 once it is theirs.
+ * "languages" job). Short commands are the hard part. After two seconds, a language they named is told from English in
+ * nine of ten; one never heard before is found about two times in three.
  */
-internal class LanguagePick(start: String, private val chosen: List<String>, likely: Set<String>) {
+internal class LanguagePick(start: String, private val chosen: List<String>, likely: Set<String>, private val around: Set<String> = emptySet()) {
     private val own = likely + chosen + start
 
     /** What the dictation is heard as now. */
@@ -64,11 +66,13 @@ internal class LanguagePick(start: String, private val chosen: List<String>, lik
         val known = theirs.values.sum() + 1e-4f
         val new = others.values.sum()
         if (new > known * if (last) NEW_AT_END else NEW) {
-            if (seconds < NEW_SECONDS) return null
+            // One word is easily taken for another language.
+            if (seconds < NEW_SECONDS && (!last || new < known * NEW_WHEN_SHORT)) return null
             // One model hears a group of related languages, so it is the group that has to be clear.
-            val group = others.entries.groupBy { it.key.pack }.maxBy { g -> g.value.sumOf { it.value.toDouble() } }.value
-            if (group.sumOf { it.value.toDouble() } < new * GROUP) return null
-            return go(group.maxBy { it.value }.key.language, true)
+            val guesses = others.mapValues { (voice, score) -> if (voice.language in around) score * AROUND else score }
+            val group = guesses.entries.groupBy({ it.key.pack }, { it.value }).maxBy { it.value.sum() }
+            if (group.value.sum() < guesses.values.sum() * GROUP) return null
+            return go(guesses.filterKeys { it.pack == group.key }.maxBy { it.value }.key.language, true)
         }
         val (code, score) = theirs.maxByOrNull { it.value } ?: return null
         val clear = score / known >= SURE && new <= known
@@ -91,6 +95,8 @@ internal class LanguagePick(start: String, private val chosen: List<String>, lik
         const val NEW = 30f
         const val NEW_AT_END = 5f
         const val NEW_SECONDS = 1.5f
-        const val GROUP = 0.5f
+        const val NEW_WHEN_SHORT = 10f
+        const val GROUP = 0.4f
+        const val AROUND = 5f
     }
 }

@@ -31,6 +31,17 @@ class LanguagePickTest {
         assertEquals("te", pick().end("2.4 te=0.3 kn=0.25 ta=0.2 hi=0.15 en=0.05"))
     }
 
+    @Test fun whereThePhoneIsDecidesBetweenGuesses() {
+        val heard = "2.4 es=0.35 te=0.2 kn=0.15 pt=0.05 en=0.03"
+        assertEquals("es", LanguagePick("en", emptyList(), setOf("en")).end(heard))
+        assertEquals("te", LanguagePick("en", emptyList(), setOf("en"), setOf("hi", "te", "kn")).end(heard))
+    }
+
+    @Test fun aShortPhraseIsCaughtWhenItIsClear() {
+        assertEquals("te", pick().end("1.2 te=0.6 kn=0.3 en=0.01"))
+        assertNull(pick().end("1.2 te=0.4 kn=0.3 en=0.05"))
+    }
+
     @Test fun oneOfTheirOwnIsFollowedSooner() {
         assertEquals("te", pick(likely = setOf("en", "te")).hear("1.0 te=0.8 kn=0.15 en=0.01", 20_000))
     }

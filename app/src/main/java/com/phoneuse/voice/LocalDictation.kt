@@ -190,7 +190,7 @@ internal class LocalDictation(
             val chosen = VoicePacks.chosen()
             // One chosen language is never anything else.
             val apart = if (chosen.size == 1) 0L else SpeechThread.languages()
-            val pick = LanguagePick(voice.language, chosen, VoicePacks.likely())
+            val pick = LanguagePick(voice.language, chosen, VoicePacks.likely(), VoicePacks.around().toSet())
             val said = Said()
             var shown = ""
             var spoke = false

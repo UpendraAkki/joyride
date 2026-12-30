@@ -191,7 +191,7 @@ object VoicePacks {
         if (packFor(device.toLanguageTag())?.language == code) device.toLanguageTag()
         else "$code-${android.icu.util.ULocale.addLikelySubtags(android.icu.util.ULocale.forLanguageTag(code)).country}"
 
-    /** The languages spoken where the phone is, by its network, most speakers first; for the order of a list only. */
+    /** The languages spoken where the phone is, by its network, most speakers first. */
     fun around(): List<String> {
         val country = if (!started()) "" else app.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso.orEmpty().uppercase(Locale.ROOT)
         return AROUND[country]?.split(' ') ?: ALL.flatMap { it.codes }.filter {
