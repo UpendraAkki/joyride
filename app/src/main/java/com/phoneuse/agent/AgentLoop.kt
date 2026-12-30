@@ -1029,7 +1029,7 @@ class AgentLoop(
                     withActionFacts(onFact) { record -> RouteReplay.run(call, current, routes, executor, recorder, record) }
                 } else if (refusal(call) != null) {
                     ToolResult(refusal(call)!!, current, null, null)
-                } else if (call.name == "touch_path" && look == null) {
+                } else if (call.name == "touch_path" && look == null && "\"fit\"" !in call.argumentsJson) {
                     executor.pictureFirst() ?: executor.execute(call, current, onFact = onFact)
                 } else {
                     guardPage(call, screenBefore, executor.execute(call, current, onFact = onFact).also { recorder.step(call, screenBefore, it.output) })

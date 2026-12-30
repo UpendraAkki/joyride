@@ -66,9 +66,17 @@ class DrawSurfaceTest {
         dev.frames += listOf(Page(), Page())
         val again = ex.execute(call(onPicker), seen).output
         assertTrue(again, again.startsWith("OK (NO LINE appeared along your path") && "The largest plain area is x 0 to 2" in again)
+        // The same drawing with fit lands on the canvas, its proportions kept.
+        val box = DrawSurface.plain(Page(), listOf(Bounds(280, 400, 380, 500)), Bounds(0, 120, 1080, 2340))!!
+        val fitted = TouchPaths.fit(plan(onPicker), box)
+        dev.frames += listOf(Page(), Page(fitted))
+        val placed = ex.execute(call(onPicker.dropLast(1) + ""","fit":true}"""), seen).output
+        assertTrue(placed, placed.startsWith("OK (placed in the free area, x 0 to 2"))
+        assertEquals(fitted, dev.paths.last())
+        assertEquals(1.0, DrawSurface.inside(fitted, box), 0.0)
         dev.frames += listOf(Page(), Page(plan(onCanvas)))
         val drawn = ex.execute(call(onCanvas), seen).output
         assertTrue(drawn, drawn.startsWith("OK (the picture changed along your path"))
-        assertEquals(2, dev.paths.size)
+        assertEquals(3, dev.paths.size)
     }
 }

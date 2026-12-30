@@ -126,6 +126,28 @@ internal object TouchPaths {
         }
     }
 
+    /** [plan] as large as it goes in [box] with its proportions kept, in the middle, a little off the edges. */
+    fun fit(plan: TouchPlan, box: Bounds): TouchPlan {
+        val points = plan.strokes.flatMap { it.points }
+        val left = points.minOf { it.first }
+        val top = points.minOf { it.second }
+        val w = (points.maxOf { it.first } - left).coerceAtLeast(1)
+        val h = (points.maxOf { it.second } - top).coerceAtLeast(1)
+        val room = 1 - 2 * FIT_MARGIN
+        val scale = minOf((box.right - box.left) * room / w, (box.bottom - box.top) * room / h)
+        val x0 = (box.left + box.right - w * scale) / 2
+        val y0 = (box.top + box.bottom - h * scale) / 2
+        return plan.copy(strokes = plan.strokes.map { s ->
+            TouchStroke(
+                s.points.map { (x, y) -> (x0 + (x - left) * scale).roundToInt() to (y0 + (y - top) * scale).roundToInt() },
+                // A larger drawing takes longer; a smaller one is drawn no faster.
+                (s.ms * maxOf(1.0, scale)).toLong().coerceAtMost(MAX_MS.toLong()),
+            )
+        })
+    }
+
+    private const val FIT_MARGIN = 0.08
+
     private fun checked(ms: Int?): Long? {
         if (ms != null && ms !in 1..MAX_MS) throw ArgException("duration_ms must be between 1 and $MAX_MS")
         return ms?.toLong()

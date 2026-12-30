@@ -800,15 +800,15 @@ class ToolExecutor(
             "touch_path" -> {
                 val seen = need(screenOrNull)
                 val now = liveScreen(live)
-                val plan = touchPlan(args, seen, now)
-                overControls(plan, args, now)?.let { throw StepFail(it) }
-                if (inkWanted && screenshots && DrawSurface.isDrawing(plan)) {
-                    val frame = device.captureFrame()
-                    if (frame != null) {
-                        inked = Inked(frame, plan)
-                        offSurface(frame, plan, args, now)?.let { throw StepFail(it) }
-                    }
-                }
+                val asked = touchPlan(args, seen, now)
+                val fit = args.bool("fit") == true && !asked.hold
+                if (!fit) overControls(asked, args, now)?.let { throw StepFail(it) }
+                val frame = if (screenshots && (fit || inkWanted && DrawSurface.isDrawing(asked))) device.captureFrame() else null
+                val area = if (fit) frame?.let { plainArea(it, now) } else null
+                val plan = area?.let { TouchPaths.fit(asked, it) } ?: asked
+                if (frame != null) if (inkWanted) inked = Inked(frame, plan, area) else frame.recycle()
+                if (fit && area == null) throw StepFail("nothing was touched: no free plain area was found on this screen. Give the exact points without fit")
+                if (!fit && inkWanted && frame != null) offSurface(frame, plan, args, now)?.let { throw StepFail(it) }
                 // Where each finger comes down is judged like a tap or a swipe there; a drag also where it lets go.
                 fun touches(s: TouchStroke) = s.length < TAP_SLOP_PX
                 val downs = plan.strokes.map { it.points.first() to touches(it) } +
@@ -851,7 +851,7 @@ class ToolExecutor(
     }
 
     /** The picture just before a drawn stroke, with the stroke, for [step] to see what it left; only for a step on its own. */
-    private class Inked(val before: ScreenFrame, val plan: TouchPlan)
+    private class Inked(val before: ScreenFrame, val plan: TouchPlan, val placedIn: Bounds?)
     private var inked: Inked? = null
     private var inkWanted = false
     private var offSurfaceSaid = false
@@ -873,8 +873,8 @@ class ToolExecutor(
         offSurfaceSaid = true
         sentBack = args
         return "nothing was touched: most of this path is not on the free surface. The largest plain area measured on the screen is " +
-            "${said(plain)}. To draw, keep every point inside it, or first hide the panel that covers the canvas. If you mean this " +
-            "very path (tracing a picture, a game), send the same call again"
+            "${said(plain)}. To draw, send this call again with fit=true: the app then sizes and places the drawing there, nothing " +
+            "else is needed first. If you mean this very path (tracing a picture, a game), send the same call again"
     }
 
     private fun plainArea(frame: ScreenFrame, screen: CompressedScreen): Bounds? {
@@ -890,12 +890,13 @@ class ToolExecutor(
         try {
             val share = DrawSurface.marked(drawn.before, after, drawn.plan)
             val percent = (share * 100).toInt()
+            val placed = drawn.placedIn?.let { "placed in the free area, ${said(it)}; " }.orEmpty()
             return when {
-                share >= 0.6 -> "%s (the picture changed along your path: look whether it is what was asked)"
-                share >= 0.2 -> "%s (the picture changed along only $percent% of your path: the rest left nothing there)"
+                share >= 0.6 -> "%s (${placed}the picture changed along your path: look whether it is what was asked)"
+                share >= 0.2 -> "%s (${placed}the picture changed along only $percent% of your path: the rest left nothing there)"
                 else -> "%s ($NO_LINE along your path, measured on the pixels: that place is not a drawing surface, or the tool " +
                     "chosen does not draw. Do not say it is drawn." +
-                    (screen?.let { plainArea(after, it) }?.let { " The largest plain area is ${said(it)}." } ?: "") + ")"
+                    (if (drawn.placedIn != null) "" else screen?.let { plainArea(after, it) }?.let { " The largest plain area is ${said(it)}: fit=true draws there." }.orEmpty()) + ")"
             }
         } finally {
             after.recycle()
@@ -918,8 +919,8 @@ class ToolExecutor(
         sentBack = args
         sentBackTimes++
         return "nothing was touched: this path runs over buttons (${crossed.take(6).joinToString(" ") { "[$it]" }}), so it would press " +
-            "them instead of drawing. Keep every point on the free surface in the picture, however narrow. If a panel covers it, hide " +
-            "the panel first. If you mean to cross these buttons (joining dots, a word game), send the same call again"
+            "them instead of drawing. To draw, send this call again with fit=true: the app then sizes and places the drawing on the " +
+            "free canvas. If you mean to cross these buttons (joining dots, a word game), send the same call again"
     }
 
     private fun touchPlan(args: JsonObject, seen: CompressedScreen, now: CompressedScreen): TouchPlan {

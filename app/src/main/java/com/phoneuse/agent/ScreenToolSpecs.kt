@@ -170,6 +170,7 @@ internal object ScreenToolSpecs {
                 props = mapOf(
                     "strokes" to strokes,
                     "smooth" to prop("boolean", "Curve through the points instead of straight lines."),
+                    "fit" to prop("boolean", "Drawing something: the app sizes it and places it on the free canvas for you. Give all its strokes in one call."),
                     "hold" to prop("boolean", "Drag and drop: press the first point until it lifts, move, rest on the last point, let go."),
                     "together" to prop("boolean", "All strokes at once, one finger each."),
                     "shape" to enumProp("Instead of strokes: fill a box with a zigzag (scratching) or draw a circle in it.", listOf("zigzag", "circle")),
