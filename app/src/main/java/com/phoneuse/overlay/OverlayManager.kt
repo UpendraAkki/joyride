@@ -406,7 +406,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
         dockView.setOnTouchListener { _, e ->
             // A touch outside the dock that is not one of the agent's own gestures is the person's.
-            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && passDepth == 0) {
+            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && passDepth == 0 && !OwnTouch.isOwn(e.eventTime)) {
                 UserHands.touched()
                 // After the run, using the app folds the reply bar into a small button, out of the way of its buttons.
                 if (lingering && replyHold != null && !inputFocusable && draft.value.text.isBlank()) replyFolded = true
@@ -709,7 +709,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             withContext(NonCancellableMain) {
                 dropInputFocus()
                 hidesDock = starts.any { (x, y) -> isInDock(x, y) }
-                passDepth++
+                if (passDepth++ == 0) OwnTouch.begins(android.os.SystemClock.uptimeMillis())
                 if (hidesDock) dockHideDepth++
                 entered = true
                 applyState()
@@ -720,6 +720,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             if (entered) {
                 withContext(NonCancellableMain) {
                     passDepth = (passDepth - 1).coerceAtLeast(0)
+                    if (passDepth == 0) OwnTouch.ended(android.os.SystemClock.uptimeMillis())
                     if (hidesDock) dockHideDepth = (dockHideDepth - 1).coerceAtLeast(0)
                     applyState()
                 }
