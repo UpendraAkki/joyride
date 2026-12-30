@@ -71,7 +71,7 @@ class DrawSurfaceTest {
         val fitted = TouchPaths.fit(plan(onPicker), box)
         dev.frames += listOf(Page(), Page(fitted))
         val placed = ex.execute(call(onPicker.dropLast(1) + ""","fit":true}"""), seen).output
-        assertTrue(placed, placed.startsWith("OK (placed in the free area, x 0 to 2"))
+        assertTrue(placed, placed.startsWith("OK (DRAWN: the line is on the canvas") && "(x 0 to 2" in placed)
         assertEquals(fitted, dev.paths.last())
         assertEquals(1.0, DrawSurface.inside(fitted, box), 0.0)
         dev.frames += listOf(Page(), Page(plan(onCanvas)))

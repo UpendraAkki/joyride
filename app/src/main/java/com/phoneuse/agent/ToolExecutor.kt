@@ -892,6 +892,10 @@ class ToolExecutor(
             val percent = (share * 100).toInt()
             val placed = drawn.placedIn?.let { "placed in the free area, ${said(it)}; " }.orEmpty()
             return when {
+                // On the phone it then thought the spiral not big enough, reloaded the page, which wiped it, and looked for a larger canvas.
+                share >= 0.6 && drawn.placedIn != null -> "%s (DRAWN: the line is on the canvas along its whole path, measured on the " +
+                    "pixels, and as large as the free area allows (${said(drawn.placedIn)}). That is as big as it gets here: do not " +
+                    "reload, clear or look for a larger canvas. If nothing else was asked, finish now)"
                 share >= 0.6 -> "%s (${placed}the picture changed along your path: look whether it is what was asked)"
                 share >= 0.2 -> "%s (${placed}the picture changed along only $percent% of your path: the rest left nothing there)"
                 else -> "%s ($NO_LINE along your path, measured on the pixels: that place is not a drawing surface, or the tool " +
