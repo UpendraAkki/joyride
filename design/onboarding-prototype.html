@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DoThis bot onboarding, version 2</title>
+<style>
+:root{
+  --bg:#F5F5F7;--surface:#fff;--line:#E6E6E8;--text:#101014;--sub:#6E6E73;--text2:#3A3A3F;
+  --accent:#347AFF;--accentText:#1967D2;--soft:#EAF2FF;--edge:#C9DCFF;--ok:#17A864;--sunken:#F0F0F2;
+  --action:linear-gradient(#2F8BFF,#1A5FE8);
+  --font:Roboto,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+body{background:#17181C;color:#E6E6E6;font-family:var(--font);min-height:100vh;display:flex;gap:40px;align-items:center;justify-content:center;padding:16px;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit}
+button:focus-visible{outline:3px solid #8BEFFF;outline-offset:2px}
+#fit{flex:none;position:relative}
+#phone{width:380px;height:760px;border-radius:48px;background:#000;padding:10px;transform-origin:0 0;box-shadow:0 30px 70px rgba(0,0,0,.45)}
+#screen{position:relative;width:360px;height:740px;border-radius:38px;overflow:hidden;background:var(--bg);color:var(--text);user-select:none}
+#blue{position:absolute;inset:0;background:radial-gradient(520px 560px at 50% 32%,#62C8FF 0%,#347AFF 40%,#1D45BE 74%,#102578 100%);clip-path:circle(0 at 50% 50%)}
+.scene{position:absolute;inset:0;transition:opacity .2s}
+.scene.out{opacity:0;pointer-events:none}
+.scene.in{animation:fade .2s}
+@keyframes fade{from{opacity:0}}
+.abs{position:absolute}
+h1{font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.6px;text-align:center;white-space:pre-line}
+.p{font-size:15.5px;line-height:22px;color:var(--sub);text-align:center}
+.white{color:#fff}
+.big{position:absolute;left:22px;right:22px;height:58px;border-radius:29px;background:var(--action);color:#fff;font-size:17.5px;font-weight:700;box-shadow:0 8px 20px rgba(26,102,240,.32);transition:transform .14s}
+.big:active,.task:active{transform:scale(.97)}
+.big.pale{background:#fff;color:#1A5FE8;box-shadow:0 10px 26px rgba(8,20,80,.32)}
+.link{position:absolute;left:50%;transform:translateX(-50%);height:48px;padding:0 18px;font-size:15px;font-weight:500;color:var(--sub);white-space:nowrap}
+.skip{position:absolute;top:34px;right:10px;height:48px;padding:0 16px;font-size:15px;font-weight:500;color:rgba(255,255,255,.86);z-index:3}
+/* cursor */
+#cur{position:absolute;left:0;top:0;width:100px;height:100px;pointer-events:none;z-index:20;transform-origin:0 0;filter:drop-shadow(0 5px 7px rgba(27,24,64,.36))}
+#pill{position:absolute;left:0;top:0;z-index:21;pointer-events:none;background:rgba(17,17,17,.96);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:20px;padding:8px 13px;font-size:15px;font-weight:500;white-space:nowrap}
+#ring{position:absolute;left:0;top:0;width:60px;height:60px;margin:-30px;border-radius:50%;border:3px solid #37ABFF;pointer-events:none;z-index:19;opacity:0}
+/* hello */
+.job{position:absolute;left:32px;width:296px;height:60px;border-radius:20px;background:#fff;color:var(--text);display:flex;align-items:center;gap:12px;padding:0 14px;font-size:15.5px;font-weight:500;box-shadow:0 10px 26px rgba(8,20,80,.22)}
+.ico{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;flex:none;color:#fff}
+.tick{position:absolute;left:14px;width:36px;height:36px;border-radius:12px;background:var(--ok);display:grid;place-items:center;color:#fff}
+/* stories */
+.bars{position:absolute;top:26px;left:22px;right:22px;display:flex;gap:6px}
+.bars i{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.32);overflow:hidden}
+.bars b{display:block;height:100%;background:#fff;border-radius:2px;transform-origin:0 0}
+.said{position:absolute;right:24px;top:62px;max-width:292px;background:#fff;color:var(--text);padding:13px 17px;border-radius:24px 24px 7px 24px;font-size:18px;line-height:24px;font-weight:600;transform-origin:100% 100%;box-shadow:0 10px 26px rgba(8,20,80,.22)}
+.panel{position:absolute;left:24px;top:166px;width:312px;height:272px;border-radius:30px;background:var(--bg);color:var(--text);box-shadow:0 20px 44px rgba(8,20,80,.34);overflow:hidden}
+.row{position:absolute;left:14px;right:14px;border-radius:22px;background:#fff;border:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 15px}
+.row.lit{background:var(--soft);border-color:var(--edge)}
+.k{font-size:13.5px;line-height:18px;color:var(--sub)}
+.v{font-size:21px;line-height:27px;font-weight:700}
+.sw{margin-left:auto;width:48px;height:28px;border-radius:14px;background:#D1D1D6;position:relative;transition:background .2s;flex:none}
+.sw::after{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.sw.on{background:var(--accent)}.sw.on::after{transform:translateX(20px)}
+.tag{margin-left:auto;font-size:12.5px;font-weight:700;color:var(--ok);background:rgba(23,168,100,.13);border-radius:12px;padding:5px 10px}
+.msg{position:absolute;border-radius:19px;padding:10px 14px;font-size:15px;line-height:20px;max-width:226px}
+/* pages */
+.task{position:relative;width:100%;min-height:74px;border-radius:24px;background:#fff;border:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:12px 15px;text-align:left;transition:transform .14s}
+.task b{display:block;font-size:16px;line-height:21px;font-weight:600}.task div span{font-size:13.5px;line-height:18px;color:var(--sub)}
+.told{display:flex;gap:10px;font-size:13.5px;line-height:19px;color:var(--text2)}
+.told svg{flex:none;margin-top:2px;color:var(--accent)}
+.set{position:absolute;inset:0;background:#fff}
+.set .r{position:absolute;left:0;right:0;height:44px;padding:0 16px;display:flex;align-items:center;gap:11px;font-size:14px}
+.dot{width:24px;height:24px;border-radius:8px;flex:none}
+.dlg{position:absolute;left:24px;right:24px;border-radius:24px;background:#fff;box-shadow:0 18px 50px rgba(0,0,0,.3);padding:20px}
+#side{width:300px;flex:none}
+#side h2{font-size:18px;font-weight:600;color:#fff;margin-bottom:4px}
+#side>p{font-size:13.5px;line-height:19px;color:#A1A1A6;margin-bottom:14px}
+#nav button{display:flex;width:100%;text-align:left;gap:10px;padding:9px 12px;border-radius:12px;font-size:14px;color:#CDCDD2;min-height:40px;align-items:center}
+#nav button.on{background:#26272D;color:#fff}
+#nav small{margin-left:auto;color:#A1A1A6;font-size:12.5px;font-variant-numeric:tabular-nums}
+#note{font-size:13.5px;line-height:19px;color:#CDCDD2;margin:12px 0;min-height:57px;padding:0 12px}
+.opts{display:grid;gap:8px;padding:12px;border-top:1px solid #2B2C33;font-size:13.5px}
+.opts label{display:flex;gap:8px;align-items:center}
+.opts button{justify-self:start;background:#26272D;border-radius:10px;padding:9px 14px;font-size:13.5px;color:#fff}
+@media(max-width:740px){body{gap:22px}#side{width:250px}}
+@media(max-width:600px){body{flex-direction:column;gap:18px}#side{width:min(360px,100%)}}
+</style>
+</head>
+<body>
+<div id="fit"><div id="phone"><div id="screen">
+  <div id="blue"></div>
+  <div id="stage"></div>
+  <div id="ring"></div>
+  <svg id="cur" viewBox="0 0 24 24" overflow="visible" aria-hidden="true">
+    <defs><radialGradient id="pearl" gradientUnits="userSpaceOnUse" cx="6.7" cy="6" r="18.2"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#E7EBFC"/><stop offset="1" stop-color="#A4AFDD"/></radialGradient></defs>
+    <g id="tilt">
+      <path id="b1" fill="url(#pearl)" stroke="#161522" stroke-opacity=".7" stroke-width=".9" stroke-linejoin="round" paint-order="stroke"/>
+      <ellipse cx="5.6" cy="4.2" rx="3" ry="1.8" fill="#fff" opacity=".7"/>
+      <g id="eyes"><ellipse id="e1" fill="#161522"/><ellipse id="e2" fill="#161522"/><circle id="g1" r=".32" fill="#fff"/><circle id="g2" r=".32" fill="#fff"/></g>
+      <g id="smile" fill="none" stroke="#161522" stroke-width=".8" stroke-linecap="round"><path d="M5.9 10.5Q7.3 8.3 8.7 10.5"/><path d="M10.9 10.5Q12.3 8.3 13.7 10.5"/></g>
+    </g>
+  </svg>
+  <div id="pill"></div>
+  <canvas id="conf" class="abs" width="720" height="1480" style="inset:0;width:360px;height:740px;pointer-events:none;z-index:18"></canvas>
+</div></div></div>
+
+<div id="side">
+  <h2>First launch, version 2</h2>
+  <p>Use the phone as a new person would, or jump to a screen.</p>
+  <div id="nav"></div>
+  <p id="note" aria-live="polite"></p>
+  <div class="opts">
+    <button id="again">Replay this screen</button>
+    <label><input type="checkbox" id="web"> Installed from the website</label>
+    <label><input type="checkbox" id="slow"> Half speed</label>
+    <label><input type="checkbox" id="still"> Reduced motion</label>
+  </div>
+</div>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s), clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
+const out=t=>1-(1-t)**3, io=t=>t<.5?4*t**3:1-(-2*t+2)**3/2, back=t=>1+2.3*(t-1)**3+1.3*(t-1)**2;
+const P=(t,a,d,e=out)=>e(clamp((t-a)/d)), mix=(a,b,p)=>a+(b-a)*p;
+const svg=(d,s=19)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I={check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',bolt:'<path d="M13 3L6 13.5h5L11 21l7-10.5h-5z"/>',bell:'<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 21h4"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/>',clock:'<circle cx="12" cy="12.5" r="8"/><path d="M12 8v4.5l3 2"/>',chat:'<path d="M4 5h16v11H10l-4 4v-4H4z"/>',car:'<path d="M4 16v-4l2-5h12l2 5v4zM7 16v2M17 16v2M4.5 12h15"/>',disk:'<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3 3 7 3s7-1.3 7-3V6"/>',cloud:'<path d="M7 15a4 4 0 010-8 5 5 0 019.5 1.2A3.5 3.5 0 0117 15zM8 18.5l-.8 2M12.5 18.5l-.8 2M17 18.5l-.8 2"/>'};
+const ico=(k,c)=>`<span class="ico" style="background:${c}">${svg(I[k])}</span>`;
+
+const TASKS=[
+ {id:'slow',icon:'phone',c:'#347AFF',name:'Why is my phone slow?',note:'Finds what is safe to clear',row:'Storage',page:'Storage',read:[['Videos','41 GB'],['Apps','33 GB'],['Downloads','6.1 GB'],['Screenshots','1.1 GB']],
+  head:'Your storage is\n94% full',list:[['Downloads','6.1 GB'],['App caches','2.4 GB'],['Old screenshots','1.1 GB']],end:'These three are safe to clear.'},
+ {id:'bat',icon:'bolt',c:'#5C4CDB',name:"What's draining my battery?",note:'Finds the apps that use it most',row:'Battery',page:'Battery',read:[['Video','31%'],['Maps','22%'],['Social','14%'],['Screen','9%']],
+  head:'One app used\na third of it',list:[['Video','31%'],['Maps','22%'],['Social','14%']],end:'Stopping video in the background helps most.'},
+ {id:'nag',icon:'bell',c:'#0F9D63',name:'Stop the alerts that nag me',note:'Finds the noisy apps, then asks',row:'Notifications',page:'Notifications',read:[['Shopping','64 a day'],['Games','38 a day'],['News','27 a day'],['Social','19 a day']],
+  head:'Three apps make\nmost of the noise',list:[['Shopping','64 a day'],['Games','38 a day'],['News','27 a day']],end:'Tell me which ones to silence.'}];
+let pick=TASKS[0],did=new Set(),allowed=false,web=false,still=false,speed=1;
+
+/* moods: open, size, happy, gaze x, gaze y, tilt (as EyeCursor.kt) */
+const M={idle:[1,1,0,0,0,0],think:[.92,.95,0,.8,-.9,0],focus:[.68,1,0,-.7,-.6,0],ask:[1.05,1.08,0,.1,.15,-9],happy:[1,1,1,0,0,4],wow:[1.22,1.22,0,0,0,0],sleepy:[.08,1,0,0,.4,6],down:[1,1,0,-.6,1,0]};
+$('#b1').setAttribute('d','M1.4 5.5C.7 2 2.5 .5 5.4 1.2C10 2.3 17.8 5.2 21.4 7.1C24 8.4 24.3 11.5 21.4 12.5L16.2 14C15 14.3 14.4 14.8 13.9 15.8L11.5 21.1C10.2 23.8 7.3 24.1 6 20.9C4.3 16.8 2.4 10.2 1.4 5.5Z');
+/* keys: [start, seconds, x, y, size]; x,y is where the tip lands */
+function along(t,keys){let c=keys[0].slice(2);for(const [a,d,x,y,s] of keys.slice(1)){const p=clamp((t-a)/d);if(p<=0)break;const e=io(p),b=Math.sin(Math.PI*e)*.1,dx=x-c[0],dy=y-c[1];c=[mix(c[0],x,e)-dy*b,mix(c[1],y,e)+dx*b,mix(c[2],s,e)];}return c;}
+function feel(t,track){let prev=M[track[0][1]],now=prev,at=-9;for(const [a,m] of track){if(t<a)break;prev=now;now=M[m];at=a;}const p=P(t,at,.28);return now.map((v,i)=>mix(prev[i],v,p));}
+const bump=(t,taps)=>taps.reduce((m,a)=>Math.max(m,t<a?clamp(1-(a-t)/.1):clamp(1-(t-a)/.22)),0);
+let last=null,from=null;
+function draw(t,f){
+  let [x,y,s]=f.at;
+  if(from&&!still){const p=io(clamp(t/.55));if(p<1){x=mix(from[0],x,p);y=mix(from[1],y,p);s=mix(from[2],s,p);}}
+  last=[x,y,s];
+  const m=f.mood,pr=bump(t,f.taps||[]),br=still?0:Math.sin(t*2.4)*.012,bl=(!still&&t%3.6>3.42)?.08:1,k=s/100;
+  $('#cur').style.transform=`translate(${x-s*2.6/24}px,${y-s*2.6/24}px) scale(${k})`;$('#cur').style.opacity=f.hide?0:1;
+  const sq=1+br-pr*.1;$('#tilt').setAttribute('transform',`translate(2.6 2.6) scale(${sq}) translate(-2.6 -2.6) rotate(${m[5]} 12 12)`);
+  const op=clamp(m[0]*bl*(1-pr*.35),.06,1.3),gx=m[3]*.9,gy=m[4]*.9;
+  [['#e1','#g1',7.3],['#e2','#g2',12.3]].forEach(([e,g,cx])=>{const el=$(e);el.setAttribute('cx',cx+gx);el.setAttribute('cy',10+gy);el.setAttribute('rx',1.2*m[1]);el.setAttribute('ry',Math.max(.14,1.9*m[1]*op));$(g).setAttribute('cx',cx+gx-.38);$(g).setAttribute('cy',10+gy-.62);$(g).style.opacity=op>.45?.9:0;});
+  $('#eyes').style.opacity=1-m[2];$('#smile').style.opacity=m[2];
+  const r=$('#ring'),hit=(f.taps||[]).find(a=>t>=a&&t<a+.45);
+  if(hit!=null&&!still){const p=(t-hit)/.45;r.style.opacity=1-p;r.style.transform=`translate(${x}px,${y}px) scale(${.3+p*.9})`;}else r.style.opacity=0;
+  const pill=$('#pill');
+  if(f.pill){pill.textContent=f.pill;pill.style.opacity=1;const w=pill.offsetWidth;let px=x+s*.98,py=y+s*.24;if(px+w>350){px=clamp(x-w+s*.7,10,350-w);py=Math.max(8,y-44);}pill.style.transform=`translate(${px}px,${py}px)`;}else pill.style.opacity=0;
+  $('#blue').style.clipPath=`circle(${f.blue||0}px at ${x+s*.4}px ${y+s*.4}px)`;
+}
+const show=(el,p,dy=16,sc=1)=>{el.style.opacity=clamp(p*1.4);el.style.transform=`translateY(${(1-p)*dy}px) scale(${mix(sc,1,p)})`;el.style.visibility=p<=.001?'hidden':'visible';};
+
+const JOBS=[['disk','#347AFF','Storage almost full'],['clock','#5C4CDB','Wake me earlier if it rains'],['chat','#0F9D63','Tell Mum I am late'],['car','#FC517D','Find a cheap ride home'],['bell','#1D45BE','47 notifications']];
+const STORY=5.2;
+
+const S={
+hello:{name:'Hello',time:'8 s, once',note:'Plays on the very first launch only. Tap anywhere to jump to the end.',end:8.4,dark:1,
+  html:()=>`<h1 class="abs white" data-a style="left:0;right:0;top:92px">Your phone is full\nof little jobs.</h1><h1 class="abs white" data-b style="left:0;right:0;top:92px">Say it once.\nI'll do them.</h1>
+   ${JOBS.map((j,i)=>`<div class="job" style="top:${222+i*74}px">${ico(j[0],j[1])}<span>${j[2]}</span><span class="tick">${svg(I.check,21)}</span></div>`).join('')}
+   <h1 class="abs white" data-c style="left:0;right:0;top:404px">Just say it.\nI'll do it on your phone.</h1><p class="p abs" data-d style="left:36px;right:36px;top:490px;color:rgba(255,255,255,.9)">I tap, type and scroll through your apps, so your hands don't have to.</p>
+   <button class="big pale" data-go="show" style="bottom:66px">Show me</button><button class="skip" data-go="show">Skip</button>`,
+  frame(t,el){
+    show($('[data-a]',el),P(t,2.2,.5)*(1-P(t,4.15,.25)));show($('[data-b]',el),P(t,4.4,.4)*(1-P(t,6.75,.25)));
+    el.querySelectorAll('.job').forEach((j,i)=>{const a=P(t,2.35+i*.15,.6,back),tap=4.85+i*.4,g=P(t,tap+.2,.36,io),r=[-3,2.2,-1.5,3,-2][i];
+      j.style.opacity=clamp(a*2)*(1-g);j.style.transform=`translate(${(1-a)*(i%2?90:-90)}px,${(1-a)*-60-g*46}px) rotate(${r*(1-P(t,tap,.15))+(1-a)*(i%2?14:-14)}deg) scale(${1-g*.25})`;
+      const k=$('.tick',j);k.style.transform=`scale(${P(t,tap,.2,back)})`;});
+    show($('[data-c]',el),P(t,7,.5));show($('[data-d]',el),P(t,7.15,.5));show($('.big',el),P(t,7.3,.5),30);$('.skip',el).style.opacity=(t<1.4||t>7)?0:1;$('.skip',el).style.pointerEvents=t>7?'none':'auto';
+    const taps=JOBS.map((_,i)=>4.85+i*.4);
+    return{at:along(t,[[0,0,130,268,104],[2.1,.6,268,150,58],...taps.map((a,i)=>[i?a-.36:a-.45,i?.34:.43,292,246+i*74,58]),[6.75,.65,120,196,134]]),mood:feel(t,[[0,'sleepy'],[.75,'wow'],[1.5,'idle'],[2.3,'down'],[4.5,'focus'],[6.8,'happy'],[8.2,'idle']]),taps,pill:t>1.15&&t<2.1?'Hi.':'',blue:P(t,.8,1.1,io)*860};}},
+
+show:{name:'Show me',time:'5 s each',note:'Three stories in three apps. The button never moves and works from the first frame. Tap the left or right side to change story.',end:STORY*3-.05,
+  html:()=>`<div class="bars">${'<i><b></b></i>'.repeat(3)}</div>
+   ${['If it rains tomorrow, wake me earlier','What is the cheapest way home?','Tell Mum I am running late'].map(x=>`<div class="said">${x.split(' ').map(w=>`<span>${w}</span>`).join(' ')}</div>`).join('')}
+   <div class="panel"><div class="row" data-w style="top:22px;height:104px">${ico('cloud','#347AFF')}<div><div class="k">Tomorrow, 7 AM</div><div class="v" data-wv></div></div></div>
+     <div class="row" data-l style="top:142px;height:104px">${ico('clock','#5C4CDB')}<div><div class="k">Alarm</div><div class="v" data-lv style="font-size:27px;line-height:32px"></div></div><span class="sw on"></span></div></div>
+   <div class="panel">${[['Metro','34 min','$2'],['Shared ride','26 min','$5'],['Taxi','19 min','$14']].map((r,i)=>`<div class="row" data-r style="top:${18+i*82}px;height:72px"><div><div style="font-size:16.5px;font-weight:600">${r[0]}</div><div class="k">${r[1]}</div></div><div class="v" style="margin-left:auto">${r[2]}</div></div>`).join('')}</div>
+   <div class="panel" style="background:#fff"><div style="padding:15px 18px;font-weight:600;font-size:16px;border-bottom:1px solid var(--line)">Mum</div><div class="msg" style="left:16px;top:68px;background:var(--sunken)">Dinner at 7?</div>
+     <div class="msg" data-m style="right:16px;top:118px;background:var(--action);color:#fff">Running 20 minutes late, sorry!</div>
+     <div class="abs" data-f style="left:14px;right:14px;bottom:14px;height:58px;border-radius:29px;background:var(--sunken);display:flex;align-items:center;padding:0 6px 0 18px;font-size:14px"><span data-ty style="flex:1;white-space:nowrap;overflow:hidden"></span><span style="background:var(--action);color:#fff;font-weight:700;border-radius:23px;height:46px;display:grid;place-items:center;padding:0 17px">Send</span></div>
+     <div class="abs" data-you style="right:20px;bottom:16px;width:54px;height:54px;border-radius:50%;background:rgba(16,16,20,.26);border:2px solid rgba(255,255,255,.9)"></div></div>
+   ${['Checks the weather.\nMoves the alarm.',"Compares, so you\ndon't have to.",'Asks you before\nit sends.'].map(x=>`<h1 class="abs white cap" style="left:0;right:0;top:486px">${x}</h1>`).join('')}
+   <button class="abs" data-jump="-1" aria-label="Previous story" style="left:0;top:56px;width:110px;height:520px;z-index:2"></button><button class="abs" data-jump="1" aria-label="Next story" style="right:0;top:56px;width:250px;height:520px;z-index:2"></button>
+   <button class="big pale" data-go="pick" style="bottom:66px">Let me try</button>`,
+  frame(t,el){
+    const n=clamp(Math.floor(t/STORY),0,2),u=t-n*STORY,q=(s,r=el)=>r.querySelectorAll(s);
+    q('.bars b').forEach((b,i)=>b.style.transform=`scaleX(${i<n?1:i>n?0:still?1:clamp(u/STORY)})`);
+    q('.said').forEach((b,i)=>{b.style.visibility=i===n?'visible':'hidden';if(i!==n)return;const p=P(u,.1,.4,back);b.style.transform=`scale(${mix(.6,1,p)})`;b.style.opacity=clamp(p*1.5);[...b.children].forEach((w,k)=>w.style.opacity=P(u,.25+k*.09,.12));});
+    q('.panel').forEach((p,i)=>{const a=i===n?P(u,n?.1:.45,.5):0;show(p,a,n?0:40);if(n&&i===n)p.style.transform=`translateX(${(1-a)*70}px)`;});
+    q('.cap').forEach((c,i)=>show(c,i===n?P(u,[3.3,3.2,3.9][n],.45):0));
+    let at,mood,taps=[],pill='';const O=n*STORY;
+    const rain=n>0||u>=2,moved=n>0||u>=3.05;$('[data-w]',el).classList.toggle('lit',rain);$('[data-wv]',el).textContent=rain?'Rain':'Weather';$('[data-l]',el).classList.toggle('lit',moved);$('[data-lv]',el).textContent=moved?'6:45':'7:00';
+    if(n===0){at=along(u,[[0,0,262,392,62],[1.15,.8,214,230,62],[2.35,.65,176,352,62],[3.3,.6,258,392,66]]);mood=feel(u,[[0,'idle'],[1.15,'focus'],[2.1,'think'],[2.4,'focus'],[3.2,'happy']]);taps=[2,3.05];pill=u>1.2&&u<2.2?'Checking the rain':u>=2.3&&u<3.3?'Alarm to 6:45':'';}
+    else if(n===1){const best=u>=2.9;q('[data-r]').forEach((r,i)=>{r.classList.toggle('lit',best?i===0:(u>1.2+i*.5&&u<1.75+i*.5));r.style.opacity=best&&i?mix(1,.45,P(u,2.9,.3)):1;});
+      at=along(u,[[0,0,258,392,66],[.7,.5,196,226,60],[1.35,.36,196,308,60],[1.85,.36,196,390,60],[2.5,.45,196,226,64]]);mood=feel(u,[[0,'idle'],[.7,'think'],[2.5,'focus'],[2.95,'happy']]);taps=[2.95];pill=u>.9&&u<2.5?'Comparing prices':u>=2.95?'Cheapest':'';}
+    else{const full='Running 20 minutes late, sorry!',sent=u>=3.75;$('[data-ty]',el).textContent=sent?'':full.slice(0,Math.round(full.length*clamp((u-.9)/1.3)));show($('[data-m]',el),sent?P(u,3.75,.4,back):0,50,.8);
+      const y=$('[data-you]',el),yp=P(u,3.15,.4);y.style.opacity=yp*(1-P(u,4,.25));y.style.transform=`translateY(${(1-yp)*50}px) scale(${1-bump(u,[3.72])*.2})`;
+      at=along(u,[[0,0,196,226,64],[.4,.5,60,344,60],[2.3,.5,152,300,66],[3.8,.5,44,336,70]]);mood=feel(u,[[0,'happy'],[.4,'focus'],[2.3,'ask'],[3.85,'happy']]);pill=u>2.5&&u<3.7?'Send it?':'';}
+    return{at,mood,taps:taps.map(a=>a+O),pill,blue:860};}},
+
+pick:{name:'Pick one',time:'their pace',note:'The first thing asked of them is what they want, not a permission. The same three real tasks the app has now.',end:1.6,
+  html:()=>`<h1 class="abs" style="left:20px;right:20px;top:182px">What should I\ndo first?</h1><p class="p abs" style="left:30px;right:30px;top:264px">For real, on this phone, and free.</p>
+   <div class="abs" style="left:22px;right:22px;top:318px;display:grid;gap:11px">${TASKS.map(k=>`<button class="task" data-task="${k.id}">${ico(k.icon,k.c)}<div><b>${k.name}</b><span>${k.note}</span></div></button>`).join('')}</div>
+   <button class="link" data-go="home" style="bottom:44px">Look around first</button>`,
+  frame(t,el){[...el.querySelectorAll('h1,.p,.task')].forEach((e,i)=>show(e,P(t,.15+i*.07,.45),20));
+    return{at:along(t,[[0,0,142,74,92]]),mood:feel(t,[[0,'happy'],[.9,'idle']]),blue:860*(1-P(t,0,.6,io))};}},
+
+one:{name:'One switch',time:'their pace',note:'The only setting. It comes after they pick a task, so the reason is on screen. The app keeps its full disclosure text here.',end:5.6,loop:6.6,
+  html:()=>`<div class="abs" data-mini style="left:24px;right:24px;top:52px;height:178px;border-radius:26px;overflow:hidden;border:1px solid var(--line);background:#fff">
+     <div class="set" data-p1><div style="padding:14px 16px 0;font-size:16px;font-weight:600">Accessibility</div>${['Display size','DoThis bot','Captions'].map((r,i)=>`<div class="r" style="top:${42+i*44}px"><span class="dot" style="background:${i===1?'var(--accent)':'var(--line)'}"></span>${r}</div>`).join('')}</div>
+     <div class="set" data-p2><div style="padding:14px 16px 0;font-size:16px;font-weight:600">DoThis bot</div><div class="r" style="top:62px;height:62px;margin:0 12px;border-radius:20px;background:var(--soft);font-weight:600">Use DoThis bot<span class="sw"></span></div></div></div>
+   <h1 class="abs" style="left:20px;right:20px;top:252px">One switch first</h1><p class="p abs" style="left:26px;right:26px;top:294px">${web?'Android asks you to turn me on yourself. It takes a few minutes, and only once.':'Android asks you to turn me on yourself. It takes a minute or two, and only once.'}</p>
+   <div class="abs" style="left:22px;right:22px;top:352px;height:244px;border-radius:22px;background:var(--sunken);padding:14px 16px;display:grid;gap:8px;align-content:center;overflow:auto;scrollbar-width:none">
+     ${["With Android's Accessibility service I read what's on your screen, and tap, type and scroll for you.",'Only while a task you started, or a routine you set up, is running.','What I read goes to the AI you chose. It is never sold or used for ads.','Payments and security changes always wait for your tap.'].map(x=>`<div class="told">${svg(I.check,17)}<span>${x}</span></div>`).join('')}</div>
+   <button class="big" data-go="android" style="bottom:72px">Agree and open Settings</button><button class="link" data-go="home" style="bottom:18px">Not now</button>`,
+  frame(t,el){const u=still?5:t%6.6,two=u>=1.75,on=u>=3.4;$('[data-p2]',el).style.transform=`translateX(${(1-P(u,1.75,.35))*100}%)`;$('[data-p1]',el).style.transform=`translateX(${-P(u,1.75,.35)*25}%)`;$('.sw',el).classList.toggle('on',on);
+    const b=t-u;return{at:along(u,[[0,0,226,196,58],[.7,.8,120,160,58],[2.3,.8,304,146,58],[3.9,.6,226,176,64]]),mood:feel(u,[[0,'idle'],[.7,'focus'],[3.5,'happy']]),taps:[b+1.6,b+3.35]};}},
+
+android:{name:"Android's screen",time:'their taps',note:"Android draws this one, not the app. Tap the switch. When it is on, the app comes back by itself.",end:.6,
+  html:()=>`<div class="set" style="padding:58px 22px"><div style="font-size:27px;line-height:34px">DoThis bot</div><button data-flip class="task" style="margin-top:26px;background:var(--soft);border-color:var(--soft);font-size:17px;font-weight:600">Use DoThis bot<span class="sw"></span></button><p class="p" style="text-align:left;margin-top:20px">Taps, types and scrolls for you while a task is running.</p></div><div data-dlg></div>`,
+  frame:()=>({at:[180,-90,40],mood:M.idle,hide:1})},
+
+extra:{name:'Extra yes',time:'website only',note:'Only for the copy from the website, and only after Android has said no. One step at a time.',end:5,loop:5.4,web:1,
+  html:()=>`<div class="abs" style="left:24px;right:24px;top:52px;height:178px;border-radius:26px;overflow:hidden;border:1px solid var(--line);background:#fff"><div style="padding:16px;font-size:16px;font-weight:600">App info</div><div class="abs" style="right:18px;top:12px;font-size:22px;font-weight:700">⋮</div><div class="r abs" style="left:16px;top:60px;display:flex;gap:11px;align-items:center;font-size:15px"><span class="dot" style="background:var(--accent)"></span>DoThis bot</div><div class="abs" data-menu style="right:12px;top:42px;background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 8px 26px rgba(0,0,0,.2);font-size:14.5px;transform-origin:100% 0">Allow restricted settings</div></div>
+   <h1 class="abs" style="left:20px;right:20px;top:254px">Android needs\none more yes</h1><p class="p abs" style="left:26px;right:26px;top:334px">It does this once for apps that come from a website.</p>
+   <div class="abs" style="left:22px;right:22px;top:398px;display:grid;gap:10px">${[['Tap me in the list','done'],['In App info, tap ⋮, then Allow restricted settings','now'],['Come back and switch me on','next']].map(([x,s],i)=>`<div style="display:flex;gap:13px;align-items:center;min-height:52px;padding:8px 14px;border-radius:18px;font-size:15px;line-height:20px;${s==='now'?'background:var(--soft);font-weight:600':'color:var(--sub)'}"><span style="width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff;background:${s==='done'?'var(--ok)':s==='now'?'var(--accent)':'#A1A1A6'}">${s==='done'?svg(I.check,15):i+1}</span>${x}</div>`).join('')}</div>
+   <button class="big" data-allow style="bottom:72px">Open App info</button><button class="link" data-go="home" style="bottom:18px">Not now</button>`,
+  frame(t,el){const u=still?3:t%5.4,b=t-u;const m=$('[data-menu]',el),p=P(u,1.5,.25);m.style.opacity=p;m.style.transform=`scale(${mix(.8,1,p)})`;m.style.background=u>2.9?'var(--soft)':'#fff';
+    return{at:along(u,[[0,0,200,150,56],[.6,.75,314,82,56],[2,.75,236,136,56]]),mood:feel(u,[[0,'idle'],[.6,'focus'],[3,'happy']]),taps:[b+1.4,b+2.85]};}},
+
+work:{name:'Watch',time:'the task',note:'The task starts by itself. The bot works in the real Settings app, and its pill says each step.',end:5.9,next:'done',
+  html:()=>`<div class="set" data-p1 style="padding-top:58px"><div style="font-size:28px;padding:0 22px 16px">Settings</div>${['Network','Apps','Notifications','Battery','Storage','Display','Sound'].map(r=>`<div data-s="${r}" style="height:62px;display:flex;align-items:center;gap:16px;padding:0 22px;font-size:17px"><span class="dot" style="background:var(--line);width:32px;height:32px;border-radius:50%"></span>${r}</div>`).join('')}</div>
+   <div class="set" data-p2 style="padding-top:58px"><div style="font-size:28px;padding:0 22px 16px">${pick.page}</div>${pick.read.map(r=>`<div data-l style="height:74px;display:flex;align-items:center;margin:0 12px;padding:0 14px;border-radius:20px;font-size:17px"><span>${r[0]}</span><b style="margin-left:auto;font-weight:600">${r[1]}</b></div>`).join('')}</div>
+   <button class="big" data-go="pick" style="bottom:46px;background:#fff;color:var(--text);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.12)">Stop</button>`,
+  frame(t,el){const i=['Network','Apps','Notifications','Battery','Storage'].indexOf(pick.row),y=108+i*62+31,p=P(t,1.75,.35);$('[data-p2]',el).style.transform=`translateX(${(1-p)*100}%)`;$('[data-p1]',el).style.transform=`translateX(${-p*25}%)`;
+    el.querySelectorAll('[data-s]')[i].style.background=t>1.55?'var(--soft)':'';
+    el.querySelectorAll('[data-l]').forEach((l,k)=>l.style.background=t>2.35+k*.6&&(t<2.95+k*.6||k<3&&t>4.8)?'var(--soft)':'');
+    return{at:along(t,[[0,0,200,520,66],[.5,1,176,y,62],...[0,1,2,3].map(k=>[2.1+k*.6,.4,176,145+k*74,62]),[4.75,.6,200,440,74]]),mood:feel(t,[[0,'idle'],[.5,'focus'],[2.1,'think'],[4.8,'happy']]),taps:[1.55],pill:t<.4?'':t<1.8?`Opening ${pick.row}`:t<4.7?(t<2.9?`Reading ${pick.page.toLowerCase()}`:'Finding the biggest'):'Found it'};}},
+
+done:{name:'Done',time:'their pace',note:'A real answer, the other free tasks, and the one button to remember. Numbers here are samples.',end:2.4,
+  html:()=>{const left=TASKS.filter(k=>!did.has(k.id));return`<h1 class="abs" style="left:20px;right:20px;top:158px">${pick.head}</h1>
+   <div class="abs a" style="left:22px;right:22px;top:244px;border-radius:24px;background:#fff;border:1px solid var(--line);padding:14px 18px">${pick.list.map(r=>`<div style="display:flex;justify-content:space-between;font-size:15.5px;line-height:30px"><span>${r[0]}</span><b style="font-weight:600">${r[1]}</b></div>`).join('')}<div class="k" style="margin-top:4px">${pick.end}</div></div>
+   ${left.length?`<div class="abs a" style="left:22px;right:22px;top:398px"><div class="k" style="padding:0 4px 9px">${left.length} more on me</div><div style="display:grid;gap:9px">${left.map(k=>`<button class="task" data-task="${k.id}" style="min-height:60px;padding:8px 13px;border-radius:21px">${ico(k.icon,k.c)}<b style="font-size:15.5px">${k.name}</b></button>`).join('')}</div></div>`:''}
+   <button class="big" data-go="home" style="bottom:72px;display:flex;align-items:center;justify-content:center;gap:9px">${svg(I.mic,21)}Talk to me</button><button class="link" data-go="home" style="bottom:18px">Look around</button>`;},
+  frame(t,el){[...el.querySelectorAll('h1,.a,.big')].forEach((e,i)=>show(e,P(t,.15+i*.09,.5),22));confetti(t);
+    return{at:along(t,[[0,0,142,56,88]]),mood:feel(t,[[0,'happy']])};}},
+
+home:{name:'Home',time:'',note:'The app opens on its home. The intro never plays again. Anyone who skipped is asked for the switch when they start a task.',end:1,
+  html:()=>`<h1 class="abs" style="left:20px;right:20px;top:330px">Hey!\nWhat should I do?</h1><button class="big" data-go="hello" style="bottom:72px;display:flex;align-items:center;justify-content:center;gap:9px">${svg(I.mic,21)}Talk to me</button>`,
+  frame:(t)=>({at:[126,190,120],mood:feel(t,[[0,'happy'],[1.2,'idle']])})}
+};
+
+/* confetti, as Confetti.kt */
+const bits=[...Array(46)].map((_,i)=>{const r=n=>Math.abs(Math.sin(i*12.9898+n*78.233)*43758.5453)%1,a=Math.PI*(.08+.84*(i+r(1))/46),f=.38+.52*r(2);return{dx:-Math.cos(a)*f*1.15,dy:-Math.sin(a)*f,turn:3+7*r(3),flip:1.5+3*r(4),w:12+8*r(5),h:18+12*r(6),c:['#347AFF','#8BEFFF','#B380F6','#FC517D','#3DDC97','#4EADFF'][i%6]};});
+function confetti(t){const g=$('#conf').getContext('2d'),p=t/2.1;g.clearRect(0,0,720,1480);if(still||p<=0||p>=1)return;const o=1-Math.exp(-4.2*p),R=720;for(const b of bits){g.save();g.globalAlpha=clamp((1-p)/.3);g.translate(360+b.dx*o*R,520+b.dy*o*R+.62*R*p*p);g.rotate(b.turn*p);g.fillStyle=b.c;const w=b.w*Math.max(.12,Math.abs(Math.cos(p*b.flip*Math.PI)));g.fillRect(-w/2,-b.h/2,w,b.h);g.restore();}}
+
+/* player */
+let cur,el,t=0,prev=0,held=false,hop=0;
+function go(id,at=0){
+  if(id==='one'&&allowed)id='work';
+  clearTimeout(hop);const old=el;if(old){old.className='scene out';setTimeout(()=>old.remove(),210);}
+  confetti(-1);from=cur&&id!=='hello'&&cur!=='android'?last:null;cur=id;const s=S[id];if(id==='hello'){did.clear();allowed=false;}
+  if(id==='done')did.add(pick.id);
+  el=document.createElement('div');el.className='scene'+(old?' in':'');el.innerHTML=s.html();$('#stage').append(el);
+  $('#screen').style.background=s.dark?'#08090D':'';t=still?s.end:at;if(still&&id==='show')t=STORY-.05;held=false;
+  if(still&&s.next)hop=setTimeout(()=>go(s.next),1400);
+  $('#note').textContent=s.note;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===id));tick();
+}
+function tick(){const s=S[cur];const f=s.frame(t,el);if(f)draw(t,f);}
+function loop(now){const d=Math.min(.05,(now-prev)/1000);prev=now;const s=S[cur];if(!held&&!still){t+=d*speed;if(s.next&&t>=s.end){go(s.next);}else{if(cur==='show')t=Math.min(t,s.end);tick();}}requestAnimationFrame(loop);}
+$('#screen').addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(!b){if(cur==='hello'&&t<6.9){t=6.9;}return;}
+  if(b.dataset.task){pick=TASKS.find(k=>k.id===b.dataset.task);go('one');}
+  else if(b.dataset.jump){const n=clamp(Math.floor(t/STORY)+ +b.dataset.jump,0,2);from=null;t=n*STORY+(still?STORY-.05:0);tick();}
+  else if('flip' in b.dataset){$('[data-dlg]',el).innerHTML=`<div class="abs" style="inset:0;background:rgba(0,0,0,.4)"></div><div class="dlg" style="top:250px"><div style="font-size:20px;line-height:26px;font-weight:600">${web&&!allowed?'Restricted setting':'Allow DoThis bot to have full control of your device?'}</div><p class="p" style="text-align:left;margin:10px 0 18px">${web&&!allowed?'For your security, this setting is currently unavailable.':"Android's own question, in Android's words."}</p><button ${web&&!allowed?'data-no':'data-yes'} style="float:right;min-height:48px;padding:0 20px;font-size:16px;font-weight:600;color:var(--accentText)">${web&&!allowed?'OK':'Allow'}</button></div>`;}
+  else if('no' in b.dataset)go('extra');
+  else if('allow' in b.dataset){allowed=true;go('android');}
+  else if('yes' in b.dataset){allowed=true;$('[data-dlg]',el).innerHTML='';$('.sw',el).classList.add('on');hop=setTimeout(()=>go('work'),600);}
+  else if(b.dataset.go)go(b.dataset.go);
+});
+for(const id in S){const b=document.createElement('button');b.dataset.id=id;b.innerHTML=`${S[id].name}<small>${S[id].time}</small>`;b.onclick=()=>{if(['one','android','extra'].includes(id))allowed=false;if(id==='extra'){web=true;$('#web').checked=true;}go(id);};$('#nav').append(b);}
+$('#again').onclick=()=>go(cur);
+$('#web').onchange=e=>{web=e.target.checked;allowed=false;go(cur);};
+$('#slow').onchange=e=>speed=e.target.checked?.5:1;
+$('#still').onchange=e=>{still=e.target.checked;go(cur);};
+function fit(){const k=Math.min(1,(innerHeight-24)/760,(innerWidth-24)/380);$('#phone').style.transform=`scale(${k})`;$('#fit').style.width=380*k+'px';$('#fit').style.height=760*k+'px';}
+addEventListener('resize',fit);fit();
+/* for checking: freeze a screen at a moment */
+window.seek=(id,at,o={})=>{if(o.pick)pick=TASKS.find(k=>k.id===o.pick);if(cur!==id)go(id);from=null;t=at;held=true;tick();};
+still=matchMedia('(prefers-reduced-motion: reduce)').matches;$('#still').checked=still;
+go('hello');requestAnimationFrame(n=>{prev=n;loop(n);});
+</script>
+</body>
+</html>
