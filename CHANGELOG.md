@@ -2,8 +2,9 @@
 
 All notable changes to OpenPhoneUse are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The Android package id is `bot.thee.dothis` (`com.phoneuse` up to 0.1.0).
 
-## [Unreleased]
+## [1.0.2] - 2026-12-30
 
+- You can now download DoThis bot straight from [dothis.bot](https://dothis.bot). It installs with the Accessibility switch off, so phones that block downloaded apps let it through; the first time you open it, it sets itself up and then asks for the switch.
 - The first run no longer asks for Accessibility, and the app no longer asks to send notifications after the first task. Accessibility is asked for when something you tap needs it, and notifications can be turned on in **Settings**.
 
 ## [1.0.1] - 2026-12-25

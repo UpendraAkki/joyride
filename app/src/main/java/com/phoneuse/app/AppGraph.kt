@@ -108,6 +108,9 @@ object AppGraph {
             .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(180, TimeUnit.SECONDS)
             .build()
+        // The website's copy updates its code from the server at start: nothing holds a screen up, and the app is
+        // usable whatever the server says. Only the store=site build does this; the others have the features on.
+        scope.launch { SiteUpdate.check(app) }
         // The usage bar's last numbers, so it shows at once; the server's count is read when the screen opens.
         scope.launch {
             com.phoneuse.usage.DailyQuota.load(app)

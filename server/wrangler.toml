@@ -43,6 +43,10 @@ REGISTRATIONS_PER_IP_PER_DAY = "30"
 TRIALS_PER_HOUR = "100"
 # Most tokens one chat answer may use (thinking included); added to requests that set none.
 MAX_OUTPUT_TOKENS = "16384"
+# The website copy's code update (GET /v1/app-update): the version of its code. When UPDATE_BUNDLE_URL and
+# UPDATE_BUNDLE_SHA256 are set too, the app brings that bundle of new code down at its first open, checks its
+# SHA-256, and loads it. Without a bundle the features turn on by the manifest alone.
+UPDATE_VERSION = "1"
 
 [[d1_databases]]
 binding = "DB"

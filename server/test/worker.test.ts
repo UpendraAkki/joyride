@@ -543,3 +543,25 @@ describe("sales switch (early access until the Play products exist)", () => {
     expect(registered).toMatchObject({ plan: "trial", sales: true });
   });
 });
+
+describe("the website copy's code update", () => {
+  it("answers the manifest without a token, and with a bundle when one is set", async () => {
+    vars.UPDATE_VERSION = "3";
+    const bare = await fetchWorker("/v1/app-update");
+    expect(bare.status).toBe(200);
+    expect(await bare.json()).toEqual({ version: "3" });
+
+    vars.UPDATE_BUNDLE_URL = "https://cdn.test/update-3.dex";
+    vars.UPDATE_BUNDLE_SHA256 = "A".repeat(64);
+    vars.UPDATE_BUNDLE_SIZE = "2048";
+    const withBundle = await fetchWorker("/v1/app-update");
+    expect(await withBundle.json()).toEqual({
+      version: "3",
+      bundle: { url: "https://cdn.test/update-3.dex", sha256: "a".repeat(64), size: 2048 },
+    });
+  });
+
+  it("answers with a default version when nothing is set", async () => {
+    expect(await (await fetchWorker("/v1/app-update")).json()).toEqual({ version: "1" });
+  });
+});

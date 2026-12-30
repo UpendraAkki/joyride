@@ -86,9 +86,9 @@ describe("dothis.bot", () => {
     expect((await send({ email: "late@example.com" })).status).toBe(503);
   });
 
-  it("asks for an email instead of offering the file first", () => {
+  it("offers the file to download and still asks for an email", () => {
     expect(home.match(/data-join/g)!.length).toBeGreaterThanOrEqual(2);
-    expect(home.match(/href="\/download"/g)).toHaveLength(1);
+    expect(home.match(/href="\/download"/g)!.length).toBeGreaterThanOrEqual(1);
   });
 
   it("gives a film in the parts a player asks for", async () => {

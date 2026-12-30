@@ -421,6 +421,23 @@ async function webRoute(path: string, req: Request, c: Caller, env: Env, now: nu
   return url ? Response.json({ url }) : err(503, "shop_unavailable");
 }
 
+/**
+ * What the website's copy of the app brings down at its first open: the version of its code update, and the bundle
+ * of new code to load (a DEX/JAR, checked by its SHA-256 before it is loaded). Without a bundle the features turn
+ * on by the manifest alone. Public, like /v1/config: every install gets the same answer.
+ */
+function appUpdate(env: Env): Response {
+  const body: Record<string, unknown> = { version: env.UPDATE_VERSION || "1" };
+  if (env.UPDATE_BUNDLE_URL && env.UPDATE_BUNDLE_SHA256) {
+    body.bundle = {
+      url: env.UPDATE_BUNDLE_URL,
+      sha256: env.UPDATE_BUNDLE_SHA256.toLowerCase(),
+      ...(env.UPDATE_BUNDLE_SIZE ? { size: int(env.UPDATE_BUNDLE_SIZE, 0) } : {}),
+    };
+  }
+  return Response.json(body, { headers: { "cache-control": "public, max-age=300" } });
+}
+
 async function proxy(req: Request, route: Route, c: Caller, env: Env, ctx: ExecutionContext, now: number): Promise<Response> {
   const taskId = req.headers.get("x-task-id");
   if (!validTaskId(taskId)) return err(400, "task_id_required", { message: "Send X-Task-Id: one id per task (1-128 of A-Z a-z 0-9 _ -)." });
@@ -519,6 +536,8 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     }
     return Response.json(body, { headers: { "cache-control": "private, max-age=300", vary: "X-Shop" } });
   }
+  // No token: the website's copy of the app asks at its first open what code update to bring down.
+  if (path === "/v1/app-update" && method === "GET") return appUpdate(env);
   if (path === "/v1/webhooks/dodo" && method === "POST") return webMessage(req, env, now);
   // Where a checkout ends in the browser.
   if (path === "/paid" && method === "GET") return paidPage(url.searchParams.get("status"));

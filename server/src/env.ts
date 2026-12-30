@@ -34,6 +34,11 @@ export interface Env {
   DODO_PORTAL?: string;
   /** Prices of the web shop that are not the usual ones in US dollars, by country (see README). */
   WEB_PRICES?: string;
+  // The website copy's code update (GET /v1/app-update): the version, and the bundle of new code it brings down.
+  UPDATE_VERSION?: string;
+  UPDATE_BUNDLE_URL?: string;
+  UPDATE_BUNDLE_SHA256?: string;
+  UPDATE_BUNDLE_SIZE?: string;
 }
 
 export function list(value: string | undefined): string[] {
