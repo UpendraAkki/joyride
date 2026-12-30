@@ -1449,7 +1449,10 @@ private fun VoiceLanguagesDialog(selected: List<String>, onDismiss: () -> Unit, 
                     ) {
                         PuRadio(on)
                         Spacer(Modifier.width(12.dp))
-                        Text(name, fontSize = 15.sp, color = c.text)
+                        Text(name, Modifier.weight(1f), fontSize = 15.sp, color = c.text)
+                        // For someone who reads their own language more easily than the app's.
+                        val own = if (code.isEmpty()) name else remember(code) { VoicePacks.ownNameOf(code) }
+                        if (!own.equals(name, ignoreCase = true)) Text(own, fontSize = 14.sp, color = c.textSub)
                     }
                 }
             }

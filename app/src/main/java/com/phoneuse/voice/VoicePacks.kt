@@ -191,6 +191,24 @@ object VoicePacks {
         if (packFor(device.toLanguageTag())?.language == code) device.toLanguageTag()
         else "$code-${android.icu.util.ULocale.addLikelySubtags(android.icu.util.ULocale.forLanguageTag(code)).country}"
 
+    /** The languages spoken where the phone is, by its network, most speakers first; for the order of a list only. */
+    fun around(): List<String> {
+        val country = if (!started()) "" else app.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso.orEmpty().uppercase(Locale.ROOT)
+        return AROUND[country]?.split(' ') ?: ALL.flatMap { it.codes }.filter {
+            country.isNotEmpty() && android.icu.util.ULocale.addLikelySubtags(android.icu.util.ULocale.forLanguageTag(it)).country == country
+        }
+    }
+
+    /** Countries with many languages, or whose main one is at home elsewhere. */
+    private val AROUND = mapOf(
+        "IN" to "hi bn mr te ta gu ur kn or ml pa as", "PK" to "ur pa", "BD" to "bn", "LK" to "si ta", "NP" to "hi",
+        "MY" to "ms zh ta", "SG" to "zh ms ta", "HK" to "yue zh", "MO" to "yue zh", "CH" to "de fr it", "BE" to "nl fr de", "AT" to "de",
+        "CA" to "fr", "US" to "es", "ZA" to "af", "IL" to "he ar ru", "UA" to "uk ru", "BY" to "be ru", "KZ" to "kk ru", "KG" to "ky ru",
+    )
+
+    /** What [code] is called by the people who speak it. */
+    fun ownNameOf(code: String): String = Locale.forLanguageTag(code).let { it.getDisplayLanguage(it) }
+
     /** What [code] is called, in the app's language. */
     fun nameOf(code: String): String =
         Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).replaceFirstChar { it.titlecase(Locale.getDefault()) }

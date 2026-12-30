@@ -22,11 +22,11 @@ val UNFOLDED_LABELS get() = listOf(UnfoldedLayout.SIDE_BY_SIDE to tr("Chat + res
 /** What "Speak by voice" says: the languages chosen, or that any is heard. */
 fun voiceLanguagesLabel(codes: List<String>): String = if (codes.isEmpty()) tr("Any language", "모든 언어") else codes.joinToString(", ") { VoicePacks.nameOf(it) }
 
-/** The choices, by code: any ("") first, then the ones [selected] and likely theirs, then all others by name. */
+/** The choices, by code: any ("") first, then the ones [selected] and likely theirs, those spoken around them, then all others by name. */
 fun voiceLanguageRows(selected: List<String>): List<Pair<String, String>> {
-    val first = (selected + VoicePacks.likely()).toSet()
+    val first = (selected + VoicePacks.likely() + VoicePacks.around()).distinct()
     val all = VoicePacks.ALL.flatMap { it.codes }.map { it to VoicePacks.nameOf(it) }
-    return listOf("" to tr("Any language", "모든 언어")) + all.sortedWith(compareBy({ it.first !in first }, { it.second }))
+    return listOf("" to tr("Any language", "모든 언어")) + all.sortedWith(compareBy({ first.indexOf(it.first).let { i -> if (i < 0) first.size else i } }, { it.second }))
 }
 
 val DICTATION_WAIT_LABELS get() = SettingsStore.DICTATION_WAIT_OPTIONS.map { it to tr("$it seconds", "${it}초") }
