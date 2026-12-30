@@ -55,6 +55,13 @@ object CardActions {
         return "%02d:%02d".format(total / 60, total % 60)
     }
 
+    /** Whether [prepareAt] is still to come at [now]: one that left minutes ago would only ring tomorrow. */
+    fun canPrepare(departAt: String, now: java.time.LocalTime = java.time.LocalTime.now()): Boolean {
+        if (!isClock(departAt)) return false
+        val (h, m) = prepareAt(departAt).split(":").map { it.toInt() }
+        return Math.floorMod(h * 60 + m - (now.hour * 60 + now.minute), 24 * 60) in 1..12 * 60
+    }
+
     fun routeReminder(card: RouteCard) = CardAction.Prompt(tr("Remind me to get ready to leave at ${prepareAt(card.departAt)}", "${prepareAt(card.departAt)}에 나갈 준비 알림 맞춰줘"))
 
     fun shareArrival(card: RouteCard): CardAction.Prompt {

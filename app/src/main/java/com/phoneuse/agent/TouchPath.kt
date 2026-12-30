@@ -30,6 +30,20 @@ data class TouchStroke(val points: List<Pair<Int, Int>>, val ms: Long) {
         return x to y
     }
 
+    /**
+     * The same way with a short rest before the finger lifts, as a hand does: a slow page that is still drawing when it
+     * lifts drops the end of the line. A rest is a one-pixel tremble, since Android moves a stroke evenly along its
+     * length. A flick keeps its speed to the end.
+     */
+    fun resting(): TouchStroke {
+        val pace = length / ms.coerceAtLeast(1)
+        if (points.size < 2 || length < 1 || pace > FLICK_PACE) return this
+        val (x, y) = points.last()
+        val beside = (if (x > 0) x - 1 else x + 1) to y
+        val trembles = (REST_MS * pace / 2).roundToInt().coerceAtLeast(1)
+        return TouchStroke(points + List(trembles) { listOf(beside, x to y) }.flatten(), ms + (2 * trembles / pace).toLong())
+    }
+
     /** True when the finger comes down in or runs through [box]. */
     fun passes(box: Bounds): Boolean {
         fun within(x: Double, y: Double) = x >= box.left && x < box.right && y >= box.top && y < box.bottom
@@ -46,6 +60,9 @@ data class TouchStroke(val points: List<Pair<Int, Int>>, val ms: Long) {
     private companion object {
         /** Finer than any button is wide. */
         const val PASS_STEP_PX = 12
+        const val REST_MS = 150
+        /** px per ms from which a stroke is a flick, not a line being drawn. */
+        const val FLICK_PACE = 2.0
     }
 }
 
@@ -58,6 +75,7 @@ data class TouchPlan(val strokes: List<TouchStroke>, val hold: Boolean = false, 
 
     /** The strokes as gestures of at most [most] strokes each (Android's limit), each with its start in that gesture. */
     fun gestures(most: Int): List<List<Timed>> {
+        val strokes = strokes.map { it.resting() }
         if (together) return listOf(strokes.map { Timed(it, 0) })
         return strokes.chunked(most).map { part ->
             var at = 0L
@@ -83,8 +101,11 @@ internal object TouchPaths {
     private const val TAP_MS = 60L
     private const val MIN_MS = 120L
 
-    /** Finger speed in px per ms: careful enough to draw, brisk enough to scratch a card clear. */
-    private const val DRAW_SPEED = 1.6
+    /**
+     * Finger speed in px per ms. At 1.6 a slow page saw too few of the points: a house lost its corners. Covering a
+     * box needs no such care.
+     */
+    private const val DRAW_SPEED = 0.8
     private const val SCRATCH_SPEED = 4.0
     private const val DRAG_SPEED = 1.0
     private const val MAX_ROWS = 40
@@ -125,6 +146,28 @@ internal object TouchPaths {
             else -> throw ArgException("shape must be zigzag or circle")
         }
     }
+
+    /** [plan] as large as it goes in [box] with its proportions kept, in the middle, a little off the edges. */
+    fun fit(plan: TouchPlan, box: Bounds): TouchPlan {
+        val points = plan.strokes.flatMap { it.points }
+        val left = points.minOf { it.first }
+        val top = points.minOf { it.second }
+        val w = (points.maxOf { it.first } - left).coerceAtLeast(1)
+        val h = (points.maxOf { it.second } - top).coerceAtLeast(1)
+        val room = 1 - 2 * FIT_MARGIN
+        val scale = minOf((box.right - box.left) * room / w, (box.bottom - box.top) * room / h)
+        val x0 = (box.left + box.right - w * scale) / 2
+        val y0 = (box.top + box.bottom - h * scale) / 2
+        return plan.copy(strokes = plan.strokes.map { s ->
+            TouchStroke(
+                s.points.map { (x, y) -> (x0 + (x - left) * scale).roundToInt() to (y0 + (y - top) * scale).roundToInt() },
+                // A larger drawing takes longer; a smaller one is drawn no faster.
+                (s.ms * maxOf(1.0, scale)).toLong().coerceAtMost(MAX_MS.toLong()),
+            )
+        })
+    }
+
+    private const val FIT_MARGIN = 0.08
 
     private fun checked(ms: Int?): Long? {
         if (ms != null && ms !in 1..MAX_MS) throw ArgException("duration_ms must be between 1 and $MAX_MS")

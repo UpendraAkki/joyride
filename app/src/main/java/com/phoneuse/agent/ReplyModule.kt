@@ -44,6 +44,7 @@ internal class ReplyModule(
             pointElement = runCatching { args.int("point") }.getOrNull(),
             pointBox = (args["box"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toDoubleOrNull() }
                 ?.takeIf { it.size == 4 },
+            picture = ResultPicture.of(args.str("picture")),
         )
         else -> ToolResult("ERROR: unknown tool $name", null, null, null)
     }
@@ -148,7 +149,7 @@ internal class ReplyModule(
                 "finish",
                 "End the task. The summary is the reply the user reads: the actual result in one or two short sentences, not just 'done'.",
                 schema(
-                    required = listOf("summary", "follow_up"),
+                    required = listOf("summary", "follow_up", "picture"),
                     props = mapOf(
                         "summary" to prop(
                             "string",
@@ -160,8 +161,15 @@ internal class ReplyModule(
                         "success" to prop("boolean", "False when the task could not be done (default true)."),
                         "follow_up" to prop(
                             "string",
-                            "One short question to the user: the natural next step you could do for them, or what " +
+                            "One short question to the user, in the same language as the summary: the natural next step you could do for them, or what " +
                                 "they must answer or decide. The app decides whether to show it. \"\" only when nothing follows.",
+                        ),
+                        "picture" to enumProp(
+                            "What of the screen, as it is when you finish, the app shows as a picture under your reply. The user did " +
+                                "not watch you work: when the result can be seen on this screen, show it. part for just the thing point " +
+                                "or box names (name it), screen for all of it. none when the screen does not show the result, or a few " +
+                                "words say all there is to see.",
+                            ResultPicture.entries.map { it.wire },
                         ),
                         "point" to prop(
                             "integer",
@@ -171,7 +179,7 @@ internal class ReplyModule(
                         ),
                         "box" to arr(
                             num(),
-                            "Optional, only for a thing with no element number (part of a picture or video): its box " +
+                            "Optional, only for a thing with no element number of its own (part of a picture or video, or an area of the screen): its box " +
                                 "on the latest screenshot as [ymin, xmin, ymax, xmax], each 0-1000.",
                         ),
                         "stay_in_app" to prop(
@@ -197,7 +205,7 @@ private val cardSchema = buildJsonObject {
         "description",
         "The card. Fields by kind - " +
             "places: title, center?{lat,lng} (the user's location or search origin, drawn as a blue dot), " +
-            "items[1-10]{name, lat, lng, distance_m?, walk_min?, status_text?, phone?, address?} (nearest/best first). " +
+            "items[1-10]{name, lat, lng, distance_m?, walk_min?, status_text?, phone?, address?} (nearest/best first; the app fills in center, distance_m and walk_min). " +
             "route: depart_at (HH:mm), arrive_at (HH:mm), summary, legs[{at (HH:mm), kind: walk|bus|subway|train|car, label, detail}], " +
             "dest{name, lat?, lng?}. " +
             "event: title, start (ISO 8601), end (ISO 8601), location?, reminder_min?, conflicts[{title, start, end}]. " +

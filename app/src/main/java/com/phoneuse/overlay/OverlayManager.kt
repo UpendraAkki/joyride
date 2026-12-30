@@ -175,6 +175,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private var dockHideDepth = 0
     private var captureDepth = 0
 
+    /** Captures that nothing of ours may be on. */
+    private var bareDepth = 0
+
     /** While the voice sheet is up for the dock's 🎤: the dock hides and touches pass to it. */
     private var voiceRequest: Int? = null
     private val listening: Boolean get() = voiceRequest != null
@@ -403,7 +406,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
         dockView.setOnTouchListener { _, e ->
             // A touch outside the dock that is not one of the agent's own gestures is the person's.
-            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && passDepth == 0) {
+            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && passDepth == 0 && !OwnTouch.isOwn(e.eventTime)) {
                 UserHands.touched()
                 // After the run, using the app folds the reply bar into a small button, out of the way of its buttons.
                 if (lingering && replyHold != null && !inputFocusable && draft.value.text.isBlank()) replyFolded = true
@@ -706,7 +709,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             withContext(NonCancellableMain) {
                 dropInputFocus()
                 hidesDock = starts.any { (x, y) -> isInDock(x, y) }
-                passDepth++
+                if (passDepth++ == 0) OwnTouch.begins(android.os.SystemClock.uptimeMillis())
                 if (hidesDock) dockHideDepth++
                 entered = true
                 applyState()
@@ -717,6 +720,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             if (entered) {
                 withContext(NonCancellableMain) {
                     passDepth = (passDepth - 1).coerceAtLeast(0)
+                    if (passDepth == 0) OwnTouch.ended(android.os.SystemClock.uptimeMillis())
                     if (hidesDock) dockHideDepth = (dockHideDepth - 1).coerceAtLeast(0)
                     applyState()
                 }
@@ -724,23 +728,25 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
     }
 
-    override suspend fun <T> hiddenForCapture(block: suspend () -> T): T {
+    override suspend fun <T> hiddenForCapture(all: Boolean, block: suspend () -> T): T {
         if (!shown) return block()
         var entered = false
         try {
             withContext(NonCancellableMain) {
                 captureDepth++
+                if (all) bareDepth++
                 entered = true
                 applyState()
             }
             // The dock and glow must be gone from the screen, not just marked hidden: wait for their next frame.
-            awaitFramesCommitted(listOfNotNull(dock, border))
+            awaitFramesCommitted(listOfNotNull(dock, border, talk.takeIf { all }))
             delay(APPLY_DELAY_MS)
             return block()
         } finally {
             if (entered) {
                 withContext(NonCancellableMain) {
                     captureDepth = (captureDepth - 1).coerceAtLeast(0)
+                    if (all) bareDepth = (bareDepth - 1).coerceAtLeast(0)
                     applyState()
                 }
             }
@@ -1211,6 +1217,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         // The glow and the pointer stay on screen through a capture: blinking them on every step read as a glitch.
         capturing.value = captureDepth > 0
         placeTalk()
+        border?.alpha = if (bareDepth > 0) 0f else 1f
+        talk?.alpha = if (bareDepth > 0) 0f else 1f
         dock?.let { v ->
             val p = dockParams ?: return@let
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, !inputFocusable)
@@ -1218,7 +1226,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, dockHidden)
             // Hidden by alpha, not visibility, like the border: it keeps drawing, so its frame commit comes promptly.
             // The small bar stays through a capture too (the agent is told to ignore it): no blinking.
-            v.alpha = if ((captureDepth > 0 && !island) || dockHidden) 0f else 1f
+            v.alpha = if ((captureDepth > 0 && !island) || bareDepth > 0 || dockHidden) 0f else 1f
             update(v, p)
         }
     }

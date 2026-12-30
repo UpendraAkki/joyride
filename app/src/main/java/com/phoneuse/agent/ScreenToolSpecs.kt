@@ -88,7 +88,7 @@ internal object ScreenToolSpecs {
         ToolSpec(
             "scroll",
             "Scroll by index (a scrollable element), at a point (x, y: scrolls just the list, carousel, picker, " +
-                "dropdown or comment sheet under it), or the main list. A widget on the home screen scrolls only inside itself: pass its index. Pick the size for the situation: " +
+                "dropdown or comment sheet under it), or the main list. Pick the size for the situation: " +
                 "'nudge' moves a few lines (reveal a half-hidden item, line up a row, step a picker or slider list), " +
                 "'half' about half the box, 'page' a full screenful (reading on, next reel or post). A small area " +
                 "takes a small scroll inside its own edges.",
@@ -163,16 +163,16 @@ internal object ScreenToolSpecs {
         ),
         ToolSpec(
             "touch_path",
-            "Move a finger like a hand does: draw, write, trace, scratch a card off, join dots, make a move in a game, double tap " +
-                "(the same one-point stroke twice), or drag and drop (hold). The finger passes exactly through your points, one " +
-                "stroke after another. Look at the picture before and after; if it landed off, correct by what you see.",
+            "Move a finger along any path: every touch a hand can make that the other tools do not cover. It passes exactly through " +
+                "your points, one stroke after another, and the result says what changed along the way.",
             schema(
                 props = mapOf(
                     "strokes" to strokes,
                     "smooth" to prop("boolean", "Curve through the points instead of straight lines."),
-                    "hold" to prop("boolean", "Drag and drop: press the first point until it lifts, move, rest on the last point, let go."),
+                    "fit" to prop("boolean", "Size and centre the strokes, together, on the largest free area of the screen instead of using the points as given."),
+                    "hold" to prop("boolean", "Press the first point until what is there lifts, move, rest on the last point, let go."),
                     "together" to prop("boolean", "All strokes at once, one finger each."),
-                    "shape" to enumProp("Instead of strokes: fill a box with a zigzag (scratching) or draw a circle in it.", listOf("zigzag", "circle")),
+                    "shape" to enumProp("Instead of strokes: a zigzag that covers a box, or a circle in it.", listOf("zigzag", "circle")),
                     "index" to prop("integer", "The element whose box the shape fills, or give the box as x1, y1, x2, y2."),
                     "x1" to coordX, "y1" to coordY, "x2" to coordX, "y2" to coordY,
                     "duration_ms" to prop("integer", "Time for each stroke, 1 to 10000. Leave it out for a natural speed."),

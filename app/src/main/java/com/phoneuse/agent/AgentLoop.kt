@@ -118,6 +118,8 @@ sealed interface AgentEvent {
         val end: EndChoice? = null,
         /** What the reply is about on the screen, in screen pixels: the cursor points at it and outlines it. */
         val point: com.phoneuse.screen.Bounds? = null,
+        /** The screen, or the part of it, that the reply shows: a JPEG. */
+        val picture: ByteArray? = null,
     ) : AgentEvent
     /** [code]: the model error's code, when a model call is what failed. */
     data class Failed(val message: String, val code: String? = null) : AgentEvent
@@ -652,7 +654,7 @@ class AgentLoop(
             pointRead = trail.size to s
             return s
         }
-        suspend fun finishCheckFor(answer: String, followUp: String? = null, wantPoint: Boolean = false): String? {
+        suspend fun reviewed(answer: String, followUp: String?, wantPoint: Boolean): String? {
             // A request with a condition (at night, every day, from now on) is easy to half-do in a few steps: check it early.
             val minSteps = if (CONDITION.containsMatchIn(message)) 1 else FINISH_CHECK_MIN_STEPS
             // After the user's no, the request is meant to stay part-done: no review pushes to finish it.
@@ -691,6 +693,14 @@ class AgentLoop(
             finishChecked = true
             checkedAt = trail.size
             return (verdict as? FinishVerdict.Incomplete)?.let { "$FINISH_CHECK\n${it.note}" } ?: FINISH_CHECK
+        }
+        suspend fun finishCheckFor(answer: String, followUp: String? = null, wantPoint: Boolean = false, picture: ResultPicture = ResultPicture.NONE): String? {
+            val check = reviewed(answer, followUp, wantPoint)
+            if (declined || !finishCheck) return check
+            val undone = undoneNow(trail)
+            // Going back anyway: the clean picture comes along, whatever it saw before.
+            if (picture != ResultPicture.NONE && (look == null || check != null)) showProof()?.let { look = it }
+            return listOfNotNull(check, undone, PROOF_NOTE.takeIf { proof != null }).joinToString("\n").ifEmpty { null }
         }
         /**
          * Where the screen goes after [answer] (ask, back or stay): the decision model's choice from the review's
@@ -1029,7 +1039,7 @@ class AgentLoop(
                     withActionFacts(onFact) { record -> RouteReplay.run(call, current, routes, executor, recorder, record) }
                 } else if (refusal(call) != null) {
                     ToolResult(refusal(call)!!, current, null, null)
-                } else if (call.name == "touch_path" && look == null) {
+                } else if (call.name == "touch_path" && look == null && !executor.knowsSurface(call, current)) {
                     executor.pictureFirst() ?: executor.execute(call, current, onFact = onFact)
                 } else {
                     guardPage(call, screenBefore, executor.execute(call, current, onFact = onFact).also { recorder.step(call, screenBefore, it.output) })
@@ -1051,7 +1061,7 @@ class AgentLoop(
                 val languageRecheck = !idleRecheck && result.finishedSummary != null &&
                     wrongLanguage(listOfNotNull(result.finishedSummary, result.followUp).joinToString(" "))
                 val recheck = if (!idleRecheck && !languageRecheck && result.finishedSummary != null) {
-                    finishCheckFor(result.finishedSummary, result.followUp, wantPoint = result.pointElement == null && result.pointBox == null)
+                    finishCheckFor(result.finishedSummary, result.followUp, wantPoint = result.pointElement == null && result.pointBox == null, result.picture)
                 } else {
                     null
                 }
@@ -1066,7 +1076,7 @@ class AgentLoop(
                     else -> did
                 }
                 // The review of the reply reads the actions, not their results: a drawing that is not there has to show in them.
-                if (trail.isNotEmpty() && ToolExecutor.NO_LINE in did.lineSequence().first()) trail[trail.lastIndex] = "NOTHING was drawn by: ${trail.last()}"
+                if (call.name !in QUIET_TOOLS && late == null) markOutcome(trail, did)
                 val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
                 val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
                 if (counted) repeats.did(journalAction)
@@ -1078,7 +1088,7 @@ class AgentLoop(
                 val noted = annotate(output, step, journalAction, result.screen, from, circling, if (counted) repeats.note() else null, stepKey, pictureMoved)
                 addOutput(InputItem.FunctionOutput(call.callId, noted), result.screen)
                 if (result.screen != null) look = picture
-                result.screenshot?.let { addImage(input, it) }
+                addShot(input, result.screenshot)
                 if (result.extraShots.isNotEmpty()) addImages(input, result.extraShots)
                 result.screen?.let { current = it }
                 result.card?.let { emit(AgentEvent.Card(it)) }
@@ -1124,7 +1134,7 @@ class AgentLoop(
                         // Placed on a fresh read: the screen may have moved since the model saw it.
                         current?.let { executor.livePoint(it, result.pointElement ?: named, result.pointBox) }
                     }
-                    emit(AgentEvent.Finished(confirmedOr(summary), stayHonoured, result.followUp, end, point))
+                    finishWith(result.picture, AgentEvent.Finished(confirmedOr(summary), stayHonoured, result.followUp, end, point))
                     return
                 }
             }
@@ -1138,6 +1148,16 @@ class AgentLoop(
             watch = executor.takeWatch()
             reportTimings()
         }
+    }
+
+    /** The last event of a run, with the picture its reply shows. Out of [loop], which is at the size a method may have. */
+    private suspend fun FlowCollector<AgentEvent>.finishWith(picture: ResultPicture, finished: AgentEvent.Finished) {
+        val shown = when (picture) {
+            ResultPicture.NONE -> null
+            ResultPicture.PART -> executor.resultPicture(finished.point)
+            ResultPicture.SCREEN -> executor.resultPicture(null)
+        }
+        emit(if (shown == null) finished else finished.copy(picture = shown))
     }
 
     /**
@@ -1374,6 +1394,37 @@ class AgentLoop(
         }
     }
 
+    /** The picture a reply is about to show, for the model to see before the user does; see [showProof]. */
+    private var proof: ByteArray? = null
+    private var proofs = 0
+    private var undoneAt = -1
+    private var undoneTimes = 0
+
+    /**
+     * The reply says its result can be seen, on a screen the model has no picture of: it looks first. Returns what the
+     * picture shows as a number (see [ToolExecutor.look]), null when there is none or it looked often enough.
+     */
+    private suspend fun showProof(): Int? {
+        if (proofs >= MAX_PROOFS) return null
+        proof = executor.reviewShot() ?: return null
+        proofs++
+        return executor.look(proof)
+    }
+
+    /** That the last thing it did came to nothing, said once for each such step; null when it worked. */
+    private fun undoneNow(trail: List<String>): String? {
+        val last = trail.lastOrNull()?.takeIf { it.startsWith(NO_MARK) || it.startsWith(UNDONE) } ?: return null
+        if (undoneAt == trail.size || undoneTimes >= MAX_UNDONE) return null
+        undoneAt = trail.size
+        undoneTimes++
+        return "Your last step did nothing ($last). Whatever it was for is still open: do it another way, or tell the user it is not done."
+    }
+
+    private fun addShot(input: MutableList<InputItem>, shot: ByteArray?) {
+        (shot ?: proof)?.let { addImage(input, it) }
+        proof = null
+    }
+
     private fun addImage(input: MutableList<InputItem>, bytes: ByteArray) = addImages(input, listOf(bytes))
 
     /** Like [addImage] for a scan's pictures: all of them stay together until the next picture replaces them. */
@@ -1508,6 +1559,31 @@ class AgentLoop(
         /** Starts the note sent when the screen changed while the model was deciding (see [Speculation]). */
         const val SCREEN_CHANGED = "# Screen changed while you were deciding (act on this one)\n"
 
+        /**
+         * The review of the reply reads the actions, not their results: one that was refused, or left nothing on a
+         * canvas, has to show in them, or a drawing that is not there passes for done.
+         */
+        fun markOutcome(trail: MutableList<String>, output: String) {
+            if (trail.isEmpty()) return
+            val first = output.lineSequence().first()
+            if (ToolExecutor.NO_LINE in first) trail[trail.lastIndex] = NO_MARK + trail.last()
+            else if (NOT_DONE.any { first.startsWith(it) } || BATCH_STOP.find(first)?.groupValues?.get(1) == "1") trail[trail.lastIndex] = UNDONE + trail.last()
+            else if (output.lineSequence().takeWhile { it.isNotBlank() }.any { BATCH_STOP.containsMatchIn(it) }) trail[trail.lastIndex] = HALF_DONE + trail.last()
+        }
+
+        const val NO_MARK = "Left no mark: "
+        const val UNDONE = "Not done: "
+        const val HALF_DONE = "Stopped partway: "
+
+        /** The line of a batch's result for the step it ended at. */
+        private val BATCH_STOP = Regex("^(\\d+)\\. \\w+: (?:ERROR|STOPPED|CANCELLED)")
+        const val MAX_UNDONE = 2
+
+        /** How often a run is shown the picture its reply would show. */
+        const val MAX_PROOFS = 2
+        const val PROOF_NOTE = "The picture is the screen now, as the user would see it under your reply. If it shows what the reply says, " +
+            "finish again; if not, go on, or tell the user what is really there."
+
         val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate", PlanModule.NAME, StepNoteModule.NAME)
 
         /** Tools that only record (the plan, the note on the last step): they still run after a new instruction. */
@@ -1558,8 +1634,7 @@ class AgentLoop(
         const val NO_CHANGE = "(no visible change)"
 
         /** In place of [ToolExecutor.SEE_PICTURE] when the picture is the same as before the step, too. */
-        const val NOTHING_THERE = "$NO_CHANGE The picture is the same too: nothing was drawn, moved or pressed there. That place may be " +
-            "covered, or not part of it. Find the free area in the picture and try there, or say plainly that it did not work."
+        const val NOTHING_THERE = "$NO_CHANGE The picture is the same too"
         val NOT_DONE = listOf("ERROR", "CANCELLED", "NOT RUN", "STOPPED")
         const val FINISH_CHECK_MIN_STEPS = 3
 

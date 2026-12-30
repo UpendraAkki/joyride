@@ -127,20 +127,20 @@ object FoldLayoutPolicy {
     }
 
     /** The card's own button labels that flex mode draws in the bottom half instead. */
-    fun movedButtons(card: CardSpec): Set<String> = flexButtons(card).mapNotNullTo(HashSet()) { it.replaces }
+    fun movedButtons(card: CardSpec, now: java.time.LocalTime = java.time.LocalTime.now()): Set<String> = flexButtons(card, now).mapNotNullTo(HashSet()) { it.replaces }
 
     /**
      * The card's own buttons, for flex mode's bottom half (the card above is then drawn without them).
      * Cards whose buttons belong to items or a selection (places, photos, results, digest) keep them: empty list.
      */
-    fun flexButtons(card: CardSpec): List<FlexButton> = when (card) {
-        is RouteCard -> listOf(
+    fun flexButtons(card: CardSpec, now: java.time.LocalTime = java.time.LocalTime.now()): List<FlexButton> = when (card) {
+        is RouteCard -> listOfNotNull(
             FlexButton(
                 tr("Remind at ${CardActions.prepareAt(card.departAt)}", "${CardActions.prepareAt(card.departAt)}에 알림"),
                 CardActions.routeReminder(card),
                 primary = true,
                 replaces = tr("Remind me to get ready at ${CardActions.prepareAt(card.departAt)}", "${CardActions.prepareAt(card.departAt)}에 나갈 준비 알림"),
-            ),
+            ).takeIf { CardActions.canPrepare(card.departAt, now) },
             FlexButton(tr("Open in maps app", "지도 앱에서 열기"), CardActions.openRoute(card)),
             FlexButton(tr("Share arrival time", "도착 시간 보내기"), CardActions.shareArrival(card)),
         )

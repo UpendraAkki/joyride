@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import com.phoneuse.screen.TreeCompressor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -355,6 +356,24 @@ class AgentLoopTest {
         val dev = FakeDeviceController(listOf(snap)).apply { playing = true }
         val events = rig(model, dev = dev).loop.run(emptyList(), "t", observeFirst = true).toList()
         assertEquals(AgentEvent.Finished("완료", stayInApp = true), events.last())
+    }
+
+    @Test fun theReplyShowsAPictureOfTheScreenOnlyWhenFinishAsksForOne() = runTest {
+        suspend fun end(args: String, dev: FakeDeviceController): AgentEvent.Finished {
+            val model = FakeModelClient(listOf(tap(), turn(call("finish", args))))
+            return rig(model, dev = dev).loop.run(emptyList(), "t", observeFirst = true).toList().last() as AgentEvent.Finished
+        }
+        val dev = FakeDeviceController(listOf(snap))
+        assertEquals(null, end("""{"summary":"완료","picture":"none"}""", dev).picture)
+        assertTrue(dev.pictures.isEmpty())
+        assertTrue(end("""{"summary":"완료","picture":"screen"}""", dev).picture != null)
+        assertEquals(com.phoneuse.screen.Bounds(0, 0, snap.displayWidth, snap.displayHeight), dev.pictures.single())
+        // Only a part: less than the whole screen.
+        assertTrue(end("""{"summary":"완료","picture":"part","box":[400,100,600,700]}""", dev).picture != null)
+        assertTrue(dev.pictures.last().let { it.bottom - it.top < snap.displayHeight / 2 })
+        // A protected screen gives none, and the reply still comes.
+        val dark = FakeDeviceController(listOf(snap)).apply { screenshotResult = null }
+        assertEquals(null, end("""{"summary":"완료","picture":"screen"}""", dark).picture)
     }
 
     @Test fun stayIsKeptWhenTheRunOnlyOpenedSomething() = runTest {
@@ -1950,6 +1969,55 @@ class AgentLoopTest {
         // No second request at the end: the review's request carried the end question.
         assertEquals(1, pilot.asked.count { EndQuestion.NAME in it })
         assertTrue(pilot.asked.last().containsAll(listOf(FinishReview.NAME, EndQuestion.NAME)))
+    }
+
+    @Test fun theReviewIsToldWhichActionsDidNotHappen() = runTest {
+        val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95)) else emptyMap() }
+        val missed = turn(call("tap", """{"index":99}"""))
+        val model = FakeModelClient(listOf(tap(), tap(), missed, finish(), finish()))
+        val events = pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        val asked = pilot.inputs.last { "wants to stop with the reply" in it }
+        assertEquals(asked, 1, asked.lines().count { it.startsWith("- Not done: ") })
+        // Even a review that calls it complete does not let a last step that did nothing pass: said once, then the reply stands.
+        val said = model.inputs.last().filterIsInstance<InputItem.FunctionOutput>().last().output
+        assertTrue(said, "Your last step did nothing" in said)
+        assertTrue(events.last() is AgentEvent.Finished)
+    }
+
+    @Test fun aBatchThatStoppedIsNotKeptAsDone() = runTest {
+        val pilot = FakePilot { q -> if (FinishReview.NAME in q) mapOf(FinishReview.NAME to PilotAnswer("complete", 0.95)) else emptyMap() }
+        fun steps(vararg index: Int) = turn(call("batch", """{"actions":[${index.joinToString { """{"tool":"tap","args":{"index":$it}}""" }}]}"""))
+        val model = FakeModelClient(listOf(steps(1, 99), steps(99), tap(), finish()))
+        pilotLoop(model, pilot, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        val asked = pilot.inputs.last { "wants to stop with the reply" in it }
+        assertEquals(asked, 1, asked.lines().count { it.startsWith("- Stopped partway: ") })
+        assertEquals(asked, 1, asked.lines().count { it.startsWith("- Not done: ") })
+    }
+
+    // On the phone it called an empty canvas a finished drawing: it had only the list of elements to go by.
+    @Test fun aPictureItNeverSawIsShownToItBeforeTheUser() = runTest {
+        val show = turn(call("finish", """{"summary":"완료","picture":"screen"}"""))
+        val model = FakeModelClient(listOf(show, show))
+        // Words from top to bottom: read as text alone.
+        val full = ScreenSnapshot("com.app", 1080, 2400, List(24) { button("A line of words number $it", it * 100) })
+        val executor = ToolExecutor(FakeDeviceController(listOf(full)), FakeUserGate(), autoShots = true)
+        val events = AgentLoop(model, executor, SteeringQueue(), 60, finishCheck = true).run(emptyList(), "t", observeFirst = true).toList()
+        assertTrue(model.inputs.first().none { it is InputItem.UserImage })
+        assertEquals(2, model.inputs.size)
+        assertTrue(model.inputs.last().last() is InputItem.UserImage)
+        assertTrue((events.last() as AgentEvent.Finished).picture != null)
+    }
+
+    // A tool picked on the page since then leaves the picture as good as it was.
+    @Test fun thePictureBeforeDrawingIsShownOncePerApp() = runTest {
+        val dev = FakeDeviceController(listOf(snap))
+        val ex = ToolExecutor(dev, FakeUserGate())
+        val line = call("touch_path", """{"strokes":[[200,1400,600,1500]]}""")
+        val seen = TreeCompressor.compress(snap)
+        assertFalse(ex.knowsSurface(line, seen))
+        assertTrue(ex.pictureFirst()!!.output.startsWith("ERROR: nothing was touched yet"))
+        assertTrue(ex.knowsSurface(line, seen))
+        assertFalse(ex.knowsSurface(line, TreeCompressor.compress(snap.copy(packageName = "com.other"))))
     }
 
     @Test fun aSentBackReplyKeepsItsEndChoiceWhenItComesBackTheSame() = runTest {

@@ -508,7 +508,7 @@ class AgentRunner(
                         overlay, st.progress, st.conversation, st.reply, st.webSearch.snapshot(), st.webSearch.usedWebTool,
                         st.usedMemories, st.remembered.toList(), st.forgotten.toList(), st.runSteps.finish(), st.runCards.toList(),
                         st.runExecutor?.thirdPartySeen == true, st.cancelled, source, st.learned, st.tipsOn, st.modelCalls.get(),
-                        st.deviceUsed, st.stayInApp, st.followUp, st.endChoice, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode, st.needsAi,
+                        st.deviceUsed, st.stayInApp, st.followUp, st.endChoice, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode, st.needsAi, st.picture,
                     ),
                     runJob,
                 )
@@ -611,7 +611,7 @@ class AgentRunner(
             val webSearch = settings.webSearch.first() && ModelProviders.supportsWebSearch(backend.mode)
             val instructions = AgentPrompt.build(
                 personalization, policy.inject, policy.offerRemember, webSearch,
-                fileTools = com.phoneuse.phone.Declared.files(context), photoTools = com.phoneuse.phone.Declared.photos(context),
+                fileTools = com.phoneuse.phone.Declared.files(context),
             )
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val allLessons = if (policy.appTips) {
@@ -804,6 +804,7 @@ class AgentRunner(
                         st.stayInApp = event.stayInApp
                         st.followUp = event.followUp
                         st.endChoice = event.end
+                        st.picture = event.picture
                     }
                     is AgentEvent.Failed -> {
                         finishing = true
@@ -884,6 +885,7 @@ class AgentRunner(
         @Volatile var stayInApp = false
         @Volatile var followUp: String? = null
         @Volatile var endChoice: EndChoice? = null
+        @Volatile var picture: ByteArray? = null
         @Volatile var runJob: Job? = null
         @Volatile var watcher: Job? = null
         // The running-task notification, and the conversation's title for it and the result's.
@@ -929,6 +931,7 @@ class AgentRunner(
         val serviceLost: Boolean,
         val failureCode: String?,
         val needsAi: Boolean,
+        val picture: ByteArray?,
     )
 
     /** The screen may go dark while a question waits for nobody, and is held on again once it is answered. */
@@ -975,6 +978,7 @@ class AgentRunner(
                 // A run that read third-party text flags the conversation in the same write as its reply.
                 chats.addMessage(
                     id, MessageRole.ASSISTANT, answer, e.runSteps, withSources(e.runCards, extras.sources), extras,
+                    attachments = listOfNotNull(e.picture?.takeIf { !e.cancelled }?.let { attachmentStore.keepPicture(it) }),
                     thirdParty = e.thirdPartySeen,
                 )
             } catch (x: Exception) {

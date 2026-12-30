@@ -193,7 +193,9 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
             className = n.className?.toString(),
             // What is in a password field is never read, not even how long it is: only that something is typed there.
             text = if (n.isPassword) n.text?.let { if (it.isEmpty()) "" else "••••" } else n.text?.toString(),
-            contentDescription = n.contentDescription?.toString(),
+            // Icon buttons of web pages and many apps carry their name only as the tooltip a long press or a mouse shows.
+            contentDescription = n.contentDescription?.toString()
+                ?: n.tooltipText?.toString()?.takeIf { n.text.isNullOrBlank() && !n.isEditable },
             hint = n.hintText?.toString(),
             viewId = n.viewIdResourceName,
             bounds = bounds,

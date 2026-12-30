@@ -258,12 +258,40 @@ class AccessibilityDeviceController(
         val scale = scaled.width.toFloat() / bitmap.width
         val look = lookOf(scaled, scale)
         if (ruler) MarkPainter.ruler(scaled, scale)
-        if (marks.isNotEmpty()) MarkPainter.paint(scaled, marks, scale)
+        val icons = if (marks.isEmpty()) emptyList() else MarkPainter.closeUps(scaled, marks, scale)
+        if (marks.isNotEmpty()) MarkPainter.paint(scaled, marks, scale, icons.mapTo(HashSet()) { it.index })
+        val shown = if (icons.isEmpty()) scaled else MarkPainter.beside(scaled, bitmap, icons)
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
+        shown.compress(Bitmap.CompressFormat.JPEG, 70, out)
+        if (shown !== scaled) shown.recycle()
         if (scaled !== bitmap) scaled.recycle()
         bitmap.recycle()
         return out.toByteArray().also { jpeg -> synchronized(looks) { looks[jpeg.contentHashCode()] = look } }
+    }
+
+    override suspend fun picture(area: Bounds): ByteArray? {
+        val bitmap = (capture(copyPixels = true, bare = true) as? ShotResult.Ok)?.bitmap ?: return null
+        try {
+            val metrics = (service().getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics
+            val scale = bitmap.width.toFloat() / metrics.bounds.width().coerceAtLeast(1)
+            // Battery, clock and other apps' notifications are not the result.
+            val bars = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+            val left = maxOf(area.left * scale, bars.left * scale).toInt().coerceIn(0, bitmap.width - 1)
+            val top = maxOf(area.top * scale, bars.top * scale).toInt().coerceIn(0, bitmap.height - 1)
+            val right = minOf(area.right * scale, bitmap.width - bars.right * scale).toInt()
+            val bottom = minOf(area.bottom * scale, bitmap.height - bars.bottom * scale).toInt()
+            if (right <= left || bottom <= top) return null
+            val cut = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+            val (w, h) = com.phoneuse.files.ImageDownscaler.targetSize(cut.width, cut.height, PICTURE_EDGE)
+            val sized = if (w == cut.width && h == cut.height) cut else Bitmap.createScaledBitmap(cut, w, h, true)
+            val out = ByteArrayOutputStream()
+            sized.compress(Bitmap.CompressFormat.JPEG, PICTURE_QUALITY, out)
+            if (sized !== cut) sized.recycle()
+            if (cut !== bitmap) cut.recycle()
+            return out.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     /** What the last few pictures showed of the app (see [look]), by their bytes. */
@@ -349,7 +377,7 @@ class AccessibilityDeviceController(
         class Error(val code: Int) : ShotResult
     }
 
-    private suspend fun capture(copyPixels: Boolean): ShotResult {
+    private suspend fun capture(copyPixels: Boolean, bare: Boolean = false): ShotResult {
         val s = service()
         val run: suspend () -> ShotResult = {
             val first = takeScreenshotOnce(s, copyPixels)
@@ -361,7 +389,7 @@ class AccessibilityDeviceController(
         val o = overlay
         // Only a capture whose pixels are kept needs the overlay off the screen. The check that the screen can be
         // captured at all (every step) reads none: hiding the card for it made the card blink on every step.
-        return if (o != null && copyPixels) o.hiddenForCapture(run) else run()
+        return if (o != null && copyPixels) o.hiddenForCapture(bare, run) else run()
     }
 
     /** The GPU readback and copy run off the main thread, so the overlay and event delivery do not stall. */
@@ -1078,6 +1106,10 @@ class AccessibilityDeviceController(
         const val SHOWN_KEPT = 4
 
         const val GESTURE_SLACK_MS = 2000L
+
+        /** A picture kept in the chat: its text stays readable at under about 250 KB. */
+        const val PICTURE_EDGE = 1600
+        const val PICTURE_QUALITY = 82
 
         /** Longer than any long press, so what is under the finger has lifted before it moves. */
         const val DRAG_PRESS_MS = 700L

@@ -52,6 +52,16 @@ class HistoryBuilderTest {
         assertEquals("끝\n(Steps taken: ${(6..15).joinToString("; ") { "s$it" }})", text)
     }
 
+    @Test fun aPictureInAReplyIsMentionedAndTakesNoPlaceOfTheUsersPhotos() {
+        val photo = Attachment.image("mine.jpg")
+        val messages = listOf(ChatMessage(nextId++, 1L, MessageRole.USER, "이거", emptyList(), 0L, attachments = listOf(photo))) +
+            (1..6).map { ChatMessage(nextId++, 1L, MessageRole.ASSISTANT, "끝", emptyList(), 0L, attachments = listOf(Attachment.image("r$it.jpg"))) }
+        val loaded = ArrayList<Attachment>()
+        val items = HistoryBuilder.build(messages, loadImage = { loaded += it; InputItem.UserImage("x", "image/jpeg") })
+        assertEquals(listOf(photo), loaded)
+        assertEquals("끝\n(A picture of the screen was shown with this reply)", (items.last() as InputItem.AssistantText).text)
+    }
+
     @Test fun assistantCardsAreSummarizedAfterSteps() {
         val card = com.phoneuse.cards.EventCard("치과", "2026-11-10T15:00", "2026-11-10T16:00", reminderMin = 30)
         val m = ChatMessage(nextId++, 1L, MessageRole.ASSISTANT, "넣을게요", listOf(StepLog("a", "detail")), 0L, listOf(card))

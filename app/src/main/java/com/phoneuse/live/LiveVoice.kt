@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -52,7 +55,8 @@ import java.util.Locale
  * costs nothing and works with every AI provider. It never talks back: what it heard and what it is doing are
  * shown on the control bar.
  *
- * The microphone is closed while the phone itself plays sound (a video the agent opened), during a call and behind the
+ * Other apps are asked to be quiet when it is turned on, as for a call; what they played goes on when it ends. The
+ * microphone is closed while the phone itself plays sound (a video the agent opened), during a call and behind the
  * lock screen, so nothing the phone plays, no one on the phone and nobody near a phone left on a table can give it an
  * instruction. "Stop" and "wait" act at once, before anything else said. A message shown with its text and recipient
  * can be sent with a spoken "yes"; everything else that needs an OK (paying, security, deleting) stays a tap.
@@ -60,8 +64,16 @@ import java.util.Locale
 object LiveVoice {
     private const val TAG = "LiveVoice"
     private const val TICK_MS = 120L
-    private const val AFTER_SOUND_MS = 700L
+
+    /** A second tap sooner than this is a finger that bounced, not a change of mind. */
+    private const val BOUNCE_MS = 350L
+
+    /** The pill comes up once it is wanted this long: not for the moment between a task's end and the chat. */
+    private const val PILL_AFTER_MS = 350L
     private const val WAIT_SECONDS = 30
+
+    /** Quiet after the last word that ends a sentence, where the recognizer does not tell. */
+    private const val OTHER_PAUSE_SECONDS = 2
     private const val NOTICE_MS = 2500L
 
     /** How long the task holds still for someone who began with "stop", "wait" or "no", while they finish. */
@@ -125,7 +137,13 @@ object LiveVoice {
     private var words: List<String>? = null
 
     private var recognizer: VoiceRecognizer? = null
-    private var quietUntil = 0L
+    private var ear = LiveEar()
+    private var turnedAt = 0L
+    private var focus: AudioFocusRequest? = null
+
+    /** Where the sound of the phone is asked about, from the first time Live is on. */
+    private var sounds: AudioManager? = null
+    private var pillWantedAt = 0L
     private var noticeUntil = 0L
     private var pill: android.view.View? = null
     private var pillLabel: TextView? = null
@@ -167,7 +185,7 @@ object LiveVoice {
     }
 
     fun turnOn(context: Context): Unit = onMain {
-        if (_on.value) return@onMain
+        if (_on.value || bounced()) return@onMain
         val service = PhoneUseAccessibilityService.instance
         if (service == null) {
             Toast.makeText(context.applicationContext, AssistSender.NO_SERVICE, Toast.LENGTH_SHORT).show()
@@ -181,6 +199,11 @@ object LiveVoice {
         }
         // Lit at once; the microphone opens as soon as the expected words are known, which is usually right now.
         _on.value = true
+        turnedAt = SystemClock.uptimeMillis()
+        ear = LiveEar()
+        pillWantedAt = 0L
+        // Music and videos stop for them to speak, and go on when Live ends.
+        takeFocus(service)
         com.phoneuse.stats.Stats.count(com.phoneuse.stats.Step.LIVE_STARTED)
         val known = words
         val app = service.applicationContext
@@ -196,17 +219,63 @@ object LiveVoice {
     /** Opens the microphone; nothing when Live was turned off meanwhile. */
     private fun listen(expected: List<String>) {
         if (!_on.value || recognizer != null) return
-        val service = PhoneUseAccessibilityService.instance ?: return turnOff()
+        val service = PhoneUseAccessibilityService.instance ?: return end()
         recognizer = VoiceRecognizer(service, onText = ::onText, onPartial = {}, onInterrupted = {}, onAudioActivity = {}).also {
             it.biasing = expected
         }
+        sounds?.registerAudioPlaybackCallback(playback, main)
+        // One microphone, open from here on: it does not go off and on between sentences.
+        com.phoneuse.voice.SpeechMic.hold(true)
         main.post(tick)
     }
 
-    fun turnOff(): Unit = onMain {
-        if (!_on.value) return@onMain
+    /** Something began or stopped playing: looked at now, not at the next tick, so nothing of it is heard. */
+    private val playback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            if (!_on.value || recognizer == null) return
+            main.removeCallbacks(tick)
+            main.post(tick)
+        }
+    }
+
+    private fun takeFocus(context: Context) {
+        dropFocus()
+        val audio = context.applicationContext.getSystemService(AudioManager::class.java) ?: return
+        sounds = audio
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+            )
+            // Whoever plays next was asked to: it is not fought over. While it sounds, the microphone is closed.
+            .setOnAudioFocusChangeListener({ change -> if (change == AudioManager.AUDIOFOCUS_LOSS) focus = null }, main)
+            .build()
+        if (audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = request
+    }
+
+    private fun dropFocus() {
+        focus?.let { sounds?.abandonAudioFocusRequest(it) }
+        focus = null
+    }
+
+    /** Quiets what is playing, so they can speak now. */
+    private fun talkNow() {
+        val service = PhoneUseAccessibilityService.instance ?: return
+        if (_on.value && _paused.value && !_inCall.value) takeFocus(service)
+    }
+
+    private fun bounced(): Boolean = SystemClock.uptimeMillis() - turnedAt < BOUNCE_MS
+
+    /** The person's tap. */
+    fun turnOff(): Unit = onMain { if (!bounced()) end() }
+
+    private fun end() {
+        if (!_on.value) return
         _on.value = false
+        turnedAt = SystemClock.uptimeMillis()
         main.removeCallbacks(tick)
+        sounds?.unregisterAudioPlaybackCallback(playback)
+        com.phoneuse.voice.SpeechMic.hold(false)
+        dropFocus()
         utterance.clear()
         recognizer?.destroy()
         recognizer = null
@@ -225,7 +294,7 @@ object LiveVoice {
             val service = PhoneUseAccessibilityService.instance
             val r = recognizer
             if (service == null || r == null) {
-                turnOff()
+                end()
                 return
             }
             runCatching { step(service, r) }.onFailure { Log.w(TAG, "live step failed", it) }
@@ -233,13 +302,23 @@ object LiveVoice {
         }
     }
 
+    /**
+     * Listens for the next sentence. The downloaded voice ends it by itself; Google's recognizer, which would close and
+     * open the microphone with a beep every two seconds of quiet, is asked for one long session instead.
+     */
+    private fun open(r: VoiceRecognizer) {
+        val tag = languageTag()
+        r.start(tag, WAIT_SECONDS, if (r.hearsItself(tag)) VoiceRecognizer.SERVICE_PAUSE else OTHER_PAUSE_SECONDS)
+    }
+
     private fun step(service: PhoneUseAccessibilityService, r: VoiceRecognizer) {
         val now = SystemClock.uptimeMillis()
         val state = r.state.value
         if (behindLock(service, now)) {
             if (state.active) r.cancel()
+            com.phoneuse.voice.SpeechMic.drop()
             utterance.clear()
-            quietUntil = now + AFTER_SOUND_MS
+            ear.rest(now, LiveEar.AFTER_MS)
             _heard.value = ""
             _level.value = 0f
             _listening.value = false
@@ -256,32 +335,45 @@ object LiveVoice {
         // Some recognizers switch to the communication mode themselves: only a call that was there first counts.
         val inCall = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_RINGTONE ||
             audio.mode == AudioManager.MODE_IN_COMMUNICATION && !state.active
-        val sound = ReadAloud.speaking.value || audio.isMusicActive || inCall
-        if (sound) {
-            if (state.active) r.cancel()
-            quietUntil = now + AFTER_SOUND_MS
-        } else if (now >= quietUntil) {
-            when (state.phase) {
-                VoicePhase.IDLE -> r.start(languageTag(), WAIT_SECONDS, VoiceRecognizer.SERVICE_PAUSE)
+        val sound = ReadAloud.speaking.value || audio.isMusicActive || inCall || talks(audio)
+        when (ear.hear(now, sound, state.partial, state.phase == VoicePhase.LISTENING, state.phase == VoicePhase.STARTING)) {
+            LiveEar.Mic.CLOSE -> {
+                if (state.active) {
+                    r.cancel()
+                    // Their own words from before the sound still count.
+                    if (!inCall) ear.saidBefore.takeIf { it.isNotBlank() }?.let { utterance.add(it, now) }
+                }
+                com.phoneuse.voice.SpeechMic.drop()
+            }
+            LiveEar.Mic.MAY_OPEN -> when (state.phase) {
+                VoicePhase.IDLE -> open(r)
                 VoicePhase.ERROR -> when (state.error) {
                     VoiceError.PERMISSION, VoiceError.UNAVAILABLE, VoiceError.LANGUAGE -> {
                         Toast.makeText(service, state.error?.message, Toast.LENGTH_LONG).show()
-                        turnOff()
+                        end()
                         return
+                    }
+                    // Nobody spoke for a while: it listens on at once, or the next words are lost.
+                    VoiceError.NO_MATCH -> {
+                        r.clearError()
+                        open(r)
                     }
                     else -> {
                         r.clearError()
-                        quietUntil = now + 500L
+                        ear.rest(now, 500L)
                     }
                 }
                 else -> Unit
             }
+            LiveEar.Mic.KEEP, LiveEar.Mic.REST -> Unit
         }
+        val face = ear.face(now, inCall)
         val now2 = r.state.value
         _level.value = if (now2.listening) now2.level else 0f
-        _listening.value = now2.listening && !sound
-        _paused.value = sound
-        _inCall.value = inCall
+        _listening.value = face == LiveEar.Face.LISTENING
+        _paused.value = face == LiveEar.Face.PAUSED
+        // Kept while the pause ends, so the reason does not change under the reader.
+        if (sound || face != LiveEar.Face.PAUSED) _inCall.value = inCall
         if (_notice.value.isNotEmpty() && now >= noticeUntil) _notice.value = ""
         val speaking = now2.partial.isNotBlank()
         // They are talking again: a notice ("go ahead…", "stopped…") gives way to their words.
@@ -297,19 +389,28 @@ object LiveVoice {
         val saying = listOf(utterance.text, now2.partial).filter { it.isNotBlank() }.joinToString(" ")
         _heard.value = saying
         _pending.value = !utterance.isEmpty
+        // One place at a time: the control bar during a task, the app's own Live button while it is in front.
+        val wanted = !AppGraph.runner.running.value && shownChat() == null
+        if (!wanted) pillWantedAt = 0L else if (pillWantedAt == 0L) pillWantedAt = now
         showPill(
             service,
-            // One place at a time: the control bar during a task, the app's own Live button while it is in front.
-            visible = !AppGraph.runner.running.value && shownChat() == null,
+            visible = wanted && now - pillWantedAt >= PILL_AFTER_MS,
             ask = !utterance.isEmpty,
             text = when {
                 _notice.value.isNotEmpty() && !speaking -> _notice.value
                 saying.isNotBlank() -> saying
-                inCall -> tr("Paused during your call", "통화 중에는 멈춤")
-                sound -> tr("Paused while sound plays", "소리가 나는 동안 멈춤")
+                face == LiveEar.Face.PAUSED && _inCall.value -> tr("Paused during your call", "통화 중에는 멈춤")
+                face == LiveEar.Face.PAUSED -> tr("Sound is playing. Tap to talk", "소리가 나고 있어요. 눌러서 말하기")
+                face == LiveEar.Face.OPENING -> tr("One moment…", "잠깐만요…")
                 else -> tr("Listening… say what to do", "듣는 중… 할 일을 말해 주세요")
             },
         )
+    }
+
+    /** Someone else's voice from the phone that is no music: directions, or a screen reader. */
+    private fun talks(audio: AudioManager): Boolean = audio.activePlaybackConfigurations.any {
+        it.audioAttributes.usage == AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE ||
+            it.audioAttributes.usage == AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY
     }
 
     private fun note(text: String, ms: Long = NOTICE_MS) {
@@ -397,7 +498,7 @@ object LiveVoice {
             }
             LiveRouter.Heard.Off -> {
                 utterance.clear()
-                turnOff()
+                end()
             }
             LiveRouter.Heard.Stop -> {
                 utterance.clear()
@@ -496,8 +597,10 @@ object LiveVoice {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.START
-            maxWidth = dp(230f)
-            setPadding(dp(8f), 0, dp(14f), 0)
+            // Always as wide: End would move from under the finger with every word.
+            setWidth(dp(230f))
+            setPadding(dp(8f), dp(9f), dp(14f), dp(9f))
+            setOnClickListener { talkNow() }
         }
         val dot = android.view.View(service).apply {
             background = GradientDrawable().apply {
@@ -583,7 +686,10 @@ object LiveVoice {
         pill = null
         pillLabel = null
         pillStart = null
-        runCatching { (view.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
+        // It fades as it came; a new one may already be coming up beside it.
+        view.animate().alpha(0f).translationY(view.height / 3f).setDuration(160).withEndAction {
+            runCatching { (view.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
+        }.start()
     }
 
     private fun onMain(block: () -> Unit) {

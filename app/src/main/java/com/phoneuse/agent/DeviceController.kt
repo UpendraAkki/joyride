@@ -14,7 +14,8 @@ enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS }
 enum class SettleKind { ACTION, APP, LINK }
 
 /** Element [index] of the screen list, drawn at [bounds] (display pixels) on a marked screenshot. */
-data class ScreenMark(val index: Int, val bounds: Bounds)
+/** [named]: the list has words for it; one without can only be told by its picture (see [MarkLayout.closeUps]). */
+data class ScreenMark(val index: Int, val bounds: Bounds, val named: Boolean = true)
 
 data class AppInfo(val packageName: String, val label: String)
 
@@ -26,6 +27,10 @@ class ScreenInterruptedException : Exception("the user used the phone meanwhile"
 interface DeviceController {
     suspend fun snapshot(): ScreenSnapshot
     suspend fun screenshot(): ByteArray? // JPEG. null on a secure screen
+
+    /** [area] of the screen (in its pixels) without the system bars, sharp enough to read. JPEG; null on a secure screen. */
+    suspend fun picture(area: com.phoneuse.screen.Bounds): ByteArray? = null
+
     /** Whether Android permits a capture now. A probe needs no copy of the image. */
     suspend fun canCaptureScreen(): Boolean = screenshot() != null
 

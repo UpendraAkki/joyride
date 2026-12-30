@@ -23,7 +23,7 @@ object HistoryBuilder {
         maxChars: Int = 24_000,
         loadImage: (Attachment) -> InputItem.UserImage? = { null },
     ): List<InputItem> {
-        val recent = messages.asReversed().filter { it.attachments.isNotEmpty() }.take(RECENT_ATTACHMENTS).map { it.id }.toSet()
+        val recent = messages.asReversed().filter { it.role == MessageRole.USER && it.attachments.isNotEmpty() }.take(RECENT_ATTACHMENTS).map { it.id }.toSet()
         val kept = ArrayList<InputItem>()
         var used = 0
         for (message in messages.asReversed()) {
@@ -84,6 +84,7 @@ object HistoryBuilder {
         }
         // The cards' content is not in the text; without it later turns could not refer to "this event".
         for (card in message.cards) sb.append("\n(Card shown: ").append(CardJson.summary(card)).append(')')
+        if (message.attachments.isNotEmpty()) sb.append("\n(A picture of the screen was shown with this reply)")
         // Domains only: a page's title and path are text the user did not write.
         val domains = message.sources.mapNotNull { CardJson.domain(it.url) }.distinct()
         if (domains.isNotEmpty()) sb.append("\n(Sources: ").append(domains.joinToString("; ")).append(')')

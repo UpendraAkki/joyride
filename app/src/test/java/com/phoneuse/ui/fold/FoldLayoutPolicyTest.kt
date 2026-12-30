@@ -190,7 +190,7 @@ class FoldLayoutPolicyTest {
     // --- flex mode bottom buttons ---
 
     @Test fun routeFlexButtonsMatchTheBoard() {
-        val b = FoldLayoutPolicy.flexButtons(route)
+        val b = FoldLayoutPolicy.flexButtons(route, java.time.LocalTime.NOON)
         assertEquals(listOf("18:05에 알림", "지도 앱에서 열기", "도착 시간 보내기"), b.map { it.label })
         assertEquals(CardActions.routeReminder(route), b[0].action)
         assertEquals(CardActions.openRoute(route), b[1].action)
@@ -224,7 +224,7 @@ class FoldLayoutPolicyTest {
 
     @Test fun movedButtonsAreTheCardsOwnLabels() {
         // The route reminder is shortened in flex; the card's longer label is the one left out.
-        assertEquals(setOf("18:05에 나갈 준비 알림", "지도 앱에서 열기", "도착 시간 보내기"), FoldLayoutPolicy.movedButtons(route))
+        assertEquals(setOf("18:05에 나갈 준비 알림", "지도 앱에서 열기", "도착 시간 보내기"), FoldLayoutPolicy.movedButtons(route, java.time.LocalTime.NOON))
         assertEquals(emptySet<String>(), FoldLayoutPolicy.movedButtons(stat))
     }
 

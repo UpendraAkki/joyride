@@ -45,6 +45,13 @@ class AttachmentStore(context: Context) {
         decode(ImageDecoder.createSource(context.contentResolver, uri))
     }
 
+    /** The [jpeg] a reply shows of the screen, kept as it is. */
+    suspend fun keepPicture(jpeg: ByteArray): Attachment? = io("picture") {
+        val file = File(dir, "${UUID.randomUUID()}.jpg")
+        file.writeBytes(jpeg)
+        Attachment.image(file.name)
+    }
+
     /** A camera shot written to [file] (see [cameraTarget]); the temporary file is removed. */
     suspend fun importCameraShot(file: File): Attachment? = io("camera") {
         try {
