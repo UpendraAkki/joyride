@@ -2,6 +2,16 @@
 
 All notable changes to OpenPhoneUse are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The Android package id is `bot.thee.dothis` (`com.phoneuse` up to 0.1.0).
 
+## [1.1.0] - 2026-12-30
+
+- **A new first run.** A short demo shows one sentence turning into an alarm, a cab, a message and more. Then you pick a task and watch it happen on your own phone. The one switch Android needs is asked for only when that task needs it, with its steps drawn on the page and what I read and do said right above the button.
+- **A new look everywhere**, in light and dark: one quiet sky behind every page, glass cards, a new font and a new **Tap and talk** button. It fits small phones, phones held sideways, foldables and tablets, and stands still where the phone's animations are off.
+- **Voice**: I start listening sooner, follow the language you speak, and keep one microphone open while you talk. You can download **Clearer voice** for your language: speech is then turned into text on your phone and sent to no speech service.
+- I use the phone more carefully: the cursor goes along with every scroll and stroke, small buttons and buttons without a label are found, and a step that did nothing is no longer taken for done. A task that repeats itself stops instead of going on and on.
+- An answer can show a picture of the result.
+- Under an answer you can say whether I got it right. What went wrong is read before the next task like it.
+- After the last free task its answer says so, with how to go on. Plans, where they are on sale, open when you ask for the next task, and never while you are in another app.
+
 ## [1.0.2] - 2026-12-30
 
 - You can now download DoThis bot straight from [dothis.bot](https://dothis.bot). It installs with the Accessibility switch off, so phones that block downloaded apps let it through; the first time you open it, it sets itself up and then asks for the switch.
