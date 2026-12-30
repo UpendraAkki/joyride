@@ -83,8 +83,11 @@ internal object TouchPaths {
     private const val TAP_MS = 60L
     private const val MIN_MS = 120L
 
-    /** Finger speed in px per ms: careful enough to draw, brisk enough to scratch a card clear. */
-    private const val DRAW_SPEED = 1.6
+    /**
+     * Finger speed in px per ms. At 1.6 a slow page saw too few of the points: a house lost its corners. Covering a
+     * box needs no such care.
+     */
+    private const val DRAW_SPEED = 0.8
     private const val SCRATCH_SPEED = 4.0
     private const val DRAG_SPEED = 1.0
     private const val MAX_ROWS = 40
