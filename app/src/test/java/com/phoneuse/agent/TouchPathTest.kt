@@ -22,6 +22,16 @@ class TouchPathTest {
         assertTrue(curved.size > 10)
     }
 
+    @Test fun theCursorIsWhereTheFingerIs() {
+        val corner = TouchStroke(listOf(0 to 0, 300 to 0, 300 to 100), 400)
+        assertEquals(0f to 0f, corner.at(0f))
+        assertEquals(200f to 0f, corner.at(0.5f))
+        assertEquals(300f to 50f, corner.at(0.875f))
+        assertEquals(300f to 100f, corner.at(1f))
+        assertEquals(40f to 50f, TouchStroke(listOf(40 to 50), 60).at(0.7f))
+        assertEquals(40f to 50f, TouchStroke(listOf(40 to 50, 40 to 50), 60).at(0.7f))
+    }
+
     @Test fun theSamePointTwiceIsADoubleTap() {
         val g = plan(listOf(300, 300), listOf(300, 300)).gestures(20).single()
         val gap = g[1].startMs - (g[0].startMs + g[0].stroke.ms)

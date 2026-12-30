@@ -38,7 +38,9 @@ import android.os.SystemClock
 import com.phoneuse.screen.UiNode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
@@ -416,13 +418,16 @@ class AccessibilityDeviceController(
         val g = keepOffEdges(service(), EdgeGuard.Stroke(x1, y1, x2, y2))
         overlay?.pointAt(g.x1, g.y1, CursorLabels.SWIPE)
         overlay?.showTouch(g.x1, g.y1, g.x2, g.y2)
-        overlay?.pointAt(g.x2, g.y2, CursorLabels.SWIPE, wait = false)
-        return passThrough(g.x1, g.y1) { dispatch(line(g.x1, g.y1, g.x2, g.y2, durationMs), durationMs) }
+        return passThrough(g.x1, g.y1) {
+            overlay?.follow(TouchStroke(listOf(g.x1 to g.y1, g.x2 to g.y2), durationMs), CursorLabels.SWIPE)
+            dispatch(line(g.x1, g.y1, g.x2, g.y2, durationMs), durationMs)
+        }
     }
 
     override suspend fun pinch(x: Int, y: Int, zoomIn: Boolean, durationMs: Long): Boolean {
         val e = edges(service())
         val (a, b) = EdgeGuard.pinch(x, y, zoomIn, e.width, e.height, e.side, e.top, e.bottom)
+        overlay?.pointAt(x, y, CursorLabels.ZOOM)
         overlay?.showTouch(a.x1, a.y1, a.x2, a.y2)
         overlay?.showTouch(b.x1, b.y1, b.x2, b.y2)
         return dispatchPair(path(a), path(b), listOf(a.x1 to a.y1, b.x1 to b.y1), durationMs)
@@ -438,12 +443,9 @@ class AccessibilityDeviceController(
             t.copy(points = listOf(off.x1 to off.y1) + t.points.drop(1))
         }
         val label = if (plan.hold) CursorLabels.DRAG else if (strokes.all { it.points.size == 1 }) CursorLabels.TAP else CursorLabels.DRAW
-        strokes.first().points.first().let { (x, y) -> overlay?.pointAt(x, y, label) }
-        for (t in strokes.take(SHOWN_STROKES)) {
-            val every = maxOf(1, t.points.size / SHOWN_SEGMENTS)
-            val some = t.points.filterIndexed { i, _ -> i % every == 0 || i == t.points.lastIndex }
-            if (some.size == 1) overlay?.showTouch(some[0].first, some[0].second)
-            some.zipWithNext { a, b -> overlay?.showTouch(a.first, a.second, b.first, b.second) }
+        strokes.first().points.first().let { (x, y) ->
+            overlay?.pointAt(x, y, label)
+            overlay?.showTouch(x, y, long = plan.hold)
         }
         val exact = plan.copy(strokes = strokes)
         return passThrough(strokes.map { it.points.first() }) {
@@ -452,8 +454,32 @@ class AccessibilityDeviceController(
                     part.forEach { addStroke(GestureDescription.StrokeDescription(path(it.stroke.points), it.startMs, it.stroke.ms)) }
                 }.build()
                 val ms = part.maxOf { it.startMs + it.stroke.ms }
-                withTimeoutOrNull(ms + GESTURE_SLACK_MS) { dispatchUnbounded(s, gesture) } ?: false
+                followed(if (exact.together) part.take(1) else part, label) {
+                    withTimeoutOrNull(ms + GESTURE_SLACK_MS) { dispatchUnbounded(s, gesture) } ?: false
+                }
             }
+        }
+    }
+
+    /** Runs [act], the gesture of [part], while the cursor makes the same strokes, and the way from one to the next. */
+    private suspend fun <T> followed(part: List<TouchPlan.Timed>, label: String, act: suspend () -> T): T = coroutineScope {
+        val cursor = launch {
+            var now = 0L
+            var at: Pair<Int, Int>? = null
+            for (t in part) {
+                val gap = t.startMs - now
+                if (gap > 0) at?.let { overlay?.follow(TouchStroke(listOf(it, t.stroke.points.first()), gap), label) }
+                delay(gap)
+                overlay?.follow(t.stroke, label)
+                delay(t.stroke.ms)
+                now = t.startMs + t.stroke.ms
+                at = t.stroke.points.last()
+            }
+        }
+        try {
+            act()
+        } finally {
+            cursor.cancel()
         }
     }
 
@@ -466,6 +492,7 @@ class AccessibilityDeviceController(
         val move = press.continueStroke(path(t.points), 0, t.ms, true)
         val rest = move.continueStroke(path(t.points.takeLast(1)), 0, DRAG_REST_MS, false)
         listOf(press to DRAG_PRESS_MS, move to t.ms, rest to DRAG_REST_MS).all { (stroke, ms) ->
+            if (stroke === move) overlay?.follow(t, CursorLabels.DRAG)
             dispatch(GestureDescription.Builder().addStroke(stroke).build(), ms)
         }
     }
@@ -498,7 +525,11 @@ class AccessibilityDeviceController(
                 track(-plan.halfSpacing) to track(plan.halfSpacing)
             }
         }
+        plan.starts.first().let { (x, y) -> overlay?.pointAt(x, y, if (plan is TwoFingerGesture.Swipe) CursorLabels.SWIPE else "") }
         for ((x, y) in plan.starts) overlay?.showTouch(x, y)
+        if (plan is TwoFingerGesture.Swipe) {
+            overlay?.follow(TouchStroke(listOf(plan.x1 to plan.y1, plan.x2 to plan.y2), durationMs), CursorLabels.SWIPE)
+        }
         return dispatchPair(paths.first, paths.second, plan.starts, durationMs)
     }
 
@@ -658,6 +689,7 @@ class AccessibilityDeviceController(
                     "left" -> AccessibilityAction.ACTION_SCROLL_LEFT
                     else -> AccessibilityAction.ACTION_SCROLL_RIGHT
                 }
+                showScroll(s, node.uncovered ?: node.bounds, direction)
                 val done = if (live.actionList.contains(directional)) {
                     live.performAction(directional.id)
                 } else {
@@ -675,6 +707,18 @@ class AccessibilityDeviceController(
         }
         val m = displayBounds(s)
         return scrollIn(s, Bounds(0, 0, m.width(), m.height()), direction)
+    }
+
+    /** The list moves by itself here, with no finger on it: the cursor shows where and which way. */
+    private suspend fun showScroll(s: PhoneUseAccessibilityService, box: Bounds, direction: String) {
+        val o = overlay ?: return
+        val d = displayBounds(s)
+        val b = Bounds(maxOf(box.left, 0), maxOf(box.top, 0), minOf(box.right, d.width()), minOf(box.bottom, d.height()))
+        if (b.isEmpty) return
+        val g = scrollStroke(b.left, b.top, b.right, b.bottom, direction, null) ?: return
+        o.pointAt(g.x1, g.y1, CursorLabels.SWIPE)
+        o.showTouch(g.x1, g.y1, g.x2, g.y2)
+        o.follow(TouchStroke(listOf(g.x1 to g.y1, g.x2 to g.y2), HumanMotion.scrollMs()), CursorLabels.SWIPE)
     }
 
     override suspend fun scrollBy(box: com.phoneuse.screen.Bounds?, direction: String, reach: Float): Boolean {
@@ -717,6 +761,11 @@ class AccessibilityDeviceController(
      * the box; by default about a third, a little different each time.
      */
     private suspend fun swipeInside(l: Int, t: Int, r: Int, b: Int, direction: String, fixedReach: Float? = null): Boolean {
+        val g = scrollStroke(l, t, r, b, direction, fixedReach) ?: return false
+        return swipe(g.x1, g.y1, g.x2, g.y2, HumanMotion.scrollMs())
+    }
+
+    private fun scrollStroke(l: Int, t: Int, r: Int, b: Int, direction: String, fixedReach: Float?): EdgeGuard.Stroke? {
         // Not the same stroke every time: a thumb starts a little off-centre and covers a little more or less.
         val reach = fixedReach ?: HumanMotion.scrollReach()
         val vertical = direction == "down" || direction == "up"
@@ -724,13 +773,12 @@ class AccessibilityDeviceController(
         val cy = (t + b) / 2 + if (vertical) 0 else ((b - t) * HumanMotion.scrollDrift()).toInt()
         val dx = ((r - l) * reach).toInt()
         val dy = ((b - t) * reach).toInt()
-        val ms = HumanMotion.scrollMs()
         return when (direction) {
-            "down" -> swipe(cx, cy + dy, cx, cy - dy, ms)
-            "up" -> swipe(cx, cy - dy, cx, cy + dy, ms)
-            "right" -> swipe(cx + dx, cy, cx - dx, cy, ms)
-            "left" -> swipe(cx - dx, cy, cx + dx, cy, ms)
-            else -> false
+            "down" -> EdgeGuard.Stroke(cx, cy + dy, cx, cy - dy)
+            "up" -> EdgeGuard.Stroke(cx, cy - dy, cx, cy + dy)
+            "right" -> EdgeGuard.Stroke(cx + dx, cy, cx - dx, cy)
+            "left" -> EdgeGuard.Stroke(cx - dx, cy, cx + dx, cy)
+            else -> null
         }
     }
 
@@ -1015,9 +1063,6 @@ class AccessibilityDeviceController(
         const val DRAG_PRESS_MS = 700L
         /** Still over the target before letting go: a finger lifted on the move throws it. */
         const val DRAG_REST_MS = 300L
-        /** How much of a drawing's trail the overlay shows. */
-        const val SHOWN_STROKES = 6
-        const val SHOWN_SEGMENTS = 12
         const val SCREENSHOT_TIMEOUT_MS = 3000L
         val SHOT_EXECUTOR: java.util.concurrent.Executor = Dispatchers.Default.asExecutor()
     }

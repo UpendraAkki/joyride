@@ -24,6 +24,15 @@ class AppRoutesTest {
         assertTrue(s.topRoutes("날씨 알려줘").isEmpty())
     }
 
+    // On the phone the contacts opened in the middle of a task about a website: both only "open" and "scroll".
+    @Test fun openingAndScrollingAloneAreNotTheSameTask() = runTest {
+        val s = InMemoryAppRouteStore()
+        val contacts = s.addRoute("Opened the three dots menu in Contacts", "[]", 0, "open_app Contacts → scroll down → tap More options")
+        assertTrue(s.topRoutes("Open w3schools.com/css/css_overflow.asp in Chrome and scroll down inside the small text box only, not the page").isEmpty())
+        assertTrue(s.topRoutes("open").isEmpty())
+        assertEquals(listOf(contacts), s.topRoutes("open my contacts and tap the three dots").map { it.id })
+    }
+
     @Test fun twoFailedReplaysInARowDeleteARouteAndASuccessResetsTheCount() = runTest {
         val s = InMemoryAppRouteStore()
         val id = s.addRoute("기사 검색", "[]", 1, "o")
