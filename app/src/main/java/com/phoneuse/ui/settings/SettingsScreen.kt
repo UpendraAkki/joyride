@@ -277,10 +277,11 @@ fun SettingsScreen(
             SettingsPage.MAIN -> Page(tr("Settings", "설정"), onBack, mainScroll) {
                 AiCard(account, onOpenAi = { page = SettingsPage.AI }, onOpenUsage = onOpenUsage)
 
-                // While no plans are on sale, only someone who has one sees this.
+                // While no plans are on sale, only someone who has one sees this; nor is there more for a Pro that was given.
                 val plan by HostedPlan.bought.collectAsState()
                 val sales by HostedPlan.sales.collectAsState()
-                if (sales == true || plan != null) {
+                val usage by HostedPlan.usage.collectAsState()
+                if (plan != null || (sales == true && usage?.plan != "pro")) {
                     Section(tr("Plan", "요금제"))
                     Group {
                         SubRow(
