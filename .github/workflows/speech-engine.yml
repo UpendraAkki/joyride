@@ -1,0 +1,133 @@
+name: Speech engine
+
+# Builds the on-device speech engine (native/speech) for Android, and measures how well it and other small models hear
+# Indian English. Only when it changes: the built library is committed in app/src/*/jniLibs.
+on:
+  push:
+    branches: ['feat/**']
+    paths: ['native/speech/**', '.github/workflows/speech-engine.yml', 'app/src/main/java/com/phoneuse/voice/VoicePacks.kt']
+  workflow_dispatch:
+
+concurrency:
+  group: speech-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TINYASR: c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        # Also the few tests of our own code around the engine.
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          cd native/speech
+          cargo test --lib & tests=$!
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash build-android.sh
+          wait $tests
+          cp target/aarch64-linux-android/release/examples/bench bench-android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: speech-engine
+          path: |
+            app/src/*/jniLibs/
+            native/speech/Cargo.lock
+            native/speech/bench-android
+          if-no-files-found: error
+          retention-days: 14
+
+  # A wrong hash makes the app throw away each download, silently.
+  downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 native/speech/bench/check_downloads.py app/src/main/java/com/phoneuse/voice/VoicePacks.kt
+
+  recordings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get install -y -qq ffmpeg > /dev/null && python3 native/speech/bench/fetch.py wav 100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recordings
+          path: wav
+          retention-days: 5
+
+  accuracy:
+    needs: recordings
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [en-ru-uk, whistle, tiny.en, base.en]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@v7
+        with:
+          name: recordings
+          path: wav
+      - name: Listen
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          python3 -m venv venv && venv/bin/pip install -q whisper-normalizer
+          case "$MODEL" in
+            en-*)
+              for f in "$MODEL.tzf" silero_vad.onnx; do
+                curl -sSfL "https://raw.githubusercontent.com/dkaraush/tinyasr/$TINYASR/models/$f.gz" | gunzip > "$f"
+              done
+              rustup update stable --no-self-update && rustup default stable
+              (cd native/speech && cargo build --release --example bench)
+              native/speech/target/release/examples/bench "$MODEL.tzf" silero_vad.onnx en wav > heard.tsv ;;
+            whistle) venv/bin/pip install -q cactus-compute && venv/bin/python native/speech/bench/others.py whistle wav > heard.tsv ;;
+            *) venv/bin/pip install -q faster-whisper 'av<15' && venv/bin/python native/speech/bench/others.py "$MODEL" wav > heard.tsv ;;
+          esac
+          venv/bin/python native/speech/bench/wer.py wav/ref.tsv heard.tsv | tee score.txt
+          echo "**$MODEL**: $(tail -n 1 score.txt)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Which language is spoken, from a few seconds of it, and how well each language is heard.
+  languages:
+    needs: recordings
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@v7
+        with:
+          name: recordings
+          path: langs/en
+      - name: Listen
+        run: |
+          (sudo apt-get install -y -qq ffmpeg > /dev/null && python3 native/speech/bench/fleurs.py langs 40 te_in hi_in ta_in kn_in ml_in mr_in bn_in gu_in pa_in ur_pk es_419 ar_eg id_id ko_kr) &
+          fetching=$!
+          for f in tinylid.bin silero_vad.onnx hi-mr-ur.tzf ta-te-kn-ml.tzf bn.tzf gu-bn-pa-si-or-as.tzf; do
+            curl -sSfL "https://raw.githubusercontent.com/dkaraush/tinyasr/$TINYASR/models/$f.gz" | gunzip > "$f" &
+          done
+          rustup update stable --no-self-update && rustup default stable
+          (cd native/speech && cargo build --release --examples)
+          wait $fetching; wait
+          bin=native/speech/target/release/examples
+          mkdir out
+          for d in langs/*/; do l=$(basename "$d"); $bin/lid tinylid.bin silero_vad.onnx "$d" > "out/lid-$l.tsv" 2> "out/lid-$l.log"; done
+          hear() { $bin/bench "$1.tzf" silero_vad.onnx "$2" "langs/$2" > "out/heard-$2.tsv" 2> "out/heard-$2.log"; python3 native/speech/bench/cer.py "langs/$2/ref.tsv" "out/heard-$2.tsv" > "out/score-$2.txt"; }
+          (hear ta-te-kn-ml te; hear ta-te-kn-ml ta; hear ta-te-kn-ml kn; hear ta-te-kn-ml ml) &
+          (hear hi-mr-ur hi; hear hi-mr-ur mr; hear hi-mr-ur ur; hear bn bn; hear gu-bn-pa-si-or-as gu; hear gu-bn-pa-si-or-as pa) &
+          wait
+          for f in out/score-*.txt; do echo "$(basename "$f" .txt): $(tail -n 1 "$f")"; done | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: languages
+          path: out
+          retention-days: 14

@@ -21,7 +21,7 @@ internal class DictationSession(
     start: VoiceStart,
     segmented: Boolean,
     private val listener: RecognitionListener,
-) {
+) : Dictation {
     private val timer = Handler(Looper.getMainLooper())
     private val flow = DictationFlow(
         waitMs = start.waitSeconds * 1_000L,
@@ -31,13 +31,11 @@ internal class DictationSession(
         segmented = segmented,
     )
 
-    fun listen() = flow.listen()
+    override fun listen() = flow.listen()
 
-    /** Done: keep what was said. */
-    fun stop() = flow.stop()
+    override fun stop() = flow.stop()
 
-    /** Cancel: drop the session. [listener] hears nothing more. */
-    fun close() = flow.close()
+    override fun close() = flow.close()
 
     private inner class Host : DictationFlow.Host {
         override fun now(): Long = SystemClock.uptimeMillis()

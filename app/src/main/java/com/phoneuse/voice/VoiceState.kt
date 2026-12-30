@@ -28,7 +28,7 @@ enum class VoicePhase {
 
 /** Why listening ended without text, grouped the way the inline message words it. */
 enum class VoiceError {
-    NO_MATCH, NETWORK, BUSY, PERMISSION, LANGUAGE, AUDIO, UNAVAILABLE;
+    NO_MATCH, NETWORK, BUSY, PERMISSION, LANGUAGE, OTHER_LANGUAGE, AUDIO, UNAVAILABLE;
 
     /** The one-line inline message. */
     val message: String
@@ -38,6 +38,9 @@ enum class VoiceError {
             BUSY -> tr("Voice input is busy. Try again in a moment", "음성 인식이 사용 중이에요. 잠시 후 다시 해 주세요")
             PERMISSION -> tr("Allow the microphone to talk to me", "말하려면 마이크 권한을 허용해 주세요")
             LANGUAGE -> tr("This language isn't available for voice input", "이 언어는 음성 인식을 쓸 수 없어요")
+            OTHER_LANGUAGE -> (VoicePacks.now()?.let(VoicePacks::nameOf) ?: tr("another language", "다른 언어")).let {
+                tr("That sounded like $it. Tap the mic again", "$it 같아요. 마이크를 다시 눌러 주세요")
+            }
             AUDIO -> tr("Couldn't use the microphone", "마이크를 쓸 수 없어요")
             UNAVAILABLE -> tr("Voice input isn't available on this device", "이 기기에서 음성 입력을 쓸 수 없어요")
         }
@@ -110,6 +113,7 @@ fun voiceErrorOf(code: Int): VoiceError = when (code) {
     9 -> VoiceError.PERMISSION // INSUFFICIENT_PERMISSIONS
     12, 13 -> VoiceError.LANGUAGE // LANGUAGE_NOT_SUPPORTED, LANGUAGE_UNAVAILABLE
     3 -> VoiceError.AUDIO // AUDIO
+    LocalDictation.ERROR_OTHER_LANGUAGE -> VoiceError.OTHER_LANGUAGE
     else -> VoiceError.UNAVAILABLE // CLIENT, CANNOT_CHECK_SUPPORT, CANNOT_LISTEN_TO_DOWNLOAD_EVENTS, unknown
 }
 
@@ -135,9 +139,9 @@ internal data class VoiceStart(
 
 /**
  * The recognition language: Settings "음성으로 말하기" (the same choice the old system dialog used), or the
- * device language when it is set to follow the device.
+ * language they spoke last or chose ([VoicePacks.now]), or the device language.
  */
-fun speechLanguageTag(setting: VoiceLanguage, device: Locale): String = setting.tag ?: device.toLanguageTag()
+fun speechLanguageTag(setting: VoiceLanguage, device: Locale): String = setting.tag ?: VoicePacks.now()?.let { VoicePacks.tagOf(it, device) } ?: device.toLanguageTag()
 
 /** How long a start waits for the saved dictation language before it follows the device. */
 const val VOICE_READ_MS = 1_000L

@@ -38,8 +38,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -94,6 +97,7 @@ import com.phoneuse.app.HostedPlan
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.SettingsStore
+import com.phoneuse.app.VoiceLanguage
 import com.phoneuse.app.ThemeMode
 import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.chat.EFFORT_OPTIONS
@@ -122,6 +126,8 @@ import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.usage.UsageBar
 import com.phoneuse.ui.usage.rememberUsageMeter
 import com.phoneuse.usage.UsageWords
+import com.phoneuse.voice.SpeechEngine
+import com.phoneuse.voice.VoicePacks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -239,6 +245,8 @@ fun SettingsScreen(
     val fontSize by settings.fontSize.collectAsState(FontSize.DEFAULT)
     val unfolded by settings.unfoldedLayout.collectAsState(UnfoldedLayout.SIDE_BY_SIDE)
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
+    val voiceChanges by VoicePacks.changes.collectAsState()
+    val voiceLanguages = remember(voice, voiceChanges) { VoicePacks.chosen() }
     val dictationWait by settings.dictationWaitSeconds.collectAsState(SettingsStore.DEFAULT_DICTATION_WAIT_SECONDS)
     val readAloud by settings.readAloud.collectAsState(false)
     val pilotOn by settings.pilot.collectAsState(true)
@@ -313,7 +321,7 @@ fun SettingsScreen(
                 Group {
                     ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
                     ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
-                    ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
+                    ValueRow(tr("Speak by voice", "음성으로 말하기"), voiceLanguagesLabel(voiceLanguages), onClick = { choice = Choice.VOICE })
                     SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads answers and questions aloud. Quiet while the phone is on silent or vibrate.", "답과 질문을 읽어 줘요. 무음이나 진동일 때는 읽지 않아요."), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
                 }
 
@@ -434,6 +442,7 @@ fun SettingsScreen(
                 Section(tr("Voice and testing", "음성과 진단"))
                 Group {
                     ValueRow(tr("Dictation wait time", "받아쓰기 대기 시간"), label(DICTATION_WAIT_LABELS, dictationWait), onClick = { choice = Choice.DICTATION_WAIT }, first = true)
+                    com.phoneuse.ui.voice.VoicePackSetting { title, sub, on, change -> SwitchRow(title, sub, on, onChange = change) }
                     com.phoneuse.voice.AlarmVoiceSetting { enabled, change ->
                         SwitchRow(tr("Voice approval for alarms", "알람 음성 승인"),
                             tr("Reads alarms aloud, then listens for “approve alarm” or “cancel” for 5 seconds. Anyone nearby could answer. Requires offline speech and the phone speaker.",
@@ -513,7 +522,11 @@ fun SettingsScreen(
             ) { v -> scope.launch { settings.setQuietHours(v) } }
             Choice.FONT -> ChoiceDialog(tr("Text size", "글자 크기"), FONT_LABELS, fontSize, close) { v -> scope.launch { settings.setFontSize(v) } }
             Choice.UNFOLDED -> ChoiceDialog(tr("On the unfolded screen", "펼친 화면에서"), UNFOLDED_LABELS, unfolded, close) { v -> scope.launch { settings.setUnfoldedLayout(v) } }
-            Choice.VOICE -> ChoiceDialog(tr("Speak by voice", "음성으로 말하기"), VOICE_LABELS, voice, close) { v -> scope.launch { settings.setVoiceLanguage(v) } }
+            Choice.VOICE -> VoiceLanguagesDialog(voiceLanguages, close) { codes ->
+                scope.launch { settings.setVoiceLanguage(VoiceLanguage.SYSTEM) }
+                VoicePacks.choose(codes)
+                VoicePacks.downloadFor(codes)
+            }
             Choice.DICTATION_WAIT -> ChoiceDialog(
                 tr("Dictation wait time", "받아쓰기 대기 시간"), DICTATION_WAIT_LABELS, dictationWait, close,
                 note = tr("How long the mic waits for your first word. In the chat box and the floating panel it also waits this long through a pause.", "마이크가 첫마디를 기다리는 시간이에요. 채팅 입력창과 플로팅 패널에서는 말하다 멈췄을 때도 이만큼 기다려요."),
@@ -1406,6 +1419,50 @@ private fun <T> ChoiceDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(tr("Close", "닫기"), color = c.text) }
         },
+    )
+}
+
+/**
+ * The languages they speak: any, told apart while they speak, or only the ones picked. Save says what the voices still
+ * missing would take, and gets them.
+ */
+@Composable
+private fun VoiceLanguagesDialog(selected: List<String>, onDismiss: () -> Unit, onSave: (List<String>) -> Unit) {
+    val c = pu
+    var picked by remember { mutableStateOf(selected) }
+    val rows = remember { voiceLanguageRows(selected) }
+    val size = if (SpeechEngine.available) VoicePacks.megabytesFor(picked) else 0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        shape = RoundedCornerShape(22.dp),
+        title = { Text(tr("Languages you speak", "말하는 언어"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        text = {
+            LazyColumn {
+                items(rows, key = { it.first }) { (code, name) ->
+                    val on = if (code.isEmpty()) picked.isEmpty() else code in picked
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                            .toggleable(on, role = Role.Checkbox) { picked = if (code.isEmpty()) emptyList() else if (on) picked - code else picked + code }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PuRadio(on)
+                        Spacer(Modifier.width(12.dp))
+                        Text(name, Modifier.weight(1f), fontSize = 15.sp, color = c.text)
+                        // For someone who reads their own language more easily than the app's.
+                        val own = if (code.isEmpty()) name else remember(code) { VoicePacks.ownNameOf(code) }
+                        if (!own.equals(name, ignoreCase = true)) Text(own, fontSize = 14.sp, color = c.textSub)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(picked); onDismiss() }) {
+                Text(if (size > 0) tr("Save and get $size MB", "저장하고 ${size}MB 받기") else tr("Save", "저장"), color = c.text)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.textSub) } },
     )
 }
 

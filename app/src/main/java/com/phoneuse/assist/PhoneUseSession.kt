@@ -131,6 +131,7 @@ import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.VoiceCaption
 import com.phoneuse.ui.voice.VoiceOrb
 import com.phoneuse.voice.VoiceEngine
+import com.phoneuse.voice.VoicePacks
 import com.phoneuse.voice.VoicePhase
 import com.phoneuse.voice.VoiceRecognizer
 import com.phoneuse.voice.speechLanguageTag
@@ -393,7 +394,7 @@ private fun AssistSheet(
             offerIdeas = PhoneUseAccessibilityService.instance != null && !AppGraph.runner.running.value && AppGraph.runner.unattendedBackend() != null
             if (!offerIdeas) suggestions = AssistSuggestions.NONE
         } else {
-            val mayListen = { canListenOnOpen(action, voice.engine != VoiceEngine.Dialog) }
+            val mayListen = { canListenOnOpen(action, voice.engine != VoiceEngine.Dialog || VoicePacks.anyReady()) }
             if (mayListen()) {
                 // The microphone opens once the sheet has focus. If focus never arrives, the editor opens instead.
                 withTimeoutOrNull(FOCUS_WAIT_MS) { snapshotFlow { windowInfo.isWindowFocused }.first { it } }

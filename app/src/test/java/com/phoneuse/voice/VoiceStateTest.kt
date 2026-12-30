@@ -142,6 +142,7 @@ class VoiceStateTest {
         assertEquals(VoiceError.LANGUAGE, voiceErrorOf(12))
         assertEquals(VoiceError.LANGUAGE, voiceErrorOf(13))
         assertEquals(VoiceError.UNAVAILABLE, voiceErrorOf(99))
+        assertEquals(VoiceError.OTHER_LANGUAGE, voiceErrorOf(LocalDictation.ERROR_OTHER_LANGUAGE))
     }
 
     @Test fun everyErrorHasAShortKoreanMessage() {

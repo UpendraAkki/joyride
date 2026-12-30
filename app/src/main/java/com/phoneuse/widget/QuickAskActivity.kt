@@ -67,8 +67,14 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.voice.InterruptOnPause
+import com.phoneuse.ui.voice.VoiceSheet
+import com.phoneuse.ui.voice.rememberVoiceInput
+import com.phoneuse.voice.VoicePacks
+import com.phoneuse.voice.speechLanguageTag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * The widgets' compact quick-ask: a sheet over the home screen with the keyboard up. What the user types (or says)
@@ -79,6 +85,10 @@ import kotlinx.coroutines.launch
 class QuickAskActivity : ComponentActivity() {
     private var mode = QuickAskMode.ASK
     private var conversation: Long? = null
+
+    /** Listening in our own sheet, with the downloaded voice, instead of the system's speech dialog. */
+    private var inApp by mutableStateOf(false)
+    private var restored = false
 
     private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val text = if (result.resultCode == Activity.RESULT_OK) {
@@ -103,15 +113,31 @@ class QuickAskActivity : ComponentActivity() {
         }
         mode = requested!!
         conversation = target
+        restored = savedInstanceState?.getBoolean(STATE_IN_APP) == true
+        inApp = restored
         if (mode == QuickAskMode.VOICE && savedInstanceState == null) listen()
         setContent {
             val theme by AppGraph.themeMode.collectAsState()
             PhoneUseTheme(isDark(theme ?: ThemeMode.SYSTEM)) {
-                if (mode != QuickAskMode.VOICE) {
+                if (inApp) {
+                    val spoken = rememberVoiceInput(onText = ::submit, onEnd = ::voiceEnded, sendsWithoutTap = true)
+                    InterruptOnPause(spoken)
+                    // After a rotation it waits for a tap: the microphone must not open by itself again.
+                    VoiceSheet(spoken, autoStart = !restored, onDismiss = { spoken.cancel(); voiceEnded() })
+                } else if (mode != QuickAskMode.VOICE) {
                     Sheet(mode, onSubmit = ::submit, onChip = ::sendChip, onMic = ::listen, onDismiss = ::finish)
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_IN_APP, inApp)
+    }
+
+    private fun voiceEnded() {
+        if (mode == QuickAskMode.VOICE) finish() else inApp = false
     }
 
     private fun listen() {
@@ -119,11 +145,16 @@ class QuickAskActivity : ComponentActivity() {
     }
 
     private fun launchSpeech(language: VoiceLanguage) {
+        if (VoicePacks.ready(speechLanguageTag(language, Locale.getDefault())) != null) {
+            restored = false
+            inApp = true
+            return
+        }
         val speech = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, tr("Speak now", "말해 주세요"))
             .apply {
-                language.tag?.let {
+                (language.tag ?: VoicePacks.now()?.let { now -> VoicePacks.tagOf(now, Locale.getDefault()) })?.let {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, it)
                 }
@@ -168,6 +199,7 @@ class QuickAskActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_MODE = "com.phoneuse.extra.QUICK_ASK_MODE"
+        private const val STATE_IN_APP = "in_app_voice"
     }
 }
 

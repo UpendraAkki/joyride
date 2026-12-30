@@ -30,6 +30,7 @@ import com.phoneuse.app.dictationWaitNow
 import com.phoneuse.app.voiceLanguageNow
 import com.phoneuse.i18n.tr
 import com.phoneuse.voice.VoiceEngine
+import com.phoneuse.voice.VoicePacks
 import com.phoneuse.voice.VoiceError
 import com.phoneuse.voice.VoicePhase
 import com.phoneuse.voice.VoiceRecognizer
@@ -164,7 +165,7 @@ fun rememberVoiceInput(
             pending[0] = null
             // A permission dialog or settings read can outlive its input or its dock session.
             if (!latestCanStart()) return@launch
-            if (recognizer.engine == VoiceEngine.Dialog) {
+            if (recognizer.needsDialog(language)) {
                 try {
                     latestExternalUi(true)
                     // The system dialog decides by itself when the speaker has finished, as it did before.
@@ -188,7 +189,7 @@ fun rememberVoiceInput(
     val begin = {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         // The system dialog records in its own app; only the in-app recognizer needs our microphone permission.
-        if (granted || recognizer.engine == VoiceEngine.Dialog) {
+        if (granted || recognizer.engine == VoiceEngine.Dialog && !VoicePacks.anyReady()) {
             listen()
         } else {
             latestExternalUi(true)

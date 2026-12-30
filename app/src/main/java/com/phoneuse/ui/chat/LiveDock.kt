@@ -48,8 +48,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,19 +77,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.i18n.tr
 import com.phoneuse.live.LiveVoice
+import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.theme.ActionBrush
 import com.phoneuse.ui.theme.ActionInk
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.squeeze
+import com.phoneuse.ui.voice.packRing
+import com.phoneuse.ui.voice.rememberVoicePack
+import com.phoneuse.voice.PackState
+import com.phoneuse.voice.VoicePacks
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.PI
 import kotlin.math.sin
 
 /** What the dock's words are about; the words glide only when this changes, never for each word heard. */
-private enum class DockLine { IDLE, OPENING, LISTENING, PAUSED, HEARD, NOTICE }
+private enum class DockLine { IDLE, OFFER, DOWNLOADING, OPENING, LISTENING, PAUSED, HEARD, NOTICE }
 
 /** The end of a long sentence, from a word's start: what was just said matters more than how it began. */
 internal fun liveTail(text: String, max: Int = 84): String {
@@ -121,7 +128,17 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
     }
     LaunchedEffect(Unit) { LiveVoice.prepare(context) }
 
+    // The better voice is offered here, in the button itself, once it is clear they want to talk. While it downloads,
+    // a ring fills around the microphone and talking works as before.
+    val pack = rememberVoicePack()
+    val controlOn by PhoneUseAccessibilityService.connected.collectAsState()
+    var asking by remember { mutableStateOf(false) }
+    val offering = asking && !on && pack.offers
+    val speak = { ControlGate.whenOn { LiveVoice.turnOn(context) } }
+
     val line = when {
+        offering -> DockLine.OFFER
+        !on && pack.percent != null -> DockLine.DOWNLOADING
         !on -> DockLine.IDLE
         notice.isNotBlank() -> DockLine.NOTICE
         heard.isNotBlank() -> DockLine.HEARD
@@ -142,9 +159,9 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
             .background(ActionBrush)
             .then(
                 // The whole pill is the button; once it listens, only End, Start and the bars are.
-                if (on) Modifier else Modifier.clickable(touch, LocalIndication.current, role = Role.Button) {
+                if (on || offering) Modifier else Modifier.clickable(touch, LocalIndication.current, role = Role.Button) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    ControlGate.whenOn { LiveVoice.turnOn(context) }
+                    if (controlOn && pack.offers) asking = true else speak()
                 },
             ),
     ) {
@@ -152,7 +169,7 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
             Modifier.fillMaxWidth().heightIn(min = DOCK_HEIGHT).padding(start = 12.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LiveOrb(on, listening, onEnd = { LiveVoice.turnOff() })
+            LiveOrb(on, listening, onEnd = { LiveVoice.turnOff() }, Modifier.packRing(pack.state, Color.White))
             Spacer(Modifier.width(14.dp))
             AnimatedContent(
                 targetState = line,
@@ -169,11 +186,32 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
             ) { shown ->
                 when (shown) {
                     DockLine.IDLE -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
+                    DockLine.OFFER -> DockWords(pack.title, pack.detail)
+                    DockLine.DOWNLOADING -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("Clearer voice on its way", "더 또렷한 음성 인식을 받는 중") + pack.percent?.let { " · $it" }.orEmpty())
                     DockLine.OPENING -> DockWords(tr("One moment…", "잠깐만요…"), tr("Opening the microphone", "마이크를 켜는 중"))
                     DockLine.LISTENING -> DockWords(tr("I'm listening", "듣고 있어요"), tr("Say what you want done", "할 일을 말해 주세요"))
                     DockLine.PAUSED -> DockWords(tr("Paused", "잠시 멈춤"), if (inCall) tr("You're on a call", "통화 중이에요") else tr("Your phone is playing sound", "폰에서 소리가 나고 있어요"))
                     DockLine.HEARD -> DockWords(liveTail(words), null)
                     DockLine.NOTICE -> DockWords(note, null)
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = offering,
+            enter = expandVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeIn(Motion.fade()),
+            exit = shrinkVertically(Motion.card(IntSize.VisibilityThreshold)) + fadeOut(Motion.fadeOut()),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                DockButton(tr("Not now", "나중에"), Color(0x33FFFFFF), Color.White, Modifier.weight(1f)) {
+                    asking = false
+                    VoicePacks.decline()
+                    speak()
+                }
+                Spacer(Modifier.width(8.dp))
+                DockButton(if (pack.state == PackState.Failed) tr("Go on", "이어받기") else tr("Get", "받기"), Color.White, ActionInk, Modifier.weight(1.4f)) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    asking = false
+                    pack.get()
                 }
             }
         }
@@ -265,7 +303,7 @@ private fun DockButton(text: String, fill: Color, ink: Color, modifier: Modifier
  * where to tap; while listening the rings follow the voice. Rings and bars change only in the draw phase.
  */
 @Composable
-private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit) {
+private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit, modifier: Modifier = Modifier) {
     val level = rememberVoiceLevel(on)
     val live = animateFloatAsState(if (on) 1f else 0f, Motion.Card, label = "micToBars")
     val hint = remember { Animatable(0f) }
@@ -280,7 +318,7 @@ private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit) {
         }
     }
     Box(
-        Modifier
+        modifier
             .size(ORB)
             .drawBehind {
                 val r = size.minDimension / 2
@@ -380,7 +418,7 @@ private const val HINT_TIMES = 4
  * send, and lights up while the phone listens.
  */
 @Composable
-fun LiveButton(modifier: Modifier = Modifier, size: Dp = 44.dp) {
+fun LiveButton(modifier: Modifier = Modifier, size: Dp = 44.dp, onTurnOn: (speak: () -> Unit) -> Unit = { it() }) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val on by LiveVoice.on.collectAsState()
@@ -395,7 +433,7 @@ fun LiveButton(modifier: Modifier = Modifier, size: Dp = 44.dp) {
             .background(ActionBrush)
             .clickable(touch, LocalIndication.current, role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                if (on) LiveVoice.turnOff() else ControlGate.whenOn { LiveVoice.turnOn(context) }
+                if (on) LiveVoice.turnOff() else onTurnOn { ControlGate.whenOn { LiveVoice.turnOn(context) } }
             }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,

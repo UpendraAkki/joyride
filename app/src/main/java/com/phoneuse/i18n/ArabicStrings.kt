@@ -40,6 +40,8 @@ object ArabicStrings {
         Template(Regex("(\\d{1,9}) minutes")) {
             plural(it.groupValues[1].toInt(), "دقيقة واحدة", "دقيقتان", "دقائق", "دقيقة")
         },
+        Template(Regex("That sounded like (.+)\\. Tap the mic again")) { "يبدو أنها ${part(it.groupValues[1])}. انقر على الميكروفون مجدداً" },
+        Template(Regex("Save and get (\\d+) MB")) { "حفظ وتنزيل ${it.groupValues[1]} م.ب" },
         Template(Regex("Done in (.+)")) { "تمّت خلال ${part(it.groupValues[1])}" },
         Template(Regex("Working · (.+)")) { "يعمل · ${it.groupValues[1]}" },
         Template(Regex("(\\d{1,9}) steps?")) {
