@@ -31,6 +31,13 @@ object SpeechEngine {
     /** The words so far; with [finish] not 0 the final ones, after which the dictation takes no more audio. */
     external fun text(dictation: Long, finish: Int): String?
     external fun close(dictation: Long)
+
+    /** The model that tells languages apart; 0 when it failed. */
+    external fun loadLanguages(model: String, vad: String): Long
+    external fun unloadLanguages(languages: Long)
+
+    /** What [LanguagePick.Heard] reads: the languages of the first [n] samples, among [among] (comma-separated; empty: any). */
+    external fun languages(languages: Long, pcm: ShortArray, n: Int, among: String): String?
 }
 
 /** What [SpeechEngine.push] reports. */

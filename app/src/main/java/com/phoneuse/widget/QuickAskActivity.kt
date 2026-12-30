@@ -154,7 +154,7 @@ class QuickAskActivity : ComponentActivity() {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, tr("Speak now", "말해 주세요"))
             .apply {
-                language.tag?.let {
+                (language.tag ?: VoicePacks.now()?.let { now -> VoicePacks.tagOf(now, Locale.getDefault()) })?.let {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, it)
                 }

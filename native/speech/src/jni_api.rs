@@ -1,6 +1,7 @@
 //! com.phoneuse.voice.SpeechEngine. Handles are pointers; Kotlin makes every call for one from the same thread, closes
 //! a dictation before its engine, and uses neither afterwards. Whatever goes wrong comes back as 0, -1 or null.
 
+use crate::languages::Languages;
 use crate::listener::{Engine, Listener};
 use jni::objects::{JClass, JObjectArray, JShortArray, JString};
 use jni::sys::{jint, jlong, jstring};
@@ -77,5 +78,38 @@ pub extern "system" fn Java_com_phoneuse_voice_SpeechEngine_close(_: JNIEnv, _: 
     if listener != 0 {
         // SAFETY: made by open, and given back once.
         guard((), || Some(drop(unsafe { Box::from_raw(listener as *mut Listener<'static>) })))
+    }
+}
+
+/// The model that tells languages apart.
+#[no_mangle]
+pub extern "system" fn Java_com_phoneuse_voice_SpeechEngine_loadLanguages(mut env: JNIEnv, _: JClass, model: JString, vad: JString) -> jlong {
+    guard(0, || {
+        let model: String = env.get_string(&model).ok()?.into();
+        let vad: String = env.get_string(&vad).ok()?.into();
+        Some(Box::into_raw(Box::new(Languages::load(&model, &vad).ok()?)) as jlong)
+    })
+}
+
+/// "2.4 te=0.93 kn=0.04 …": the seconds of speech in the first `n` samples, and the likeliest languages; null when it
+/// failed or nobody speaks.
+#[no_mangle]
+pub extern "system" fn Java_com_phoneuse_voice_SpeechEngine_languages(mut env: JNIEnv, _: JClass, languages: jlong, pcm: JShortArray, n: jint, among: JString) -> jstring {
+    guard(std::ptr::null_mut(), || {
+        // SAFETY: made by loadLanguages, and used before unloadLanguages.
+        let l = unsafe { (languages as *const Languages).as_ref()? };
+        let mut x = vec![0i16; n.max(0) as usize];
+        env.get_short_array_region(&pcm, 0, &mut x).ok()?;
+        let among: String = env.get_string(&among).ok()?.into();
+        let among: Vec<&str> = among.split(',').filter(|c| !c.is_empty()).collect();
+        Some(env.new_string(l.of(&x, &among)?).ok()?.into_raw())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_phoneuse_voice_SpeechEngine_unloadLanguages(_: JNIEnv, _: JClass, languages: jlong) {
+    if languages != 0 {
+        // SAFETY: made by loadLanguages, and given back once.
+        guard((), || Some(drop(unsafe { Box::from_raw(languages as *mut Languages) })))
     }
 }

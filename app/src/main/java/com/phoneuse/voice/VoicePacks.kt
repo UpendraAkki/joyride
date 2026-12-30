@@ -42,8 +42,9 @@ sealed interface PackState {
 
 /**
  * The on-device speech models (TinyASR by Telegram, Apache-2.0), one per group of languages. The app ships without any:
- * the mic offers the one for the person's language, and only that one is downloaded, once they say yes. A download that
- * was cut off goes on from where it was.
+ * the mic offers the one for the language the person speaks, and only those they said yes to are downloaded. A download
+ * that was cut off goes on from where it was. With the first comes a small model that tells languages apart
+ * ([LanguagePick]), so nobody has to say which one they are about to speak.
  */
 object VoicePacks {
     /** A pack that is here, and the language to hear with it. */
@@ -54,6 +55,9 @@ object VoicePacks {
     private const val VAD = "silero_vad.onnx"
     private const val VAD_BYTES = 1_936_861L
     private const val VAD_SHA = "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+    private const val LANGUAGES = "tinylid.bin"
+    private const val LANGUAGES_BYTES = 3_878_012L
+    private const val LANGUAGES_SHA = "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79"
 
     val ALL = listOf(
         VoicePack("en-ru-uk", 33_400_935, "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", "en ru uk"),
@@ -96,8 +100,8 @@ object VoicePacks {
     private lateinit var app: Context
     private var job: Job? = null
 
-    /** The pack being downloaded, or the last one that failed. */
-    private data class Work(val pack: VoicePack, val progress: Float, val failed: Boolean = false)
+    /** The packs being downloaded, or the ones that failed. */
+    private data class Work(val packs: List<VoicePack>, val progress: Float, val failed: Boolean = false)
 
     private val _work = MutableStateFlow<Work?>(null)
     private val _changes = MutableStateFlow(0)
@@ -123,9 +127,73 @@ object VoicePacks {
     /** Call once at app start: goes on with a download the person had asked for. */
     fun start(context: Context) {
         app = context.applicationContext
-        val wanted = prefs().getString(WANTED, null) ?: return
-        ALL.firstOrNull { it.name == wanted }?.let { if (!isHere(it)) download(it) }
+        val wanted = prefs().getString(WANTED, null)?.split(',').orEmpty()
+        val packs = ALL.filter { it.name in wanted && !isHere(it) }
+        // Someone who has a voice already gets what tells languages apart, too.
+        if (packs.isNotEmpty() || SpeechEngine.available && !languages().exists() && ALL.any(::isHere)) download(packs)
     }
+
+    /** The languages they chose in Settings, as the packs' codes. Empty: any language, told apart while they speak. */
+    fun chosen(): List<String> {
+        if (!started()) return emptyList()
+        return prefs().getString(CHOSEN, null)?.split(',').orEmpty().filter { it.isNotEmpty() }
+            .ifEmpty { listOfNotNull(AppGraph.voiceLanguage.value?.tag?.let(::packFor)?.language) }
+    }
+
+    fun choose(codes: List<String>) {
+        prefs().edit().putString(CHOSEN, codes.joinToString(",")).remove(NOW).apply()
+        changed()
+    }
+
+    /**
+     * The language to start listening in: the one last heard, else the first they chose; null follows the phone. One
+     * without a voice here counts only for a while: Android's recognizer hears it then, which can't notice when they
+     * go back to another.
+     */
+    fun now(): String? {
+        if (!started()) return null
+        val chosen = chosen()
+        val last = prefs().getString(NOW, null)?.takeIf { chosen.isEmpty() || it in chosen }
+        val holds = last != null && (ready(last) != null || System.currentTimeMillis() - prefs().getLong(NOW_AT, 0) in 0..HOLDS_MS)
+        return if (holds) last else chosen.firstOrNull()
+    }
+
+    /** [language] was spoken. When its voice is not here yet, the mic now offers it. */
+    fun heard(language: String) {
+        val before = prefs().getString(NOW, null)
+        prefs().edit().putString(NOW, language).putLong(NOW_AT, System.currentTimeMillis()).apply()
+        if (before != language) changed()
+    }
+
+    /** What they are likely to speak: chosen or heard, else the phone's languages and those of its keyboards. */
+    fun likely(): Set<String> {
+        if (!started()) return emptySet()
+        val locales = android.content.res.Resources.getSystem().configuration.locales
+        val tags = (0 until locales.size()).map { locales[it].toLanguageTag() }
+        val keyboards = runCatching {
+            val input = app.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            input.enabledInputMethodList.flatMap { input.getEnabledInputMethodSubtypeList(it, true) }.map { it.languageTag }
+        }.getOrDefault(emptyList())
+        val had = ALL.filter(::isHere).flatMap { it.codes }.filter { it in heardBefore() }
+        return ((tags + keyboards).mapNotNull { packFor(it)?.language } + had + chosen() + listOfNotNull(now())).toSet()
+    }
+
+    private fun heardBefore(): Set<String> = prefs().getStringSet(HEARD, null).orEmpty()
+
+    /** A dictation went well in [language]: it is one of theirs from now on. */
+    fun spoke(language: String) {
+        if (language !in heardBefore()) prefs().edit().putStringSet(HEARD, heardBefore() + language).apply()
+        heard(language)
+    }
+
+    /** The full tag Android's recognizers want for [code]: "te-IN", or [device]'s own ("en-GB") when it is that language. */
+    fun tagOf(code: String, device: Locale): String =
+        if (packFor(device.toLanguageTag())?.language == code) device.toLanguageTag()
+        else "$code-${android.icu.util.ULocale.addLikelySubtags(android.icu.util.ULocale.forLanguageTag(code)).country}"
+
+    /** What [code] is called, in the app's language. */
+    fun nameOf(code: String): String =
+        Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).replaceFirstChar { it.titlecase(Locale.getDefault()) }
 
     /** The model for [tag] when it can be used now. */
     fun ready(tag: String): Voice? = packFor(tag)?.takeIf { started() && SpeechEngine.available && isHere(it.pack) }
@@ -136,77 +204,112 @@ object VoicePacks {
         val pack = packFor(tag)?.pack
         if (pack == null || !started() || !SpeechEngine.available) return PackState.Unsupported
         if (isHere(pack)) return PackState.Ready
-        val work = _work.value?.takeIf { it.pack == pack }
+        val work = _work.value?.takeIf { pack in it.packs }
         return when {
-            work == null -> PackState.Missing(asked = prefs().getBoolean(DECLINED, false))
+            work == null -> PackState.Missing(asked = pack.name in declined())
             work.failed -> PackState.Failed
             else -> PackState.Downloading(work.progress)
         }
     }
 
     /** What the person is asked to download for [tag], in whole megabytes. */
-    fun megabytes(tag: String): Int = (((packFor(tag)?.pack?.bytes ?: 0L) + VAD_BYTES) / 1_000_000.0).let { kotlin.math.ceil(it).toInt() }
+    fun megabytes(tag: String): Int = megabytes(listOfNotNull(packFor(tag)?.pack))
+
+    /** What the languages [codes] would still take, in whole megabytes; 0 when they are all here. */
+    fun megabytesFor(codes: List<String>): Int = megabytes(missing(codes))
+
+    private fun megabytes(packs: List<VoicePack>): Int =
+        if (packs.isEmpty()) 0 else kotlin.math.ceil((packs.sumOf { it.bytes } + restBytes()) / 1_000_000.0).toInt()
+
+    /** The two small models every pack needs, unless they are here. */
+    private fun restBytes(): Long =
+        (if (started() && vad().exists()) 0L else VAD_BYTES) + if (started() && languages().exists()) 0L else LANGUAGES_BYTES
+
+    private fun missing(tags: List<String>) = tags.mapNotNull { packFor(it)?.pack }.distinct().filterNot { started() && isHere(it) }
 
     /** They said yes. */
-    fun download(tag: String) {
-        packFor(tag)?.let { download(it.pack) }
-    }
+    fun download(tag: String) = download(missing(listOf(tag)))
 
-    /** Not now: the mic leaves them alone; Settings still has it. */
+    fun downloadFor(codes: List<String>) = download(missing(codes))
+
+    /** Not now: the mic leaves them alone about the language it offered; Settings still has it. */
     fun decline() {
-        prefs().edit().putBoolean(DECLINED, true).remove(WANTED).apply()
+        val offered = packFor(now() ?: Locale.getDefault().toLanguageTag())?.pack?.name
+        prefs().edit().putStringSet(DECLINED, declined() + listOfNotNull(offered)).remove(WANTED).apply()
         // Also after a download that failed: "not now" ends it.
         if (_work.value?.failed == true) _work.value = null
         changed()
     }
 
+    private fun declined(): Set<String> = prefs().getStringSet(DECLINED, null).orEmpty()
+
     /** Stops a download, or removes the model and gives its space back. */
     fun remove(tag: String) {
         val pack = packFor(tag)?.pack ?: return
-        if (_work.value?.pack == pack) {
+        if (_work.value?.packs?.contains(pack) == true) {
             job?.cancel()
             _work.value = null
         }
-        prefs().edit().remove(WANTED).putBoolean(DECLINED, true).apply()
+        prefs().edit().remove(WANTED).putStringSet(DECLINED, declined() + pack.name).apply()
+        drop(pack)
+        changed()
+    }
+
+    private fun drop(pack: VoicePack) {
         SpeechThread.forget(pack)
         model(pack).delete()
         part("${pack.name}.tzf.gz").delete()
-        changed()
     }
 
     fun model(pack: VoicePack) = File(folder(), "${pack.name}.tzf")
     fun vad() = File(folder(), VAD)
 
+    /** The model that tells languages apart, when it is here. */
+    fun languages() = File(folder(), LANGUAGES)
+
     // A file has its final name only once it is whole and checked.
     private fun isHere(pack: VoicePack) = model(pack).exists() && vad().exists()
 
-    private fun download(pack: VoicePack) {
-        if (_work.value?.let { it.pack == pack && !it.failed } == true) return
+    private fun download(packs: List<VoicePack>) {
+        val going = _work.value?.takeIf { !it.failed }?.packs.orEmpty()
+        if (going.isNotEmpty() && going.containsAll(packs)) return
+        // One more language while another downloads: it joins, and what is on the disk already is not fetched again.
+        val all = (going + packs).distinct().filterNot(::isHere)
         job?.cancel()
-        prefs().edit().putString(WANTED, pack.name).remove(DECLINED).apply()
-        show(Work(pack, 0f))
+        prefs().edit().putString(WANTED, all.joinToString(",") { it.name }).putStringSet(DECLINED, declined() - all.map { it.name }.toSet()).apply()
+        if (all.isNotEmpty()) show(Work(all, 0f))
         job = scope.launch {
             try {
-                if (folder().usableSpace < SPACE) throw IOException("not enough space")
-                val all = (pack.bytes + VAD_BYTES).toFloat()
-                if (!vad().exists()) fetch("$VAD.gz", VAD_SHA, vad()) { show(Work(pack, it / all)) }
-                fetch("${pack.name}.tzf.gz", pack.sha256, model(pack)) { show(Work(pack, (VAD_BYTES + it) / all)) }
-                // One model at a time: the one for a language they no longer speak goes.
-                ALL.filter { it != pack }.forEach {
-                    SpeechThread.forget(it)
-                    model(it).delete()
-                    part("${it.name}.tzf.gz").delete()
+                if (folder().usableSpace < SPACE * maxOf(all.size, 1)) throw IOException("not enough space")
+                val total = (all.sumOf { it.bytes } + restBytes()).toFloat()
+                var before = 0L
+                suspend fun get(file: String, sha256: String, bytes: Long, to: File) {
+                    if (to.exists()) return
+                    fetch("$file.gz", sha256, to) { if (all.isNotEmpty()) show(Work(all, (before + it) / total)) }
+                    before += bytes
                 }
+                get(VAD, VAD_SHA, VAD_BYTES, vad())
+                all.forEach { get("${it.name}.tzf", it.sha256, it.bytes, model(it)) }
+                // Last: a voice is of use without it.
+                get(LANGUAGES, LANGUAGES_SHA, LANGUAGES_BYTES, languages())
                 prefs().edit().remove(WANTED).apply()
                 _work.value = null
+                tidy(all)
                 changed()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "the voice download stopped", e)
-                show(Work(pack, 0f, failed = true))
+                if (all.isNotEmpty()) show(Work(all, 0f, failed = true))
             }
         }
+    }
+
+    /** Beyond [MOST] models, those for languages they neither chose nor spoke last give their space back. */
+    private fun tidy(fresh: List<VoicePack>) {
+        val here = ALL.filter(::isHere)
+        val used = (chosen() + listOfNotNull(now())).mapNotNull { packFor(it)?.pack } + fresh
+        here.filterNot { it in used }.take(maxOf(here.size - MOST, 0)).forEach(::drop)
     }
 
     /** Downloads [file], going on from an earlier try, checks it and unpacks it to [to]. */
@@ -258,7 +361,7 @@ object VoicePacks {
     private fun show(work: Work) {
         val before = _work.value
         // The ring moves in steps of half a percent: more would only redraw it.
-        if (before != null && before.pack == work.pack && before.failed == work.failed && work.progress > 0f && work.progress - before.progress in 0f..0.005f) return
+        if (before != null && before.packs == work.packs && before.failed == work.failed && work.progress > 0f && work.progress - before.progress in 0f..0.005f) return
         _work.value = work
         changed()
     }
@@ -274,7 +377,15 @@ object VoicePacks {
 
     private const val TAG = "VoicePacks"
     private const val WANTED = "wanted"
-    private const val DECLINED = "declined"
+    private const val DECLINED = "declined_packs"
+    private const val CHOSEN = "languages"
+    private const val NOW = "now"
+    private const val NOW_AT = "now_at"
+    private const val HEARD = "heard"
+    private const val HOLDS_MS = 10 * 60_000L
+
+    /** Models kept on the phone, about 40 MB each, unless they chose more languages. */
+    private const val MOST = 3
 
     /** The download and the unpacked model side by side, with room to spare. */
     private const val SPACE = 120_000_000L

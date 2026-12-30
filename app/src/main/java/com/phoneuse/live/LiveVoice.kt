@@ -35,6 +35,7 @@ import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.voice.VoiceError
 import com.phoneuse.voice.VoicePhase
 import com.phoneuse.voice.VoiceRecognizer
+import com.phoneuse.voice.speechLanguageTag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -471,7 +472,7 @@ object LiveVoice {
         dispatch(service, utterance.take())
     }
 
-    private fun languageTag(): String = AppGraph.voiceLanguage.value?.tag ?: Locale.getDefault().toLanguageTag()
+    private fun languageTag(): String = speechLanguageTag(AppGraph.voiceLanguage.value ?: com.phoneuse.app.SettingsStore.DEFAULT_VOICE_LANGUAGE, Locale.getDefault())
 
     /** The idle control bar: a capsule at the bottom with what is being heard and a button that ends Live. */
     private fun showPill(service: PhoneUseAccessibilityService, visible: Boolean, text: String, ask: Boolean = false) {

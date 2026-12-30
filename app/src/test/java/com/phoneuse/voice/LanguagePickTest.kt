@@ -1,0 +1,59 @@
+package com.phoneuse.voice
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LanguagePickTest {
+    private fun pick(chosen: List<String> = emptyList(), likely: Set<String> = setOf("en")) =
+        LanguagePick("en", chosen, likely).apply { from(0) }
+
+    @Test fun theLanguageItBeganInIsSettledAtOnce() {
+        val p = pick()
+        assertFalse(p.due(8_000))
+        assertTrue(p.due(20_000))
+        assertNull(p.hear("1.0 en=0.8 cy=0.1", 20_000))
+        assertTrue(p.sure && p.settled)
+        assertFalse(p.due(200_000))
+    }
+
+    @Test fun aNewLanguageNeedsEnoughSpeechAndThenIsFollowed() {
+        val p = pick()
+        assertNull(p.hear("1.0 te=0.97 kn=0.01", 20_000))
+        assertFalse(p.settled)
+        assertEquals("te", p.hear("2.0 te=0.97 kn=0.01", 36_000))
+        assertEquals("te", p.language)
+    }
+
+    @Test fun oneOfTheirOwnIsFollowedSooner() {
+        assertEquals("te", pick(likely = setOf("en", "te")).hear("1.0 te=0.8 kn=0.15", 20_000))
+    }
+
+    @Test fun anAccentDoesNotMakeItHindi() {
+        val p = pick()
+        assertNull(p.hear("3.0 hi=0.6 en=0.3", 50_000))
+        assertNull(p.end("3.0 hi=0.6 en=0.3"))
+        assertEquals("en", p.language)
+    }
+
+    @Test fun onlyChosenLanguagesCount() {
+        val p = pick(chosen = listOf("en", "te"), likely = setOf("en", "te"))
+        assertEquals("te", p.hear("1.2 kn=0.5 te=0.4 en=0.02", 20_000))
+    }
+
+    @Test fun somethingShortIsToldApartAtTheEnd() {
+        val p = pick(likely = setOf("en", "hi"))
+        assertEquals("hi", p.end("0.7 hi=0.6 en=0.2"))
+        assertNull(pick().end(null))
+    }
+
+    @Test fun wordsShowEvenWhenItNeverGetsClear() {
+        val p = pick()
+        var at = 0
+        repeat(4) { at += 40_000; p.hear("2.0 en=0.1 de=0.4 nl=0.3", at) }
+        assertTrue(p.settled)
+        assertFalse(p.sure)
+    }
+}

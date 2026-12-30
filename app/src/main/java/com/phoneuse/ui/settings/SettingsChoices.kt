@@ -8,7 +8,7 @@ import com.phoneuse.app.QuietHours
 import com.phoneuse.app.ScreenContent
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.app.UnfoldedLayout
-import com.phoneuse.app.VoiceLanguage
+import com.phoneuse.voice.VoicePacks
 
 /** The settings that open a choice dialog. */
 enum class Choice { RETENTION, ASSIST, SPEED, SUMMARY, QUIET, FONT, UNFOLDED, VOICE, DICTATION_WAIT, SCREEN }
@@ -18,7 +18,17 @@ val ASSIST_LABELS get() = listOf(AssistAction.SUGGEST to tr("Ideas for this scre
 val SPEED_LABELS get() = listOf(ControlSpeed.FAST to tr("Fast", "빠르게"), ControlSpeed.NORMAL to tr("Normal", "보통"), ControlSpeed.SLOW to tr("Slow", "천천히"))
 val FONT_LABELS get() = listOf(FontSize.DEFAULT to tr("Default", "기본"), FontSize.LARGE to tr("Large", "크게"), FontSize.LARGEST to tr("Largest", "아주 크게"))
 val UNFOLDED_LABELS get() = listOf(UnfoldedLayout.SIDE_BY_SIDE to tr("Chat + result side by side", "대화 + 결과 나란히"), UnfoldedLayout.CHAT_ONLY to tr("Chat only", "대화만"))
-val VOICE_LABELS get() = listOf(VoiceLanguage.KOREAN to "한국어", VoiceLanguage.ENGLISH to "English", VoiceLanguage.SYSTEM to tr("Device language", "기기 언어"))
+
+/** What "Speak by voice" says: the languages chosen, or that any is heard. */
+fun voiceLanguagesLabel(codes: List<String>): String = if (codes.isEmpty()) tr("Any language", "모든 언어") else codes.joinToString(", ") { VoicePacks.nameOf(it) }
+
+/** The choices, by code: any ("") first, then the ones [selected] and likely theirs, then all others by name. */
+fun voiceLanguageRows(selected: List<String>): List<Pair<String, String>> {
+    val first = (selected + VoicePacks.likely()).toSet()
+    val all = VoicePacks.ALL.flatMap { it.codes }.map { it to VoicePacks.nameOf(it) }
+    return listOf("" to tr("Any language", "모든 언어")) + all.sortedWith(compareBy({ it.first !in first }, { it.second }))
+}
+
 val DICTATION_WAIT_LABELS get() = SettingsStore.DICTATION_WAIT_OPTIONS.map { it to tr("$it seconds", "${it}초") }
 val SCREEN_LABELS get() = listOf(ScreenContent.AUTO to tr("Smart (cheapest)", "스마트 (가장 저렴)"), ScreenContent.ALL to tr("Everything", "전부"), ScreenContent.TEXT_ONLY to tr("Text only", "글자만"))
 

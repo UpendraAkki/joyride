@@ -122,7 +122,7 @@ class VoiceRecognizer(
         main.removeCallbacksAndMessages(null)
         dictation?.close()
         emit(VoiceEvent.Start)
-        val started = LocalDictation(context.applicationContext, voice, start, Listener(id, start)) {
+        val started = LocalDictation(context.applicationContext, voice, start, Listener(id, start), onLanguage = { if (id == session) language = it }) {
             if (id == session) {
                 Log.w(TAG, "the downloaded voice can't listen here; using the phone's recognizer")
                 localFailed = true
@@ -286,7 +286,8 @@ class VoiceRecognizer(
                 session++
                 main.removeCallbacksAndMessages(null)
                 emit(VoiceEvent.Failed(voiceErrorOf(error)))
-                if (heard.isNotBlank()) onInterrupted(heard)
+                // Words of another language, heard as this one, are nonsense.
+                if (heard.isNotBlank() && error != LocalDictation.ERROR_OTHER_LANGUAGE) onInterrupted(heard)
             }
         }
 
