@@ -853,7 +853,7 @@ class AgentLoopTest {
 
     @Test fun appTipsAreAddedOncePerAppAndASuccessfulDeviceTaskIsReported() = runTest {
         val model = FakeModelClient(listOf(tap(), tap(), finish()))
-        val dev = FakeDeviceController(listOf(snap))
+        val dev = FakeDeviceController(listOf(snap)).apply { pictureMoves = true }
         val asked = mutableListOf<String>()
         val loop = AgentLoop(
             model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(),
@@ -872,6 +872,28 @@ class AgentLoopTest {
         // Tips go back to the model: English whatever the phone's language.
         assertEquals(listOf("Tap: A", "Tap: A"), done.actions)
         assertTrue(events.indexOf(done) < events.indexOfFirst { it is AgentEvent.Finished })
+    }
+
+    // A like only turns red: the list stays the same, and it still worked. With the same picture as well, nothing happened.
+    @Test fun aStepThatChangedNothingIsKeptAsOneThatDoesNotHelp() = runTest {
+        for (moves in listOf(true, false)) {
+            val model = FakeModelClient(listOf(turn(call("open_app", """{"package":"com.app"}""")), tap(), finish()))
+            val dev = FakeDeviceController(listOf(snap)).apply { pictureMoves = moves }
+            val loop = AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), appTips = { null })
+            val done = loop.run(emptyList(), "t", observeFirst = true).toList().filterIsInstance<AgentEvent.DeviceTaskDone>().singleOrNull()
+            if (moves) assertEquals(emptySet<String>(), done!!.misses) else assertTrue(done?.actions.orEmpty().none { it == "Tap: A" })
+        }
+    }
+
+    // A game draws everything itself: its list never changes, so only the picture tells a new move from the same again.
+    @Test fun movesInAGameAreNotALoopWhileThePictureChanges() = runTest {
+        for (moves in listOf(true, false)) {
+            val move = turn(call("swipe", """{"x1":900,"y1":1200,"x2":200,"y2":1200}"""))
+            val model = FakeModelClient(List(5) { move } + finish())
+            val dev = FakeDeviceController(listOf(snap)).apply { pictureMoves = moves }
+            rig(model, dev = dev).loop.run(emptyList(), "play 2048", observeFirst = true).toList()
+            assertEquals(if (moves) 5 else 2, dev.calls.count { it.startsWith("swipe(") })
+        }
     }
 
     @Test fun failedFinishIsNotATip() = runTest {
@@ -930,7 +952,7 @@ class AgentLoopTest {
         val a = ScreenSnapshot("com.app", 1080, 2400, listOf(button("A", 300)))
         val b = ScreenSnapshot("com.app", 1080, 2400, listOf(button("B", 300)))
         // The model saw A; by the time its tap runs the screen shows B: that tap is stopped, the next one runs.
-        val dev = FakeDeviceController(listOf(a, b))
+        val dev = FakeDeviceController(listOf(a, b)).apply { pictureMoves = true }
         val model = FakeModelClient(listOf(tap(), tap(), finish()))
         val loop = AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), appTips = { null })
         val events = loop.run(emptyList(), "t", observeFirst = true).toList()

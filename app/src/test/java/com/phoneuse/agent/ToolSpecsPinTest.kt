@@ -122,7 +122,7 @@ class ToolSpecsPinTest {
         // make_routine's once and its language rule (dff1c12, 0d2874b); finish's follow_up and short summary, English
         // examples in specs and the risk judge (84e20e1); finish's follow_up as the natural next step, then required;
         // touch_path, the ruler in x and y, and scroll in a widget.
-        const val BARE_HASH = "9aa85d296c6e6ad84e36c0a22d8548bd5b861b2cdc80edb56fb6a46acfe2363e"
-        const val FULL_HASH = "dd3aba0d6bb69713984fb55e0ba05f352a9a87c413114880b1b1389184005b11"
+        const val BARE_HASH = "25d4a17f150c8b263a8842749746dc384ed9bbdb0a72445cd2dd94779b0b950d"
+        const val FULL_HASH = "685cefbfc7043a456e5824e9792a818cbc6a3138fc41b88541d9b9d60ebe02d5"
     }
 }
