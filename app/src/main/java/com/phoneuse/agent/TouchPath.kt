@@ -29,6 +29,24 @@ data class TouchStroke(val points: List<Pair<Int, Int>>, val ms: Long) {
         }
         return x to y
     }
+
+    /** True when the finger comes down in or runs through [box]. */
+    fun passes(box: Bounds): Boolean {
+        fun within(x: Double, y: Double) = x >= box.left && x < box.right && y >= box.top && y < box.bottom
+        if (points.any { (x, y) -> within(x.toDouble(), y.toDouble()) }) return true
+        return points.zipWithNext().any { (a, b) ->
+            val steps = (hypot((b.first - a.first).toDouble(), (b.second - a.second).toDouble()) / PASS_STEP_PX).toInt()
+            (1..steps).any { k ->
+                val f = k.toDouble() / (steps + 1)
+                within(a.first + (b.first - a.first) * f, a.second + (b.second - a.second) * f)
+            }
+        }
+    }
+
+    private companion object {
+        /** Finer than any button is wide. */
+        const val PASS_STEP_PX = 12
+    }
 }
 
 /**

@@ -1137,6 +1137,22 @@ class ToolExecutorTest {
         assertEquals(1, dev.paths.size)
     }
 
+    // On the phone a spiral began on a drawing app's tool bar and switched the brush to the hand.
+    @Test fun aPathOverButtonsIsSentBackOnceAndADragNever() = runTest {
+        val page = snap("Brush", "Hand", "Zoom", "Undo")
+        val over = call("touch_path", """{"strokes":[[200,60,200,390,600,900]]}""")
+        val (dev, _, ex) = setup(page)
+        val r = ex.execute(over, screenOf(page))
+        assertTrue(r.output, r.output.startsWith("ERROR: nothing was touched: this path runs over buttons ([1] [2] [3]"))
+        assertTrue(dev.paths.isEmpty())
+        assertTrue(ex.execute(call("touch_path", """{"strokes":[[200,900,600,1500]]}"""), screenOf(page)).output.startsWith("OK"))
+        assertTrue(ex.execute(over, screenOf(page)).output.startsWith("OK"))
+        assertEquals(2, dev.paths.size)
+        val (dev2, _, ex2) = setup(page)
+        ex2.execute(call("touch_path", """{"strokes":[[200,130,200,900]],"hold":true}"""), screenOf(page))
+        assertEquals(1, dev2.paths.size)
+    }
+
     @Test fun aPathThatTapsOrDropsOnPayAsksFirst() = runTest {
         for (args in listOf("""{"strokes":[[200,1400],[200,330]]}""", """{"strokes":[[200,1400,200,330]],"hold":true}""")) {
             val dev = FakeDeviceController(listOf(base))
