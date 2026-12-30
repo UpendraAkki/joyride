@@ -121,8 +121,8 @@ class ToolSpecsPinTest {
         // for always as a question-ready phrase (55df447), finish's "DoThis bot chat" (73b6470); full list also
         // make_routine's once and its language rule (dff1c12, 0d2874b); finish's follow_up and short summary, English
         // examples in specs and the risk judge (84e20e1); finish's follow_up as the natural next step, then required;
-        // touch_path, the ruler in x and y, and scroll in a widget; touch_path's fit.
-        const val BARE_HASH = "6b23c7eb4a781005e701a051a340f4499b4bb7b1006a05bd8550553a5f7f45ec"
-        const val FULL_HASH = "9b7bbf0f9e5801d560cf48f082b4508c0751dbb9dfe30c19bb951ab3ff1f1de5"
+        // touch_path, the ruler in x and y, and scroll in a widget; touch_path's fit; no example situations in either.
+        const val BARE_HASH = "fc98e1b7777ad3c11a0d78f57a65b1ac7b3da6cbebc698387eaad9863e3c3476"
+        const val FULL_HASH = "ead5fd6c884e29b4a78ed2b7db577602ccbd6cc25ea42d0954649edc0788f499"
     }
 }
