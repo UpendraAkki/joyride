@@ -71,6 +71,9 @@ object LiveVoice {
     /** The pill comes up once it is wanted this long: not for the moment between a task's end and the chat. */
     private const val PILL_AFTER_MS = 350L
     private const val WAIT_SECONDS = 30
+
+    /** Quiet after the last word that ends a sentence, where the recognizer does not tell. */
+    private const val OTHER_PAUSE_SECONDS = 2
     private const val NOTICE_MS = 2500L
 
     /** How long the task holds still for someone who began with "stop", "wait" or "no", while they finish. */
@@ -221,6 +224,8 @@ object LiveVoice {
             it.biasing = expected
         }
         sounds?.registerAudioPlaybackCallback(playback, main)
+        // One microphone, open from here on: it does not go off and on between sentences.
+        com.phoneuse.voice.SpeechMic.hold(true)
         main.post(tick)
     }
 
@@ -269,6 +274,7 @@ object LiveVoice {
         turnedAt = SystemClock.uptimeMillis()
         main.removeCallbacks(tick)
         sounds?.unregisterAudioPlaybackCallback(playback)
+        com.phoneuse.voice.SpeechMic.hold(false)
         dropFocus()
         utterance.clear()
         recognizer?.destroy()
@@ -296,11 +302,21 @@ object LiveVoice {
         }
     }
 
+    /**
+     * Listens for the next sentence. The downloaded voice ends it by itself; Google's recognizer, which would close and
+     * open the microphone with a beep every two seconds of quiet, is asked for one long session instead.
+     */
+    private fun open(r: VoiceRecognizer) {
+        val tag = languageTag()
+        r.start(tag, WAIT_SECONDS, if (r.hearsItself(tag)) VoiceRecognizer.SERVICE_PAUSE else OTHER_PAUSE_SECONDS)
+    }
+
     private fun step(service: PhoneUseAccessibilityService, r: VoiceRecognizer) {
         val now = SystemClock.uptimeMillis()
         val state = r.state.value
         if (behindLock(service, now)) {
             if (state.active) r.cancel()
+            com.phoneuse.voice.SpeechMic.drop()
             utterance.clear()
             ear.rest(now, LiveEar.AFTER_MS)
             _heard.value = ""
@@ -321,13 +337,16 @@ object LiveVoice {
             audio.mode == AudioManager.MODE_IN_COMMUNICATION && !state.active
         val sound = ReadAloud.speaking.value || audio.isMusicActive || inCall || talks(audio)
         when (ear.hear(now, sound, state.partial, state.phase == VoicePhase.LISTENING, state.phase == VoicePhase.STARTING)) {
-            LiveEar.Mic.CLOSE -> if (state.active) {
-                r.cancel()
-                // Their own words from before the sound still count.
-                if (!inCall) ear.saidBefore.takeIf { it.isNotBlank() }?.let { utterance.add(it, now) }
+            LiveEar.Mic.CLOSE -> {
+                if (state.active) {
+                    r.cancel()
+                    // Their own words from before the sound still count.
+                    if (!inCall) ear.saidBefore.takeIf { it.isNotBlank() }?.let { utterance.add(it, now) }
+                }
+                com.phoneuse.voice.SpeechMic.drop()
             }
             LiveEar.Mic.MAY_OPEN -> when (state.phase) {
-                VoicePhase.IDLE -> r.start(languageTag(), WAIT_SECONDS, VoiceRecognizer.SERVICE_PAUSE)
+                VoicePhase.IDLE -> open(r)
                 VoicePhase.ERROR -> when (state.error) {
                     VoiceError.PERMISSION, VoiceError.UNAVAILABLE, VoiceError.LANGUAGE -> {
                         Toast.makeText(service, state.error?.message, Toast.LENGTH_LONG).show()
@@ -337,7 +356,7 @@ object LiveVoice {
                     // Nobody spoke for a while: it listens on at once, or the next words are lost.
                     VoiceError.NO_MATCH -> {
                         r.clearError()
-                        r.start(languageTag(), WAIT_SECONDS, VoiceRecognizer.SERVICE_PAUSE)
+                        open(r)
                     }
                     else -> {
                         r.clearError()

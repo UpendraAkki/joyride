@@ -86,7 +86,7 @@ internal class LiveEar {
         const val PAUSED_AFTER_MS = 500L
         const val OPENING_MS = 1_500L
 
-        /** The microphone is closed for a moment between two sentences: for the person it listens on. */
-        const val GAP_MS = 2_000L
+        /** Between two sentences it is working out the last one: for the person it listens on. */
+        const val GAP_MS = 6_000L
     }
 }

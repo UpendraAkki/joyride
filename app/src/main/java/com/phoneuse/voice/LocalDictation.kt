@@ -1,13 +1,9 @@
 package com.phoneuse.voice
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -148,25 +144,24 @@ internal class LocalDictation(
     @Volatile private var recording = true
 
     override fun listen() {
-        Thread(::record, "speech-mic").start()
+        SpeechMic.listen(ear)
         SpeechThread.run(::hear)
     }
 
-    override fun stop() {
-        recording = false
-    }
+    override fun stop() = enough()
 
     override fun close() {
         closed = true
-        recording = false
+        enough()
     }
 
     private fun tell(block: () -> Unit) {
         main.post { if (!closed) block() }
     }
 
-    private fun giveUp() {
-        recording = false
+    private fun giveUp(why: String) {
+        Log.w(TAG, "the downloaded voice stopped: $why")
+        enough()
         tell {
             closed = true
             onUnavailable()
@@ -174,37 +169,27 @@ internal class LocalDictation(
     }
 
     /** The microphone. It opens before the model is loaded, so the first words are never lost. */
-    @SuppressLint("MissingPermission") // The mic UI asked for it; without it the recorder does not initialise.
-    private fun record() {
-        var mic: AudioRecord? = null
-        try {
-            val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, RATE))
-            if (mic.state != AudioRecord.STATE_INITIALIZED) return giveUp()
-            mic.startRecording()
-            tell { listener.onReadyForSpeech(null) }
-            var heard = 0
-            var silent = true
-            while (recording) {
-                val part = ShortArray(PART)
-                val n = mic.read(part, 0, PART)
-                if (n <= 0) return giveUp()
-                // A real microphone is never perfectly silent: this is what Android gives an app it won't let listen.
-                if (silent) silent = part.all { it.toInt() == 0 }
-                heard += n
-                if (silent && heard >= RATE * 3 / 2) return giveUp()
-                sound.put(if (n == PART) part else part.copyOf(n))
-                val db = loudness(part, n)
-                tell { listener.onRmsChanged(db) }
-            }
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "the microphone failed", e)
-            giveUp()
-        } finally {
-            runCatching { mic?.stop() }
-            mic?.release()
+    private val ear = object : SpeechMic.Ear {
+        override fun ready() = tell { listener.onReadyForSpeech(null) }
+
+        override fun part(pcm: ShortArray) {
+            if (!recording) return
+            sound.put(pcm)
+            val db = loudness(pcm, pcm.size)
+            tell { listener.onRmsChanged(db) }
+        }
+
+        override fun failed(why: String) {
+            giveUp(why)
             sound.put(END)
         }
+    }
+
+    private fun enough() {
+        if (!recording) return
+        recording = false
+        SpeechMic.leave(ear)
+        sound.put(END)
     }
 
     /** One language's hearing of everything said so far. */
@@ -223,7 +208,7 @@ internal class LocalDictation(
 
     private fun hear() {
         if (closed) return
-        if (!open(voice)) return giveUp()
+        if (!open(voice)) return giveUp("${voice.pack.name} not loaded")
         try {
             val end = EndOfTalk(start.waitSeconds * 1_000L, start.pauseSeconds * 1_000L)
             val chosen = VoicePacks.chosen()
@@ -237,7 +222,7 @@ internal class LocalDictation(
                 val part = nextSound() ?: break
                 said.add(part)
                 var hearing = Hearing(SpeechEngine.push(dictation, part, part.size))
-                if (hearing.failed) return giveUp()
+                if (hearing.failed) return giveUp("not heard")
                 if (hearing.spoke && !spoke) {
                     spoke = true
                     pick.from(said.size)
@@ -248,7 +233,7 @@ internal class LocalDictation(
                     if (other != null) {
                         // Its voice is not here: they are told at once, not after a long sentence.
                         hearing = switchTo(other, said) ?: break
-                        if (hearing.failed) return giveUp()
+                        if (hearing.failed) return giveUp("$other not loaded")
                     }
                 }
                 val text = if (spoke) SpeechEngine.text(dictation, 0).orEmpty() else ""
@@ -258,11 +243,11 @@ internal class LocalDictation(
                     tell { listener.onPartialResults(words(text)) }
                 }
                 if (end.over(hearing, text.isNotBlank(), said.size * 1_000L / RATE, pauseOf(pick.language))) {
-                    recording = false
+                    enough()
                     break
                 }
             }
-            recording = false
+            enough()
             if (closed) return
             tell { listener.onEndOfSpeech() }
             if (apart != 0L && spoke) {
@@ -272,7 +257,7 @@ internal class LocalDictation(
                     VoicePacks.heard(pick.language)
                     return tell { listener.onError(ERROR_OTHER_LANGUAGE) }
                 }
-                if (last != null && switchTo(last, said)?.failed == true) return giveUp()
+                if (last != null && switchTo(last, said)?.failed == true) return giveUp("$last not loaded")
             }
             val text = if (spoke) SpeechEngine.text(dictation, 1).orEmpty() else ""
             if (text.isNotBlank() && pick.sure) VoicePacks.spoke(pick.language)
@@ -286,8 +271,10 @@ internal class LocalDictation(
     private fun switchTo(language: String, said: Said): Hearing? {
         val other = VoicePacks.ready(language) ?: return null
         shut()
-        if (!open(other)) return Hearing(-1)
-        tell { onLanguage(language) }
+        // No room for it just now: better heard as before than not at all.
+        val opened = open(other)
+        if (!opened && !open(voice)) return Hearing(-1)
+        if (opened) tell { onLanguage(language) } else Log.w(TAG, "${other.pack.name} not loaded; on with ${voice.pack.name}")
         return Hearing(SpeechEngine.push(dictation, said.pcm, said.size))
     }
 
@@ -339,8 +326,6 @@ internal class LocalDictation(
         private const val TAG = "LocalDictation"
         const val RATE = 16_000
 
-        /** A tenth of a second. */
-        private const val PART = 1_600
         private val END = ShortArray(0)
 
         /** On the scale of Android's recognizers, about -2 (quiet) to 10 (loud), which the waveform expects. */

@@ -23,8 +23,8 @@ class LiveEarTest {
             assertEquals(Face.LISTENING, ear.face(t))
         }
         // It really does not open: said.
-        ear.hear(3_000, false, "", false)
-        assertEquals(Face.OPENING, ear.face(3_000))
+        ear.hear(300 + LiveEar.GAP_MS, false, "", false)
+        assertEquals(Face.OPENING, ear.face(300 + LiveEar.GAP_MS))
     }
 
     @Test fun aSoundClosesTheMicrophoneAtOnceAndIsSaidOnceItLasts() {

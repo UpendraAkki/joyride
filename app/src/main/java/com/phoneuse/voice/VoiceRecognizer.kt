@@ -54,8 +54,8 @@ class VoiceRecognizer(
     /** The language of that session. */
     private var language = ""
 
-    /** The downloaded model could not listen here (Android gave the app only silence): Android's recognizer does. */
-    private var localFailed = false
+    /** While the downloaded model can not listen here (Android gives the app only silence), Android's recognizer does. */
+    private val local = LocalTries()
 
     /** Bumped by every start and cancel, so callbacks from an older session are ignored. */
     private var session = 0
@@ -63,7 +63,10 @@ class VoiceRecognizer(
     /** True when only the system dialog can hear [languageTag] here; the caller then shows it. */
     fun needsDialog(languageTag: String): Boolean = localVoice(languageTag) == null && engine == VoiceEngine.Dialog
 
-    private fun localVoice(languageTag: String): VoicePacks.Voice? = if (localFailed) null else VoicePacks.ready(languageTag)
+    private fun localVoice(languageTag: String): VoicePacks.Voice? = if (local.may(SystemClock.uptimeMillis())) VoicePacks.ready(languageTag) else null
+
+    /** True when the downloaded model hears [languageTag] here, which knows by itself when a sentence is over. */
+    fun hearsItself(languageTag: String): Boolean = localVoice(languageTag) != null
 
     /** Android's own recognizer on this device; [VoiceEngine.Dialog] means there is only the system dialog. */
     val engine: VoiceEngine by lazy { detectEngine(context) }
@@ -94,6 +97,8 @@ class VoiceRecognizer(
         val id = ++session
         main.removeCallbacksAndMessages(null)
         dictation?.close()
+        // Two apps can not listen at once: ours would leave the recognizer only silence.
+        SpeechMic.drop()
         val r = recognizerFor(engine) ?: run {
             emit(VoiceEvent.Start)
             emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
@@ -127,9 +132,9 @@ class VoiceRecognizer(
         emit(VoiceEvent.Start)
         val started = LocalDictation(context.applicationContext, voice, start, Listener(id, start), onLanguage = { if (id == session) language = it }) {
             if (id == session) {
-                Log.w(TAG, "the downloaded voice can't listen here; using the phone's recognizer")
-                localFailed = true
-                begin(start)
+                val again = local.failed(SystemClock.uptimeMillis())
+                if (!again) Log.w(TAG, "the downloaded voice can't listen here; using the phone's recognizer")
+                main.postDelayed({ if (id == session) begin(start) }, if (again) AGAIN_MS else 0L)
             }
         }
         dictation = started
@@ -271,10 +276,12 @@ class VoiceRecognizer(
 
         override fun onResults(results: Bundle?) = current {
             lastConfidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it >= 0f }
+            if (dictation is LocalDictation) local.worked()
             finish(texts(results))
         }
 
         override fun onError(error: Int) = current {
+            if (dictation is LocalDictation && error == SpeechRecognizer.ERROR_NO_MATCH) local.worked()
             val retry = start.reconnectAfter(error, _state.value)
             // A manual stop that ends in "no match" still has whatever was heard.
             if (_state.value.partial.isNotBlank() && voiceErrorOf(error) == VoiceError.NO_MATCH) {
@@ -302,6 +309,9 @@ class VoiceRecognizer(
         private const val TAG = "VoiceRecognizer"
         private const val AUDIO_REPORT_INTERVAL_MS = 10_000L
         private const val MAX_BIASING = 100
+
+        /** Before the downloaded voice is tried again after it failed. */
+        private const val AGAIN_MS = 200L
 
         /** How long to wait after speech ends before using the latest partial. */
         const val FINAL_WAIT_MS = 4_000L
