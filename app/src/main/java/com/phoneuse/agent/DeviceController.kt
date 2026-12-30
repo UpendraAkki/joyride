@@ -37,6 +37,12 @@ interface DeviceController {
 
     /** The screen as pixels for a scroll scan (see [ScreenFrame]); null on a secure screen or where unsupported. */
     suspend fun captureFrame(): ScreenFrame? = null
+
+    /**
+     * A number for what [shot], a picture this gave out, shows of the app: the same for two pictures of a screen where
+     * nothing moved, whatever the clock in the status bar says and whatever was painted on them.
+     */
+    fun look(shot: ByteArray): Int = shot.contentHashCode()
     suspend fun tap(x: Int, y: Int): Boolean
     suspend fun longPress(x: Int, y: Int): Boolean
 

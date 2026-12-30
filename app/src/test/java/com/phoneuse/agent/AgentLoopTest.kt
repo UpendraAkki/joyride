@@ -896,6 +896,20 @@ class AgentLoopTest {
         }
     }
 
+    // On the phone it drew over a drawing app's tools without having seen them, and said the spiral was on the canvas.
+    @Test fun drawingNeedsAPictureFirstAndSaysWhenNothingCameOfIt() = runTest {
+        val draw = turn(call("touch_path", """{"strokes":[[200,1400,600,1500]]}"""))
+        for (moves in listOf(true, false)) {
+            val model = FakeModelClient(listOf(draw, draw, finish()))
+            val dev = FakeDeviceController(listOf(snap)).apply { pictureMoves = moves }
+            rig(model, dev = dev).loop.run(emptyList(), "draw a line", observeFirst = false).toList()
+            assertEquals(1, dev.paths.size)
+            fun said(turn: Int) = model.inputs[turn].filterIsInstance<InputItem.FunctionOutput>().last().output
+            assertTrue(said(1), said(1).startsWith("ERROR: nothing was touched yet"))
+            assertTrue(said(2), said(2).startsWith(if (moves) "OK (the list cannot show" else "OK (no visible change) The picture is the same too"))
+        }
+    }
+
     @Test fun failedFinishIsNotATip() = runTest {
         val model = FakeModelClient(listOf(tap(), turn(call("finish", """{"summary":"못 했어요","success":false}"""))))
         val events = rig(model).loop.run(emptyList(), "t", observeFirst = true).toList()

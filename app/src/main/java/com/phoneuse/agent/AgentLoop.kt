@@ -381,7 +381,7 @@ class AgentLoop(
             deviceUsed = true
             val observed = executor.observe()
             current = observed.screen ?: throw Fail(tr("Error: couldn't read the screen", "오류: 화면을 읽지 못했어요"))
-            look = observed.screenshot?.contentHashCode()
+            look = executor.look(observed.screenshot)
             journal.revisit(0, "start", observed.screen)
             addOutput(InputItem.UserText(observed.output), observed.screen)
             observed.screenshot?.let { addImage(input, it) }
@@ -809,7 +809,7 @@ class AgentLoop(
                     val annotated = annotate(pilotOutput, step, pilotStep, result.screen, from, circling, if (counted) repeats.note() else null)
                     addOutput(InputItem.UserText(PILOT_NOTE + pilotAction + "\n" + annotated), result.screen)
                     result.screenshot?.let { addImage(input, it) }
-                    result.screen?.let { current = it; look = result.screenshot?.contentHashCode() }
+                    result.screen?.let { current = it; look = executor.look(result.screenshot) }
                     addTips(input, result.screen, tipped)
                     watch = executor.takeWatch()
                     continue
@@ -1029,6 +1029,8 @@ class AgentLoop(
                     withActionFacts(onFact) { record -> RouteReplay.run(call, current, routes, executor, recorder, record) }
                 } else if (refusal(call) != null) {
                     ToolResult(refusal(call)!!, current, null, null)
+                } else if (call.name == "touch_path" && look == null) {
+                    executor.pictureFirst() ?: executor.execute(call, current, onFact = onFact)
                 } else {
                     guardPage(call, screenBefore, executor.execute(call, current, onFact = onFact).also { recorder.step(call, screenBefore, it.output) })
                 }
@@ -1041,6 +1043,9 @@ class AgentLoop(
                 }
                 val declinedNow = !declined && UserDeclined.inOutput(result.output)
                 if (declinedNow) declined = true
+                val picture = executor.look(result.screenshot)
+                // Neither the list nor the picture changed: said outright, or it reports a drawing that is not there.
+                val did = if (picture != null && picture == look) result.output.replaceFirst(ToolExecutor.SEE_PICTURE, NOTHING_THERE) else result.output
                 // The user wrote while the run was finishing: it goes on with the new instruction instead.
                 val idleRecheck = result.finishedSummary != null && needIdleFinishCheck()
                 val languageRecheck = !idleRecheck && result.finishedSummary != null &&
@@ -1057,17 +1062,16 @@ class AgentLoop(
                     languageRecheck -> ReplyLanguage.NOTE
                     recheck != null -> recheck
                     overridden -> NOT_FINISHED
-                    declinedNow -> UserDeclined.withNote(result.output, changed = steering.pending())
-                    else -> result.output
+                    declinedNow -> UserDeclined.withNote(did, changed = steering.pending())
+                    else -> did
                 }
                 val circling = call.name in TIP_ACTIONS && repeats.nearlyCircles()
                 val counted = call.name in TIP_ACTIONS && NOT_DONE.none { result.output.startsWith(it) }
                 if (counted) repeats.did(journalAction)
                 input += call
                 val from = screenBefore.takeIf { call.name in LOOP_GUARDED }
-                val picture = result.screenshot?.contentHashCode()
                 // The list alone cannot say so: a like only turns red.
-                val nothing = call.name != "type_text" && NO_CHANGE in result.output.lineSequence().first() && picture != null && picture == look
+                val nothing = call.name != "type_text" && NO_CHANGE in did.lineSequence().first() && picture != null && picture == look
                 val pictureMoved = RepeatGuard.byEye(call) && picture != null && look != null && picture != look
                 val noted = annotate(output, step, journalAction, result.screen, from, circling, if (counted) repeats.note() else null, stepKey, pictureMoved)
                 addOutput(InputItem.FunctionOutput(call.callId, noted), result.screen)
@@ -1550,6 +1554,10 @@ class AgentLoop(
         val IDLE_TOOLS = setOf("finish", PlanModule.NAME, StepNoteModule.NAME)
         /** Outputs of a step that did not do what was asked: the main model reads why and moves next. */
         const val NO_CHANGE = "(no visible change)"
+
+        /** In place of [ToolExecutor.SEE_PICTURE] when the picture is the same as before the step, too. */
+        const val NOTHING_THERE = "$NO_CHANGE The picture is the same too: nothing was drawn, moved or pressed there. That place may be " +
+            "covered, or not part of it. Find the free area in the picture and try there, or say plainly that it did not work."
         val NOT_DONE = listOf("ERROR", "CANCELLED", "NOT RUN", "STOPPED")
         const val FINISH_CHECK_MIN_STEPS = 3
 
