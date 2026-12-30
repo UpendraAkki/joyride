@@ -41,7 +41,9 @@ import com.phoneuse.chat.ChatMessage
 import com.phoneuse.chat.MessageRole
 import com.phoneuse.i18n.tr
 import com.phoneuse.memory.LessonStore
+import com.phoneuse.ui.theme.AppFont
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.pu
 
 /** What can have gone wrong, as the person reads it and as the model does. */
@@ -97,10 +99,10 @@ internal fun FeedbackRow(messages: List<ChatMessage>, reply: ChatMessage) {
                 Thumb(PuIcons.ThumbDown, tr("No, something went wrong", "아니요, 잘못됐어요")) { state = Asked.WRONG }
             }
             Asked.WRONG -> Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(20.dp)).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxWidth().pane(RoundedCornerShape(24.dp)).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(tr("What went wrong?", "무엇이 잘못됐나요?"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text(tr("What went wrong?", "무엇이 잘못됐나요?"), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = c.text)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Wrong.entries.forEach { w ->
                         val on = w in picked
@@ -115,13 +117,13 @@ internal fun FeedbackRow(messages: List<ChatMessage>, reply: ChatMessage) {
                 }
                 BasicTextField(
                     words, { words = it.take(LessonStore.MAX_NOTE) },
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
-                    textStyle = TextStyle(fontSize = 15.sp, color = c.text),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).border(1.dp, c.inputBorder, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 13.dp),
+                    textStyle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, lineHeight = 21.sp, color = c.text),
                     cursorBrush = SolidColor(c.accent),
                     maxLines = 4,
                     decorationBox = { field ->
                         Box {
-                            if (words.isEmpty()) Text(tr("What should I do next time?", "다음엔 어떻게 할까요?"), fontSize = 15.sp, color = c.textSub)
+                            if (words.isEmpty()) Text(tr("What should I do next time?", "다음엔 어떻게 할까요?"), fontSize = 15.sp, lineHeight = 21.sp, color = c.textSub)
                             field()
                         }
                     },
@@ -154,8 +156,8 @@ private fun Button(text: String, primary: Boolean = false, enabled: Boolean = tr
     Text(
         text,
         Modifier.clip(CircleShape).background(if (primary && enabled) c.primary else c.chip)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
-        fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 20.dp, vertical = 13.dp),
+        fontSize = 15.sp, fontWeight = FontWeight.Medium,
         color = if (!enabled) c.textSub else if (primary) c.onPrimary else c.text,
     )
 }

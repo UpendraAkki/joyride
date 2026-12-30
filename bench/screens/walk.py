@@ -501,6 +501,16 @@ def thinking():
     fetch()
     time.sleep(6)
     shot("thinking-end")
+    if find("Message or task", 1):
+        sh("input keyevent BACK")
+        time.sleep(1)
+    shot("feedback-asked")
+    if tap("No, something went wrong", 5):
+        time.sleep(1.2)
+        tap("Kept repeating", 3)
+        time.sleep(0.8)
+        shot("feedback-card")
+        tap("Cancel", 3)
 
 
 def question():
