@@ -103,7 +103,7 @@ impl<'e> Listener<'e> {
             text.push(' ');
         }
         text.push_str(&self.open);
-        text
+        one_mark(&text)
     }
 
     fn take(&mut self, events: Vec<Event>) {
@@ -137,6 +137,20 @@ fn add(text: &mut String, words: &[Word]) {
     }
 }
 
+/// The Indian models end sentences with leftovers after the mark ("కాదు.'.", "है।."): the first mark stays.
+fn one_mark(text: &str) -> String {
+    let word = |w: &str| {
+        let stem = w.trim_end_matches(['.', '।', '\'', '’']);
+        let marks = &w[stem.len()..];
+        match marks.chars().next() {
+            // "..." and "it's'" are not leftovers.
+            Some(first @ ('.' | '।')) if marks.chars().any(|c| c != '.') => format!("{stem}{first}"),
+            _ => w.to_string(),
+        }
+    };
+    text.split(' ').map(word).collect::<Vec<_>>().join(" ")
+}
+
 /// Keeps the calling thread, and the helpers it starts, on the fastest cores: a step split over fast and slow cores
 /// waits for the slow ones. Returns how many there are, 0 when unknown.
 #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -166,4 +180,16 @@ fn pin_to_big_cores() -> usize {
 #[cfg(not(any(target_os = "android", target_os = "linux")))]
 fn pin_to_big_cores() -> usize {
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::one_mark;
+
+    #[test]
+    fn leftovers_after_a_mark_go() {
+        assert_eq!(one_mark("న్యాయం కాదు.'."), "న్యాయం కాదు.");
+        assert_eq!(one_mark("ਹੈ।. నేను.' yes"), "ਹੈ। నేను. yes");
+        assert_eq!(one_mark("Wait... the boys' room, 3.5 है।"), "Wait... the boys' room, 3.5 है।");
+    }
 }

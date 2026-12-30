@@ -25,10 +25,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
+        # Also the few tests of our own code around the engine.
         run: |
           rustup update stable --no-self-update && rustup default stable
           cd native/speech
+          cargo test --lib & tests=$!
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash build-android.sh
+          wait $tests
           cp target/aarch64-linux-android/release/examples/bench bench-android
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
