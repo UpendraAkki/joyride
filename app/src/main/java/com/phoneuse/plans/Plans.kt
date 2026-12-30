@@ -93,6 +93,15 @@ object Plans {
         }
     }
 
+    /**
+     * A task was refused because the free ones are used up. The plans open only in front of someone who is in the app
+     * and has just asked for it: after a routine, or a task spoken over another app, they would lie in wait and come up
+     * out of nowhere at the next start. The reply in the chat has the way on for those.
+     */
+    fun outOfTasks() {
+        if (AppGraph.uiVisible.value) open(Why.USED_UP)
+    }
+
     fun close() {
         val now = _state.value
         if (!now.open) return

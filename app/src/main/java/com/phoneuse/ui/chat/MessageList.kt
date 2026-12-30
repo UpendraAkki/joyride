@@ -161,6 +161,7 @@ fun MessageList(
                     // What just worked can be kept, under its answer: a routine that runs by itself, or a shortcut.
                     if (m != null && m.steps.isNotEmpty() && m.ended == RunEnd.DONE) KeepTaskRow(messages, m)
                     if (m != null && m.steps.isNotEmpty()) FeedbackRow(messages, m)
+                    if (m != null) LastFreeTask(messages, m)
                 }
             }
         }

@@ -180,6 +180,7 @@ internal val arabicStart: Map<String, String> = mapOf(
     "You sign in to Google and tap Copy" to "تسجّل الدخول إلى Google وتنقر «نسخ»",
     "I bring it back here and save it" to "أعود به إلى هنا وأحفظه",
     "One free task left: ask me anything." to "بقيت مهمة مجانية واحدة: اطلب مني أي شيء.",
+    "That was your last free task" to "كانت هذه آخر مهمة مجانية لك",
     "Get my free key" to "احصل على مفتاحي المجاني",
     "I have a key" to "لديّ مفتاح",
     "Maybe later" to "ربما لاحقاً",

@@ -373,6 +373,11 @@ class ChatCompletionsClientTest {
     @Test fun outOfFreeTriesOpensThePlansOnlyWhileTheyAreOnSale() {
         try {
             com.phoneuse.app.HostedPlan.overrideSales(true)
+            // A routine, or a task spoken over another app: nothing opens that would come up at the next start.
+            hostedFailure(402, """{"error":"limit","plan":"trial","used":3,"limit":3,"resets_at":null}""")
+            assertFalse(Plans.state.value.open)
+
+            com.phoneuse.app.AppGraph.uiVisible.value = true
             val e = hostedFailure(402, """{"error":"limit","plan":"trial","used":3,"limit":3,"resets_at":null}""")
             assertEquals(ModelException.HOSTED_TRIAL_OVER, e.code)
             assertTrue(Plans.state.value.open)
@@ -384,6 +389,7 @@ class ChatCompletionsClientTest {
             assertEquals(ModelException.HOSTED_TRIAL_OVER, hostedFailure(402, """{"error":"limit","plan":"trial","used":3,"limit":3}""").code)
             assertFalse(Plans.state.value.open)
         } finally {
+            com.phoneuse.app.AppGraph.uiVisible.value = false
             Plans.close()
             com.phoneuse.app.HostedPlan.overrideSales(null)
         }

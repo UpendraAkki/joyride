@@ -254,7 +254,7 @@ class ChatCompletionsClient(
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
                     val (code, message) = errorOf(response.code, text)
                     // Out of free tasks: the plans. Whoever has one already gets a word in the chat instead.
-                    if (response.code == 402 && code == ModelException.HOSTED_TRIAL_OVER) com.phoneuse.plans.Plans.open(com.phoneuse.stats.Why.USED_UP)
+                    if (response.code == 402 && code == ModelException.HOSTED_TRIAL_OVER) com.phoneuse.plans.Plans.outOfTasks()
                     throw ModelException(response.code, message, retryAfterMs = retryAfterMs(response.header("Retry-After"), text), code = code)
                 }
                 val source = response.body?.source()

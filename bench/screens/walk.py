@@ -878,6 +878,35 @@ def used_up_then_bought():
         shot("key-after-plus")
 
 
+def the_last_free_one():
+    """The third free task: its answer says it was the last, with the way on under it, and nothing opens over it."""
+    new_person(sales="on", used=2)
+    quick_start()
+    before = count("finished")
+    fetch = ask("think long about updates", "last-free", 14)
+    if fetch is None:
+        return
+    if not wait_for("finished", before, 40):
+        problem("the last free task didn't run")
+    fetch()
+    open_app()
+    if not find("That was your last free task", 8):
+        problem("nothing says that it was the last free task")
+    shot("last-free-task")
+    if find("Let's keep going!", 1):
+        return problem("the plans opened over the answer of the last free task")
+    before = count("used up")
+    fetch = ask("check my battery", "one-more", 12)
+    if fetch is None:
+        return
+    if not wait_for("used up", before, 15):
+        problem("a fourth free task was not refused")
+    fetch()
+    if not find("Let's keep going!", 8):
+        problem("asking for one more doesn't open the plans")
+    shot("one-more-plans")
+
+
 def buy_a_pack():
     """Where the pack of tasks is sold, it is what someone out of free tasks sees picked: paid once, and they go on."""
     new_person(sales="on", used=3, pack="on")
@@ -1009,7 +1038,7 @@ PARTS = {
     "looks": (quick_start, stop, settings_pages, small_and_large, first_run_small, speed),
     "sizes": (phones,),
     "wide": (wide_screens,),
-    "buy": (buy_instead_of_a_key, my_plan, used_up_then_bought, bring_back, plans_everywhere, buy_a_pack),
+    "buy": (buy_instead_of_a_key, my_plan, used_up_then_bought, the_last_free_one, bring_back, plans_everywhere, buy_a_pack),
 }
 for part in (install, *(PARTS[PART] if PART else sum(PARTS.values(), ())), crashes):
     scene(part)

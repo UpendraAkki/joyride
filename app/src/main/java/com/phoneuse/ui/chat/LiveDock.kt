@@ -77,7 +77,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.launch
 import com.phoneuse.ui.voice.VoicePackUi
@@ -86,7 +91,6 @@ import com.phoneuse.live.LiveVoice
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.theme.ActionBrush
-import com.phoneuse.ui.theme.ActionInk
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.squeeze
@@ -167,11 +171,9 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
         ),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = DOCK_HEIGHT).padding(start = 12.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().heightIn(min = DOCK_HEIGHT).padding(start = 26.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LiveOrb(on, listening, onEnd = { LiveVoice.turnOff() }, Modifier.packRing(pack.state, Color.White), tick = !on && better.justCame)
-            Spacer(Modifier.width(14.dp))
             AnimatedContent(
                 targetState = line,
                 // Not a live region: a screen reader saying these lines would be heard by the microphone as a task.
@@ -197,6 +199,8 @@ fun LiveDock(onSay: (String) -> Boolean, modifier: Modifier = Modifier) {
                     DockLine.NOTICE -> DockWords(note.substringBefore(". "), note.substringAfter(". ", "").ifBlank { null })
                 }
             }
+            Spacer(Modifier.width(14.dp))
+            LiveOrb(on, listening, onEnd = { LiveVoice.turnOff() }, Modifier.packRing(pack.state, Color.White), tick = !on && better.justCame)
         }
         BetterVoiceButtons(offering, better) { speak() }
         AnimatedVisibility(
@@ -257,34 +261,57 @@ private fun rememberBetterVoice(): BetterVoice {
 
 private const val CAME_MS = 3_200L
 
-/** The blue pill itself, for the dock and the dock at rest. */
+/**
+ * The pill itself, for the dock and the dock at rest: a piece of the first run's night sky, deep where the words are and
+ * brighter toward the voice, behind the same ribbed glass, with light along its top edge. Drawn once and kept: at rest
+ * it costs nothing.
+ */
 @Composable
 private fun Modifier.dockSurface(touch: MutableInteractionSource, better: BetterVoice): Modifier {
     val shape = RoundedCornerShape(DOCK_HEIGHT / 2)
     return fillMaxWidth()
         .squeeze(touch, 0.98f)
-        .shadow(12.dp, shape, ambientColor = DockShade, spotColor = DockShade)
+        .shadow(8.dp, shape, ambientColor = DockShade, spotColor = DockShade)
         .clip(shape)
-        .background(ActionBrush)
-        .drawWithContent {
-            drawContent()
-            val p = better.flight.value
-            if (p >= 1f) return@drawWithContent
+        .drawWithCache {
             val rtl = layoutDirection == LayoutDirection.Rtl
-            val gap = 12.dp.toPx()
-            val orb = ORB.toPx()
-            val wide = size.width * 0.55f
-            val w = wide + (orb - wide) * p
-            val h = 48.dp.toPx() + (orb - 48.dp.toPx()) * p
-            val x0 = if (rtl) gap else size.width - gap - wide
-            val x1 = if (rtl) size.width - gap - orb else gap
-            val top = DOCK_HEIGHT.toPx()
-            val x = x0 + (x1 - x0) * p
-            val y = top + ((top - orb) / 2 - top) * p
-            drawRoundRect(Color.White, Offset(x, y), Size(w, h), CornerRadius(h / 2), alpha = 1f - ((p - 0.8f) * 5f).coerceIn(0f, 1f))
+            val edge = 1.dp.toPx()
+            val sky = Brush.linearGradient(DockSky, Offset(0f, 0f), Offset(size.width, size.height * 0.4f))
+            val rib = 15.dp.toPx()
+            val ribs = (size.width * 0.52f / rib).toInt()
+            val light = Brush.horizontalGradient(listOf(Color.White, Color.Transparent), 0f, rib * 0.7f)
+            val rim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.10f)), endY = minOf(size.height, 60.dp.toPx()))
+            val round = CornerRadius(DOCK_HEIGHT.toPx() / 2 - edge / 2)
+            onDrawWithContent {
+                // The bright side is where the voice is: on the left in Arabic.
+                scale(if (rtl) -1f else 1f, 1f) {
+                    drawRect(sky)
+                    for (i in 1..ribs) {
+                        translate(left = size.width - i * rib) {
+                            drawRect(light, size = Size(rib * 0.7f, size.height), alpha = 0.15f * (1f - (i - 1f) / ribs))
+                        }
+                    }
+                }
+                drawContent()
+                drawRoundRect(rim, Offset(edge / 2, edge / 2), Size(size.width - edge, size.height - edge), round, style = Stroke(edge))
+                val p = better.flight.value
+                if (p < 1f) {
+                    // "Get it" on its way up to become the ring around the voice, both on the same side.
+                    val gap = 12.dp.toPx()
+                    val orb = ORB.toPx()
+                    val wide = size.width * 0.55f
+                    val w = wide + (orb - wide) * p
+                    val h = 48.dp.toPx() + (orb - 48.dp.toPx()) * p
+                    val top = DOCK_HEIGHT.toPx()
+                    val y = top + ((top - orb) / 2 - top) * p
+                    drawRoundRect(Color.White, Offset(if (rtl) gap else size.width - gap - w, y), Size(w, h), CornerRadius(h / 2), alpha = 1f - ((p - 0.6f) * 2.5f).coerceIn(0f, 1f))
+                }
+            }
         }
 }
 
+/** From where the words begin to where the voice is. White reads on all of it. */
+private val DockSky = listOf(Color(0xFF14308F), Color(0xFF1D4BD6), Color(0xFF2F6DF6))
 private val DockShade = Color(0xFF0A2278)
 
 /** "Not now" goes straight on to listening, and is remembered for that language only. */
@@ -341,17 +368,19 @@ fun LiveDockAtRest(onTalk: () -> Unit, modifier: Modifier = Modifier) {
         ),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = DOCK_HEIGHT).padding(start = 12.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().heightIn(min = DOCK_HEIGHT).padding(start = 26.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LiveOrb(on = false, listening = false, onEnd = {}, Modifier.packRing(pack.state, Color.White), tick = better.justCame)
-            Spacer(Modifier.width(14.dp))
-            when {
-                offering -> DockWords(pack.title, pack.detail)
-                pack.percent != null -> DockWords(tr("Tap and talk", "누르고 말하세요"), pack.coming)
-                better.justCame -> DockWords(pack.ready, tr("Tap and talk", "누르고 말하세요"))
-                else -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
+            Box(Modifier.weight(1f)) {
+                when {
+                    offering -> DockWords(pack.title, pack.detail)
+                    pack.percent != null -> DockWords(tr("Tap and talk", "누르고 말하세요"), pack.coming)
+                    better.justCame -> DockWords(pack.ready, tr("Tap and talk", "누르고 말하세요"))
+                    else -> DockWords(tr("Tap and talk", "누르고 말하세요"), tr("I'll do it on your phone", "폰에서 대신 해 드려요"))
+                }
             }
+            Spacer(Modifier.width(14.dp))
+            LiveOrb(on = false, listening = false, onEnd = {}, Modifier.packRing(pack.state, Color.White), tick = better.justCame)
         }
         BetterVoiceButtons(offering, better, onTalk)
     }
@@ -362,8 +391,8 @@ private fun DockWords(title: String, sub: String?) {
     Column {
         Text(
             title,
-            fontSize = 18.sp,
-            lineHeight = 23.sp,
+            fontSize = 19.sp,
+            lineHeight = 24.sp,
             fontWeight = FontWeight.Medium,
             color = Color.White,
             maxLines = if (sub == null) 3 else 2,
@@ -391,8 +420,8 @@ private fun DockButton(text: String, fill: Color, ink: Color, modifier: Modifier
 }
 
 /**
- * The white circle: a microphone that turns into bars. While idle a ring leaves it a few times and then rests, to say
- * where to tap; while listening the rings follow the voice. Rings and bars change only in the draw phase.
+ * The voice, in a round of clear glass: its bars stand still while nobody talks, and follow the voice once it listens.
+ * Rings and bars change only in the draw phase.
  */
 @Composable
 private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit, modifier: Modifier = Modifier, tick: Boolean = false) {
@@ -412,7 +441,8 @@ private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit, modifier
                 }
             }
             .clip(CircleShape)
-            .background(Color.White)
+            .background(Color.White.copy(alpha = 0.18f))
+            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
             .then(
                 if (on) {
                     Modifier
@@ -423,8 +453,8 @@ private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit, modifier
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            PuIcons.Mic, null, tint = DockInk,
-            modifier = Modifier.size(26.dp).graphicsLayer {
+            PuIcons.Wave, null, tint = Color.White,
+            modifier = Modifier.size(28.dp).graphicsLayer {
                 val v = maxOf(live.value, done.value)
                 alpha = (1f - v).coerceIn(0f, 1f)
                 val s = 1f - 0.4f * v
@@ -432,14 +462,14 @@ private fun LiveOrb(on: Boolean, listening: Boolean, onEnd: () -> Unit, modifier
                 scaleY = s
             },
         )
-        Icon(PuIcons.Check, null, tint = ActionInk, modifier = Modifier.size(28.dp).graphicsLayer {
+        Icon(PuIcons.Check, null, tint = Color.White, modifier = Modifier.size(28.dp).graphicsLayer {
             alpha = done.value
             val s = 0.6f + 0.4f * done.value
             scaleX = s
             scaleY = s
         })
         val bars by remember { derivedStateOf { live.value > 0.01f } }
-        if (bars) VoiceBars(level, listening, DockInk, Modifier.fillMaxSize().graphicsLayer { alpha = live.value.coerceIn(0f, 1f) })
+        if (bars) VoiceBars(level, listening, Color.White, Modifier.fillMaxSize().graphicsLayer { alpha = live.value.coerceIn(0f, 1f) })
     }
 }
 
