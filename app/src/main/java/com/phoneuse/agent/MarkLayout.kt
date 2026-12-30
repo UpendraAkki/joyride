@@ -1,5 +1,7 @@
 package com.phoneuse.agent
 
+import com.phoneuse.screen.Bounds
+
 /**
  * Where the Set-of-Mark labels of a marked screenshot go: an outline around each element and a small numbered tag
  * at one of its corners, the first corner whose tag covers no tag already placed. Pure geometry (no Android), so it
