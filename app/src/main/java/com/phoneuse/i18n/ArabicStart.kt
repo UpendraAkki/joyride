@@ -12,6 +12,8 @@ internal val arabicStart: Map<String, String> = mapOf(
     "Waiting for you" to "بانتظارك",
     "From now on, tap the blue button and tell me what you need." to "من الآن، انقر الزر الأزرق وقل لي ما تحتاجه.",
     "A minute or two, only once." to "دقيقة أو دقيقتان، ومرة واحدة فقط.",
+    "When you ask, I read your screen and tap for you. What I read goes to the AI you chose." to "عندما تطلب، أقرأ شاشتك وأنقر نيابةً عنك. ما أقرؤه يذهب إلى الذكاء الاصطناعي الذي اخترته.",
+    "Details" to "التفاصيل",
     "One switch first" to "مفتاح واحد أولاً",
     "Android wants you to turn me on yourself. A minute or two, only once." to "يريد Android أن تشغّلني بنفسك. دقيقة أو دقيقتان، ولمرة واحدة فقط.",
     "One more yes" to "موافقة أخيرة",

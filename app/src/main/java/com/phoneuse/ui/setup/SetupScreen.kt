@@ -847,7 +847,7 @@ private fun SwitchPage(connected: Boolean, request: String, stage: Stage, onLate
         // The whole drawn screen fits between the words and the buttons, with the first lines of what follows in sight.
         // On a small phone the words make way for it: it is what shows what to do.
         val compact = maxHeight < COMPACT
-        val tall = (maxHeight - if (compact) 365.dp else 500.dp).coerceIn(180.dp, 340.dp)
+        val tall = (maxHeight - if (compact) 425.dp else 560.dp).coerceIn(180.dp, 330.dp)
         ControlSteps(
             connected = connected,
             onLater = onLater,
@@ -856,6 +856,7 @@ private fun SwitchPage(connected: Boolean, request: String, stage: Stage, onLate
             cursor = { stage.seconds.floatValue >= WALKED_IN },
             clipHeight = tall,
             compact = compact,
+            brief = true,
             window = Modifier.spot(Spot.WINDOW),
             top = {
                 if (request.isNotEmpty() && !compact) {

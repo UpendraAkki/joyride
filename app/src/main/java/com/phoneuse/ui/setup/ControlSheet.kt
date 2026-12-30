@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -41,18 +44,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -256,6 +265,8 @@ internal fun ControlSteps(
     clipHeight: Dp = 330.dp,
     /** On a small phone: fewer words, so that the drawn steps are seen whole. */
     compact: Boolean = false,
+    /** Whether the button stays in sight while the words scroll: then what is agreed to is said in short right over it. */
+    brief: Boolean = false,
     window: Modifier = Modifier,
     top: @Composable ColumnScope.() -> Unit = {},
     frame: StepFrame = { words, buttons -> Stacked(modifier, words, buttons) },
@@ -296,6 +307,7 @@ internal fun ControlSteps(
     val steps = if (phase == ControlPhase.BLOCKED) Steps.ALLOW else Steps.SWITCH
     val clip = rememberSettingsSteps(steps)
     val clock = seconds?.takeIf { phase == ControlPhase.ASK } ?: rememberSeconds(phase, clip.ends)
+    val told = remember { BringIntoViewRequester() }
     frame(
         {
             top()
@@ -310,14 +322,17 @@ internal fun ControlSteps(
             }
             if (phase == ControlPhase.ASK) {
                 Spacer(Modifier.height(20.dp))
-                Disclosure()
+                Disclosure(Modifier.bringIntoViewRequester(told))
             }
         },
         {
             Swap(phase, "controlButtons") { shown ->
                 when (shown) {
                     ControlPhase.DONE -> return@Swap
-                    ControlPhase.ASK -> BigButton(tr("Agree and open Settings", "동의하고 설정 열기"), ::open)
+                    ControlPhase.ASK -> {
+                        if (brief) InShort(told)
+                        BigButton(tr("Agree and open Settings", "동의하고 설정 열기"), ::open)
+                    }
                     ControlPhase.TRIED, ControlPhase.FREED -> BigButton(tr("Open Settings", "설정 열기"), ::open)
                     ControlPhase.BLOCKED -> BigButton(tr("Open App info", "앱 정보 열기"), {
                         away = true
@@ -396,10 +411,30 @@ internal fun Sub(text: String, modifier: Modifier = Modifier, center: Boolean = 
     Text(text, modifier.fillMaxWidth().padding(top = 8.dp), style = UnderStyle, fontSize = 17.sp, lineHeight = 24.sp, color = pu.textSub, textAlign = if (center) TextAlign.Center else TextAlign.Start)
 }
 
+/** [Disclosure] in two sentences, over the button that agrees to it; a tap goes to the whole of it. */
+@Composable
+private fun InShort(whole: BringIntoViewRequester) {
+    val c = pu
+    val scope = rememberCoroutineScope()
+    val shown = with(LocalDensity.current) { 320.dp.toPx() }
+    Text(
+        buildAnnotatedString {
+            append(tr("When you ask, I read your screen and tap for you. What I read goes to the AI you chose.", "부탁하실 때 화면을 읽고 대신 눌러요. 읽은 내용은 선택한 AI로 보내요."))
+            append(" ")
+            withStyle(SpanStyle(color = c.accentText)) { append(tr("Details", "자세히")) }
+        },
+        Modifier.clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button) { scope.launch { whole.bringIntoView(Rect(0f, 0f, 1f, shown)) } }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        style = UnderStyle, fontSize = 14.sp, lineHeight = 19.sp, color = c.text, textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(6.dp))
+}
+
 /** What control is used for: what is read, when, where it goes, and what always waits for the person. */
 @Composable
-private fun Disclosure() {
-    Column(Modifier.fillMaxWidth().pane(RoundedCornerShape(26.dp)).padding(horizontal = 18.dp, vertical = 5.dp)) {
+private fun Disclosure(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().pane(RoundedCornerShape(26.dp)).padding(horizontal = 18.dp, vertical = 5.dp)) {
         Told(tr("I read the screen and tap for you", "화면을 읽고 대신 눌러요"), tr("With Android's Accessibility service, I read what's on your screen (text, buttons, a screenshot when needed) and tap, type, scroll and open apps for you.", "Android 접근성 서비스로 화면 내용(글자, 버튼, 필요할 때 스크린샷)을 읽고, 대신 누르고 입력하고 스크롤하고 앱을 열어요."))
         Told(tr("Only while I'm working", "일하는 동안에만요"), tr("Only while a task you started, or a routine you set up, is running, and when you ask about the screen you're on or show me how something is done.", "직접 시작한 작업이나 설정한 루틴이 실행되는 동안, 그리고 보고 있는 화면에 대해 묻거나 방법을 보여 줄 때만요."))
         Told(tr("It goes to the AI you chose", "선택한 AI로 보내요"), tr("What I read goes to the AI you chose, to decide each step. It is never sold or used for ads.", "읽은 내용은 각 단계를 정하려고 선택한 AI로 보내요. 팔거나 광고에 쓰지 않아요."))

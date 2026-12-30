@@ -673,6 +673,11 @@ def every_size(sizes):
             for i in range(3):
                 time.sleep(1.6)
                 shot(f"{name}-switch-{i}")
+            if tap("When you ask, I read"):  # What is agreed to is one tap away on every size.
+                time.sleep(1)
+                shot(f"{name}-switch-details")
+                if not find("I read the screen and tap for you", 3):
+                    problem(f"{name}: what control is used for is not shown")
             tap("Not now")
             time.sleep(2.5)
             shot(f"{name}-all-set")
