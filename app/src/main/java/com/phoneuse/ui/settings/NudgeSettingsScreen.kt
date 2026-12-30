@@ -57,7 +57,6 @@ import kotlinx.coroutines.launch
 import com.phoneuse.proactive.NudgeLog
 import com.phoneuse.proactive.NudgeTimes
 import com.phoneuse.proactive.ProactiveSystem
-import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -105,7 +104,7 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         system.changed()
     }
 
-    Column(modifier.fillMaxSize().skyBackdrop().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

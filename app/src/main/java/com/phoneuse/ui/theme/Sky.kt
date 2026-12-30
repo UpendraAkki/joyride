@@ -173,7 +173,10 @@ private fun StillSky(day: () -> Float, ribs: () -> Float, modifier: Modifier) {
     )
 }
 
-/** Fills this element with the app's quiet sky: the same light, still, and pale enough to read on. */
+/**
+ * Fills this element with the app's quiet sky: the same light, still, and pale enough to read on. Only for the root of a
+ * window: its pages are clear and stand on that one sky, so no edge shows where a page begins.
+ */
 @Composable
 fun Modifier.skyBackdrop(): Modifier {
     val c = pu

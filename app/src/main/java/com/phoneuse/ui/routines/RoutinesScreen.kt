@@ -60,7 +60,6 @@ import com.phoneuse.routine.Trigger
 import com.phoneuse.ui.cards.CardButton
 import com.phoneuse.ui.cards.PermissionCardView
 import com.phoneuse.ui.cards.rememberCardActionRunner
-import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -128,7 +127,6 @@ fun RoutinesScreen(
     Column(
         modifier
             .fillMaxSize()
-            .skyBackdrop()
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
     ) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {

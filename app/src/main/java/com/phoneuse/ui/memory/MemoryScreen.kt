@@ -71,7 +71,6 @@ import com.phoneuse.memory.MemoryRanker
 import com.phoneuse.memory.MemoryStore
 import com.phoneuse.memory.MemoryText
 import com.phoneuse.memory.NewMemory
-import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -175,7 +174,6 @@ fun MemoryScreen(
     Column(
         modifier
             .fillMaxSize()
-            .skyBackdrop()
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
     ) {
         if (!wide) {

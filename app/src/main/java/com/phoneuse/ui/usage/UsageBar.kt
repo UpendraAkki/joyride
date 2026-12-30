@@ -101,7 +101,6 @@ fun rememberUsageMeter(): UsageMeter? {
 @Composable
 private fun UsageMeter.color(): Color = when {
     out -> pu.danger
-    low -> pu.money
     else -> pu.accent
 }
 

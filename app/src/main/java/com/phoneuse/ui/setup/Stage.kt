@@ -166,7 +166,8 @@ internal class Panel(val w: Float, val h: Float, private val r: Float, look: Loo
     private val rim = Brush.verticalGradient(listOf(look.rim, look.edge), 0f, 40f)
     private val shadow = softShadow(w, h, r)
     private val round = CornerRadius(r)
-    private val size = Size(w, h)
+    /** Not called size: inside a drawing that would be the whole canvas. */
+    private val whole = Size(w, h)
     private val rimSize = Size(w - 1f, h - 1f)
     private val line = Stroke(1f)
 
@@ -177,7 +178,7 @@ internal class Panel(val w: Float, val h: Float, private val r: Float, look: Loo
             shadow, srcSize = IntSize(shadow.width, shadow.height), dstOffset = IntOffset(-out, -out + FALL),
             dstSize = IntSize(shadow.width * COARSE, shadow.height * COARSE), alpha = alpha,
         )
-        drawRoundRect(fill, size = size, cornerRadius = round, alpha = alpha)
+        drawRoundRect(fill, size = whole, cornerRadius = round, alpha = alpha)
         drawRoundRect(rim, Offset(0.5f, 0.5f), rimSize, round, alpha, line)
     }
 

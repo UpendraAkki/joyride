@@ -67,6 +67,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -143,6 +144,7 @@ import com.phoneuse.ui.usage.rememberUsageMeter
 import com.phoneuse.usage.UsageMeter
 import com.phoneuse.usage.UsageWords
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -427,7 +429,8 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
                 }
             }
             if (page == Page.SWITCH && stage.picked != null) TravellingRequest(stage, label.value)
-            // The cursor, over everything.
+            // The cursor, over everything. While the bot works on this very screen, its working cursor is the only one.
+            val handsOn = page == Page.WORK && rememberHandsOn()
             Spacer(
                 Modifier.fillMaxSize().drawWithCache {
                     val body = pearlPicture(156f * density)
@@ -459,7 +462,7 @@ fun SetupScreen(settings: SettingsStore, onDone: () -> Unit, onTalk: () -> Unit,
                         val open = pose.open
                         pose.open *= lid()
                         // On the switch's page it walks into the drawn settings and goes on there.
-                        val shown = page != Page.SWITCH || u < WALKED_IN
+                        val shown = if (page == Page.WORK) !handsOn else page != Page.SWITCH || u < WALKED_IN
                         if (shown) scale(density, density, Offset.Zero) { drawPearl(body, pose) }
                         pose.open = open
                         if (film != null) with(film) { front(stage.time.floatValue, pose) }
@@ -861,6 +864,14 @@ private fun SwitchPage(connected: Boolean, request: String, stage: Stage, onLate
     }
 }
 
+/** Whether the bot's working cursor, and with it its own Stop, is on the screen now. */
+@Composable
+private fun rememberHandsOn(): Boolean {
+    val on by PhoneUseAccessibilityService.connected.collectAsState()
+    val cursor = remember(on) { PhoneUseAccessibilityService.instance?.overlay?.cursor ?: MutableStateFlow(null) }
+    return cursor.collectAsState().value != null
+}
+
 /** Seen for a moment before the bot opens another app, and again by someone who comes back to look. */
 @Composable
 private fun WorkPage(task: String) {
@@ -868,13 +879,14 @@ private fun WorkPage(task: String) {
     val steps by runner.liveSteps.collectAsState()
     val card by runner.chatGate.card.collectAsState()
     val question = card
+    val handsOn = rememberHandsOn()
     PageFrame(
         bottom = true,
         buttons = {
             // The same near-black pill as over other apps: what is being done, and Stop.
             val shape = RoundedCornerShape(30.dp)
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(BubbleInk).heightIn(min = 60.dp).padding(start = 22.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(bottom = 6.dp).alpha(if (handsOn) 0f else 1f).clip(shape).background(BubbleInk).heightIn(min = 60.dp).padding(start = 22.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedContent(

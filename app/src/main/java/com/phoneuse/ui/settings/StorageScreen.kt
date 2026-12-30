@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.tr
 import com.phoneuse.memory.AppRoute
-import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuIcons
@@ -87,7 +86,7 @@ fun StorageScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
     val total = slices.sumOf { it.bytes }.coerceAtLeast(1)
 
-    Column(modifier.fillMaxSize().skyBackdrop().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -266,15 +265,15 @@ private suspend fun measure(context: Context): List<Slice> {
     val routes = runCatching { AppGraph.memories.allRoutes() }.getOrDefault(emptyList())
     val routeBytes = routes.sumOf { (it.actions.length + it.outline.length + it.task.length).toLong() }
     return listOf(
-        Slice("chats", tr("Chats and memory", "대화와 기억"), tr("Your conversations, what I remember, app tips", "대화, 기억, 앱 사용 팁"), (dbs.bytes() - routeBytes).coerceAtLeast(0), Color(0xFF347AFF), null),
+        Slice("chats", tr("Chats and memory", "대화와 기억"), tr("Your conversations, what I remember, app tips", "대화, 기억, 앱 사용 팁"), (dbs.bytes() - routeBytes).coerceAtLeast(0), Color(0xFF2C6BF2), null),
         Slice("routes", tr("Shortcuts", "바로 하기"), tr("${routes.size} learned tasks", "배운 작업 ${routes.size}개"), routeBytes, Color(0xFF14BD79)) { deleteShortcuts(context) },
-        Slice("attachments", tr("Attachments", "첨부"), tr("Photos and files you sent", "보낸 사진과 파일"), attachments.bytes(), Color(0xFFFE6A20)) {
+        Slice("attachments", tr("Attachments", "첨부"), tr("Photos and files you sent", "보낸 사진과 파일"), attachments.bytes(), Color(0xFF7FA8FF)) {
             withContext(Dispatchers.IO) { attachments.listFiles()?.forEach { it.deleteRecursively() } }
         },
         Slice("maps", tr("Map tiles", "지도"), tr("Downloaded again when a map needs them", "지도가 필요할 때 다시 받아요"), maps.bytes(), Color(0xFF5C4CDB)) {
             withContext(Dispatchers.IO) { maps.deleteRecursively() }
         },
-        Slice("cache", tr("Other cache", "기타 캐시"), tr("Temporary files", "임시 파일"), otherCache, Color(0xFFA1A1A6)) {
+        Slice("cache", tr("Other cache", "기타 캐시"), tr("Temporary files", "임시 파일"), otherCache, Color(0xFF9CA7BC)) {
             withContext(Dispatchers.IO) { cache.listFiles()?.filter { it.name != "osmdroid" }?.forEach { it.deleteRecursively() } }
         },
     ).sortedByDescending { it.bytes }

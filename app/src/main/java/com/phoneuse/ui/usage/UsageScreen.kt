@@ -48,7 +48,6 @@ import com.phoneuse.app.AuthMode
 import com.phoneuse.app.KeySetup
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.auth.PlanConfig
-import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
@@ -122,7 +121,6 @@ fun UsageScreen(
     Column(
         modifier
             .fillMaxSize()
-            .skyBackdrop()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
     ) {
         Row(

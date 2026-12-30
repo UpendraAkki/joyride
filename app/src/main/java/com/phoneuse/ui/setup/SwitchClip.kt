@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -80,6 +81,9 @@ internal class SettingsSteps(measurer: TextMeasurer, private val look: Look, val
     private val taps = if (steps == Steps.SWITCH) f(1.5f, 2.75f, 4.25f) else f(1.35f, 2.85f)
     private val spot = FloatArray(2)
 
+    /** Each step with its number; what comes after the last tap has none. */
+    val lines: List<String> = captions.mapIndexed { i, step -> if (i < captions.lastIndex) "${i + 1}. ${step.second}" else step.second }
+
     /** The moment shown [seconds] after its page came: three rounds, and then it rests on the last step. */
     fun moment(seconds: Float, still: Boolean): Float {
         val v = (seconds - .5f).coerceAtLeast(0f)
@@ -127,7 +131,14 @@ internal class SettingsSteps(measurer: TextMeasurer, private val look: Look, val
         words(w.of(note, 14f, 19f, 400), 86f, y + 40f, look.pageGrey)
     }
 
-    private fun DrawScope.heading(text: String) = words(w.of(text, 28f, 34f, 400, fit = 270f), 24f, 66f, look.pageInk)
+    /** The top of a settings screen as everyone knows it: the way back, and what the screen is. */
+    private fun DrawScope.heading(text: String) {
+        val ink = look.pageInk
+        drawLine(ink, Offset(26f, 36f), Offset(44f, 36f), 2.2f, StrokeCap.Round)
+        drawLine(ink, Offset(26f, 36f), Offset(34f, 28f), 2.2f, StrokeCap.Round)
+        drawLine(ink, Offset(26f, 36f), Offset(34f, 44f), 2.2f, StrokeCap.Round)
+        words(w.of(text, 28f, 34f, 400, fit = 270f), 24f, 66f, ink)
+    }
 
     private fun DrawScope.switch(v: Float) {
         val isOn = part(v, 4.35f, .22f) * (1f - part(v, 7.4f, .1f))
@@ -214,7 +225,7 @@ internal fun StepsClip(clip: SettingsSteps, seconds: () -> Float, still: Boolean
                 (slideInVertically(glide) { it } + fadeIn(Motion.fade())) togetherWith (slideOutVertically(glide) { -it } + fadeOut(Motion.fadeOut())) using SizeTransform(clip = true)
             },
             label = "stepCaption",
-        ) { n -> Text(clip.captions[n].second, Modifier.fillMaxWidth(), fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = c.text) }
+        ) { n -> Text(clip.lines[n], Modifier.fillMaxWidth(), fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = c.text) }
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = maxHeight), contentAlignment = Alignment.TopCenter) {
             // The whole screen, always: where there is less room it is smaller, never cut.

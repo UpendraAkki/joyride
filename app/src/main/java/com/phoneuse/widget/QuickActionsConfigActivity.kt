@@ -52,6 +52,9 @@ import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.isDark
+import com.phoneuse.ui.theme.pane
+import com.phoneuse.ui.theme.skyBackdrop
+import com.phoneuse.ui.theme.DisplayStyle
 import com.phoneuse.ui.theme.pu
 
 /**
@@ -107,15 +110,15 @@ class QuickActionsConfigActivity : ComponentActivity() {
 private fun Editor(initial: List<QuickTile>, custom: Boolean, onSave: (List<QuickTile>) -> Unit, onReset: () -> Unit) {
     val c = pu
     val tiles = remember { mutableStateListOf<QuickTile>().apply { addAll(initial) } }
-    Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().imePadding().padding(16.dp)) {
-        Text(tr("Quick actions", "빠른 실행"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+    Column(Modifier.fillMaxSize().skyBackdrop().safeDrawingPadding().imePadding().padding(16.dp)) {
+        Text(tr("Quick actions", "빠른 실행"), color = c.text, style = DisplayStyle, fontSize = 28.sp, lineHeight = 33.sp)
         Spacer(Modifier.height(4.dp))
         Text(
             tr(
                 "Each tile sends its prompt as a new task. Sends, payments and deletions still ask you first.",
                 "타일을 누르면 그 문장으로 새 작업을 시작해요. 보내기·결제·삭제는 그래도 먼저 확인해요.",
             ),
-            color = c.textSub, fontSize = 13.sp,
+            color = c.textSub, fontSize = 15.sp, lineHeight = 21.sp,
         )
         Spacer(Modifier.height(12.dp))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -129,7 +132,7 @@ private fun Editor(initial: List<QuickTile>, custom: Boolean, onSave: (List<Quic
             if (tiles.size < QuickTiles.MAX_TILES) {
                 item {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(16.dp))
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(24.dp))
                             .clickable { tiles.add(QuickTile("", "", TileIcon.SPARK)) }.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -152,7 +155,7 @@ private fun Editor(initial: List<QuickTile>, custom: Boolean, onSave: (List<Quic
 @Composable
 private fun TileEditor(tile: QuickTile, onChange: (QuickTile) -> Unit, onRemove: () -> Unit) {
     val c = pu
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(16.dp)).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().pane(RoundedCornerShape(24.dp)).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Field(tile.label, tr("Label", "이름"), QuickTiles.LABEL_CHARS, Modifier.weight(1f), bold = true) { onChange(tile.copy(label = it)) }
             IconBtn(PuIcons.Trash, tr("Remove", "삭제"), onRemove, tint = c.textSub)

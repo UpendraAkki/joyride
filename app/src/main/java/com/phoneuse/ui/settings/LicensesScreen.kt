@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.R
 import com.phoneuse.i18n.tr
-import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
@@ -65,7 +64,7 @@ internal fun LicensesPage(onBack: () -> Unit, modifier: Modifier) {
     }
     var opened by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier.fillMaxSize().skyBackdrop()) {
+    Column(modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

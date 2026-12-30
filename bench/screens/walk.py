@@ -625,9 +625,19 @@ SIZES = (
 )
 
 
-def every_size():
-    """The first run and the main pages on every shape of screen, in the light and the dark."""
-    for name, size, density, night, turned in SIZES:
+def phones():
+    """Every shape of phone, in the light and the dark."""
+    every_size(SIZES[:4])
+
+
+def wide_screens():
+    """Foldables and tablets."""
+    every_size(SIZES[4:])
+
+
+def every_size(sizes):
+    """The first run and the main pages on each of [sizes]."""
+    for name, size, density, night, turned in sizes:
         say(f"--- {name}")
         sh("settings delete secure enabled_accessibility_services")
         sh(f"pm clear {APP}")
@@ -979,7 +989,8 @@ PARTS = {
     "first": (first_run, first_task, all_set, home),
     "work": (quick_start, thinking, question, approval, used_up),
     "looks": (quick_start, stop, settings_pages, small_and_large, first_run_small, speed),
-    "sizes": (every_size,),
+    "sizes": (phones,),
+    "wide": (wide_screens,),
     "buy": (buy_instead_of_a_key, my_plan, used_up_then_bought, bring_back, plans_everywhere, buy_a_pack),
 }
 for part in (install, *(PARTS[PART] if PART else sum(PARTS.values(), ())), crashes):

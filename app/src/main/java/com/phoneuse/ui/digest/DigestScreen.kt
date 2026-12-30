@@ -67,7 +67,6 @@ import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.settings.PermissionKey
 import com.phoneuse.ui.settings.Permissions
 import com.phoneuse.ui.setup.NotificationGate
-import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
@@ -159,7 +158,6 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
     Column(
         modifier
             .fillMaxSize()
-            .skyBackdrop()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
     ) {
         Row(

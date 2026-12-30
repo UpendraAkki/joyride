@@ -224,7 +224,7 @@ internal val DEMOS get() = listOf(
             "Why is my phone slow? Look at storage and battery in Settings, find the cause, and give me the three safest things to clear and how much each frees up. Don't delete anything.",
             "폰이 왜 느릴까? 설정에서 저장공간과 배터리를 보고 원인을 찾아서, 가장 안전하게 지울 수 있는 3가지와 각각 얼마나 확보되는지 알려줘. 아무것도 지우지는 마.",
         ),
-        { PuIcons.Phone },
+        { PuIcons.Screen },
         note = tr("Checks storage and battery, finds the cause", "저장공간과 배터리를 보고 원인을 찾아요"),
         counted = Task.SLOW_PHONE,
     ),

@@ -111,7 +111,6 @@ import com.phoneuse.stats.Why
 import com.phoneuse.ui.chat.modelDisplayName
 import com.phoneuse.ui.setup.ControlGate
 import com.phoneuse.ui.setup.NotificationGate
-import com.phoneuse.ui.theme.skyBackdrop
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
@@ -262,7 +261,7 @@ fun SettingsScreen(
     val ahead = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     AnimatedContent(
         page,
-        modifier.fillMaxSize().skyBackdrop(),
+        modifier.fillMaxSize(),
         transitionSpec = {
             val way = if (targetState != SettingsPage.MAIN) ahead else -ahead
             val glide = Motion.page(IntOffset.VisibilityThreshold)
@@ -1483,8 +1482,9 @@ private fun SwitchRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, color = c.text)
-            Text(sub, fontSize = 12.5.sp, color = c.textSub)
+            Text(sub, fontSize = 12.5.sp, lineHeight = 17.5.sp, color = c.textSub)
         }
+        Spacer(Modifier.width(14.dp))
         PuSwitch(checked, onChange, title, enabled = enabled)
     }
 }
