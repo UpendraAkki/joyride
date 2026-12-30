@@ -57,8 +57,13 @@ Arabic; Android fills those in from the phone's own fonts.
 
 - The other screens in this look: pick a first task, one switch, watch, done.
 - Turning on the setting: a few seconds, filmed on the user's phone while they do the taps, nothing private in frame.
-  Other brands need a drawn version.
-- The better-voice offer on the mic button: offer, downloading, ready, stopped, not now.
+  Other brands need a drawn version. Accessibility was last seen on, so the user turns it off right before recording.
+- The better-voice offer on the mic button: offer, downloading, ready, stopped, not now. It comes once per language, so
+  it names the language and its size ("Telugu", about 39 MB). For a language whose voice is not on the phone, the mic
+  first says "That sounded like Telugu. Tap the mic again", and the next tap shows the offer. "Not now" must therefore
+  count for that language only; check that it does when building.
+  Code: `VoicePackUi.tag`, `VoicePacks.packFor(tag)?.language`, `VoicePacks.nameOf(code)`, `VoicePacks.megabytes(tag)`.
+  Merge `feat/combined-app` (c9dfa8d or later) before editing `LiveDock.kt` and `VoicePackUi.kt`.
 
 ## To agree first
 
