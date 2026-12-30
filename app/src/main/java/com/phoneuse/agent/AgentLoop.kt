@@ -1126,12 +1126,7 @@ class AgentLoop(
                         // Placed on a fresh read: the screen may have moved since the model saw it.
                         current?.let { executor.livePoint(it, result.pointElement ?: named, result.pointBox) }
                     }
-                    val shown = when (result.picture) {
-                        ResultPicture.NONE -> null
-                        ResultPicture.PART -> executor.resultPicture(point)
-                        ResultPicture.SCREEN -> executor.resultPicture(null)
-                    }
-                    emit(AgentEvent.Finished(confirmedOr(summary), stayHonoured, result.followUp, end, point, shown))
+                    finishWith(result.picture, AgentEvent.Finished(confirmedOr(summary), stayHonoured, result.followUp, end, point))
                     return
                 }
             }
@@ -1145,6 +1140,16 @@ class AgentLoop(
             watch = executor.takeWatch()
             reportTimings()
         }
+    }
+
+    /** The last event of a run, with the picture its reply shows. Out of [loop], which is at the size a method may have. */
+    private suspend fun FlowCollector<AgentEvent>.finishWith(picture: ResultPicture, finished: AgentEvent.Finished) {
+        val shown = when (picture) {
+            ResultPicture.NONE -> null
+            ResultPicture.PART -> executor.resultPicture(finished.point)
+            ResultPicture.SCREEN -> executor.resultPicture(null)
+        }
+        emit(if (shown == null) finished else finished.copy(picture = shown))
     }
 
     /**
