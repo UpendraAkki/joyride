@@ -29,7 +29,7 @@ Each thing shown is in the app's README or CHANGELOG. "Before every flight" is a
 | Screen | What happens |
 |---|---|
 | Pick one | Three free tasks, the same as the app has now. The one tapped becomes the request and travels along. |
-| One switch first | A drawn phone shows the steps: the camera follows the cursor to the row, the switch, then Allow. 7.6 s a round, two rounds, then it rests. The full Accessibility text stays, each part under a short heading. |
+| One switch first | One whole settings screen, drawn at normal size and standing still; only the cursor moves, to the row, the switch, then Allow, each step with its number. 7.6 s a round, two rounds, then it rests. The full Accessibility text stays, each part under a short heading. |
 | Android's own screens | The person taps these. Drawn plainly here; the real ones differ by brand. |
 | One more yes | Website copies only, after Android refuses: three dots, Allow restricted settings. |
 | Working, Done | The bot does the task, then shows one large number and what it found. The numbers here are samples. |
@@ -88,7 +88,7 @@ Arabic; Android fills those in from the phone's own fonts.
 - The prototype already works this way: the sky is drawn at 96x208, 20 times a second at most, and only the cheap ribs run
   at full size. Panels are plain tints with no live blur, because the sky behind is already soft. While Android's screens
   or a task cover the sky, it is not drawn at all.
-- Not measured on a phone yet. If the sky costs too much there, it holds still while the camera moves.
+- Not measured on a phone yet. If the sky costs too much there, it holds still while the cards move.
 - Target: under 200 KB added to the release APK, font included.
 
 ## Next, after the yes
@@ -101,7 +101,12 @@ Arabic; Android fills those in from the phone's own fonts.
   Code: `VoicePackUi.tag`, `VoicePacks.packFor(tag)?.language`, `VoicePacks.nameOf(code)`, `VoicePacks.megabytes(tag)`.
   Merge `feat/combined-app` (c9dfa8d or later) before editing `LiveDock.kt` and `VoicePackUi.kt`.
 
-## To agree first
+## Built
 
-- `MainActivity.kt`: stop showing `SiteOnboarding` before `SetupScreen`.
-- `SettingsStore.kt`: one "intro seen" flag.
+- The first run (`ui/setup/`), and the same look across the whole app: one sky behind every page, glass cards, the
+  near-black pill, blue switches, the cards and the edge glow over other apps, the paywall, widgets.
+- Agreed and done: `MainActivity.kt` no longer shows `SiteOnboarding` before `SetupScreen`; `SettingsStore.kt` has
+  `introSeen`, so the demo plays on the very first open only.
+- After the user saw the zooming settings steps: "too zoomed in". They are now a whole, still screen. The prototype
+  still shows the old close-ups.
+- Size: +138 KB for a phone's APK (13,979,471 to 14,117,747 bytes), under the 200 KB limit.
