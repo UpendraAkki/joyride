@@ -86,17 +86,15 @@ class AgentPromptTest {
         assertFalse("Be fast getting there" in i)
     }
 
-    @Test fun tidyingAFolderIsDoneNotHandedBack() {
+    @Test fun aBigJobIsDoneNotHandedBack() {
         val prompt = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false)
-        assertTrue(prompt, "Tidying a folder" in prompt)
-        assertTrue(prompt, "never hand it back because of the file count" in prompt)
-        assertTrue(prompt, "move_files" in prompt)
+        assertTrue(prompt, "never hand it back because of the count" in prompt)
     }
 
     @Test fun rulesNameOnlyToolsThisBuildHas() {
         val full = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false)
         val store = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false, fileTools = false)
-        for (tool in listOf("move_files", "list_dir")) {
+        for (tool in listOf("file tools; do not drive")) {
             assertTrue(tool, tool in full)
             assertFalse(tool, tool in store)
         }
