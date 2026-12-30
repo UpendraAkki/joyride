@@ -25,6 +25,10 @@ internal class LanguagePick(start: String, private val chosen: List<String>, lik
     var settled = false
         private set
 
+    /** The words so far are worth showing: they are in the likeliest language, though it may still turn out another. */
+    var shows = false
+        private set
+
     /** Known, and not just assumed. */
     var sure = false
         private set
@@ -43,7 +47,10 @@ internal class LanguagePick(start: String, private val chosen: List<String>, lik
     fun hear(heard: String?, samples: Int): String? {
         tries++
         next = if (tries < EVERY.size) samples + EVERY[tries] else Int.MAX_VALUE
-        if (next == Int.MAX_VALUE) settled = true
+        if (next == Int.MAX_VALUE) {
+            settled = true
+            shows = true
+        }
         return decide(heard, last = false)
     }
 
@@ -75,19 +82,27 @@ internal class LanguagePick(start: String, private val chosen: List<String>, lik
             return go(guesses.filterKeys { it.pack == group.key }.maxBy { it.value }.key.language, true)
         }
         val (code, score) = theirs.maxByOrNull { it.value } ?: return null
-        val clear = score / known >= SURE && new <= known
+        // The first half second alone is easily mistaken.
+        val clear = score / known >= (if (seconds < EARLY_SECONDS) SURE_EARLY else SURE) && new <= known
+        if (code == language && new <= known) shows = true
         return if (clear || last) go(code, clear) else null
     }
 
     private fun go(code: String, clear: Boolean): String? {
         sure = clear
         settled = true
+        shows = true
         return if (code == language) null else code.also { language = it }
     }
 
     private companion object {
-        /** When it asks, in samples after speech began and then after each try: about 1, 2, 3 and 5 seconds. */
-        val EVERY = intArrayOf(17_600, 16_000, 16_000, 32_000)
+        /**
+         * When it asks, in samples after speech began and then after each try: from about half a second on, twice a
+         * second, and once more after five. Asking takes a middling phone 10 to 60 ms.
+         */
+        val EVERY = intArrayOf(9_600, 8_000, 8_000, 8_000, 8_000, 8_000, 32_000)
+        const val EARLY_SECONDS = 1f
+        const val SURE_EARLY = 0.97f
         const val ENGLISH = 2f
         const val SURE = 0.92f
 

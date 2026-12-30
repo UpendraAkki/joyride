@@ -121,7 +121,7 @@ jobs:
           wait $fetching; wait
           bin=native/speech/target/release/examples
           mkdir out
-          for d in langs/*/; do l=$(basename "$d"); $bin/lid tinylid.bin silero_vad.onnx "$d" > "out/lid-$l.tsv" 2> "out/lid-$l.log"; done
+          ls langs | xargs -P 2 -I L sh -c "$bin/lid tinylid.bin silero_vad.onnx langs/L > out/lid-L.tsv 2> out/lid-L.log"
           hear() { $bin/bench "$1.tzf" silero_vad.onnx "$2" "langs/$2" > "out/heard-$2.tsv" 2> "out/heard-$2.log"; python3 native/speech/bench/cer.py "langs/$2/ref.tsv" "out/heard-$2.tsv" > "out/score-$2.txt"; }
           (hear ta-te-kn-ml te; hear ta-te-kn-ml ta; hear ta-te-kn-ml kn; hear ta-te-kn-ml ml) &
           (hear hi-mr-ur hi; hear hi-mr-ur mr; hear hi-mr-ur ur; hear bn bn; hear gu-bn-pa-si-or-as gu; hear gu-bn-pa-si-or-as pa) &

@@ -24,6 +24,9 @@ import okhttp3.Request
 /** One downloadable speech model: [bytes] to download, checked against [sha256], for [languages]. */
 data class VoicePack(val name: String, val bytes: Long, val sha256: String, private val languages: String) {
     val codes: List<String> = languages.split(' ')
+
+    /** It hears that a sentence is not finished yet, by its sound ([EndOfTalk]). */
+    val hearsUnfinished get() = name == "en-ru-uk" || name == "en-es-it-pt"
 }
 
 /** Where a language's model stands, as the mic draws it. */
@@ -277,6 +280,13 @@ object VoicePacks {
         SpeechThread.forget(pack)
         model(pack).delete()
         part("${pack.name}.tzf.gz").delete()
+    }
+
+    /** Two voices (about 100 MB each) can stay in this phone's memory. */
+    fun roomForTwo(): Boolean {
+        val memory = android.app.ActivityManager.MemoryInfo()
+        app.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(memory)
+        return memory.totalMem >= 5_000_000_000
     }
 
     fun model(pack: VoicePack) = File(folder(), "${pack.name}.tzf")

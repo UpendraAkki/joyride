@@ -68,8 +68,20 @@ class LanguagePickTest {
     @Test fun wordsShowEvenWhenItNeverGetsClear() {
         val p = pick()
         var at = 0
-        repeat(4) { at += 40_000; p.hear("2.0 en=0.1 de=0.4 nl=0.3", at) }
-        assertTrue(p.settled)
+        repeat(7) { at += 40_000; p.hear("2.0 en=0.1 de=0.4 nl=0.3", at) }
+        assertTrue(p.settled && p.shows)
         assertFalse(p.sure)
+    }
+
+    @Test fun wordsShowAsSoonAsTheLanguageLooksRight() {
+        val p = pick(likely = setOf("en", "te"))
+        assertNull(p.hear("0.6 en=0.3 te=0.1", 10_000))
+        assertTrue(p.shows)
+        assertFalse(p.sure)
+        // It turns out to be Telugu after all.
+        assertEquals("te", p.hear("1.1 te=0.8 en=0.01", 18_000))
+        val other = pick()
+        other.hear("0.6 te=0.6 en=0.01", 10_000)
+        assertFalse(other.shows)
     }
 }
