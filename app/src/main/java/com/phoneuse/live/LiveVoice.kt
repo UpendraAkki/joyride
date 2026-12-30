@@ -597,7 +597,8 @@ object LiveVoice {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.START
-            maxWidth = dp(230f)
+            // Always as wide: End would move from under the finger with every word.
+            setWidth(dp(230f))
             setPadding(dp(8f), dp(9f), dp(14f), dp(9f))
             setOnClickListener { talkNow() }
         }

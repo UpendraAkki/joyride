@@ -104,15 +104,15 @@ internal object DrawSurface {
             return hits >= STRIP_SHARE * all
         }
         var box = from
-        // Whole cells first, then the last pixels up to the edge.
+        // Whole cells first, each of them up to its far side, then the last pixels up to the edge.
         for (by in intArrayOf(CELL, 1)) {
             var more = true
             while (more) {
                 more = false
-                if (same(Bounds(box.left - by, box.top, box.left, box.bottom))) { box = box.copy(left = box.left - by); more = true }
-                if (same(Bounds(box.right, box.top, box.right + by, box.bottom))) { box = box.copy(right = box.right + by); more = true }
-                if (same(Bounds(box.left, box.top - by, box.right, box.top))) { box = box.copy(top = box.top - by); more = true }
-                if (same(Bounds(box.left, box.bottom, box.right, box.bottom + by))) { box = box.copy(bottom = box.bottom + by); more = true }
+                if (same(Bounds(box.left - by, box.top, box.left, box.bottom)) && same(Bounds(box.left - by, box.top, box.left - by + 1, box.bottom))) { box = box.copy(left = box.left - by); more = true }
+                if (same(Bounds(box.right, box.top, box.right + by, box.bottom)) && same(Bounds(box.right + by - 1, box.top, box.right + by, box.bottom))) { box = box.copy(right = box.right + by); more = true }
+                if (same(Bounds(box.left, box.top - by, box.right, box.top)) && same(Bounds(box.left, box.top - by, box.right, box.top - by + 1))) { box = box.copy(top = box.top - by); more = true }
+                if (same(Bounds(box.left, box.bottom, box.right, box.bottom + by)) && same(Bounds(box.left, box.bottom + by - 1, box.right, box.bottom + by))) { box = box.copy(bottom = box.bottom + by); more = true }
             }
         }
         return box
