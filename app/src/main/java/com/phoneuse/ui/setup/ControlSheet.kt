@@ -69,6 +69,7 @@ import com.phoneuse.stats.Via
 import com.phoneuse.ui.MainActivity
 import com.phoneuse.ui.theme.BigButton
 import com.phoneuse.ui.theme.DisplayStyle
+import com.phoneuse.ui.theme.UnderStyle
 import com.phoneuse.ui.theme.Motion
 import com.phoneuse.ui.theme.TextLink
 import com.phoneuse.ui.theme.pane
@@ -253,6 +254,8 @@ internal fun ControlSteps(
     seconds: (() -> Float)? = null,
     cursor: () -> Boolean = { true },
     clipHeight: Dp = 330.dp,
+    /** On a small phone: fewer words, so that the drawn steps are seen whole. */
+    compact: Boolean = false,
     window: Modifier = Modifier,
     top: @Composable ColumnScope.() -> Unit = {},
     frame: StepFrame = { words, buttons -> Stacked(modifier, words, buttons) },
@@ -298,11 +301,11 @@ internal fun ControlSteps(
             top()
             Swap(phase, "controlWords") { shown ->
                 val (title, line) = controlWords(shown)
-                Headline(title)
-                Sub(line)
+                Headline(title, size = if (compact) 30 else 34)
+                Sub(if (compact && shown == ControlPhase.ASK) tr("A minute or two, only once.", "1~2분이면 되고, 한 번만 하면 돼요.") else line)
             }
             if (phase != ControlPhase.DONE) {
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
                 StepsClip(clip, clock, still, { phase != ControlPhase.ASK || cursor() }, clipHeight, window = window)
             }
             if (phase == ControlPhase.ASK) {
@@ -384,13 +387,13 @@ private fun lifecycleOf(context: Context): androidx.lifecycle.LifecycleOwner? {
 }
 
 @Composable
-internal fun Headline(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
-    Text(text, modifier.fillMaxWidth().semantics { heading() }, style = DisplayStyle, fontSize = 34.sp, lineHeight = 39.sp, color = pu.text, textAlign = if (center) TextAlign.Center else TextAlign.Start)
+internal fun Headline(text: String, modifier: Modifier = Modifier, center: Boolean = false, size: Int = 34) {
+    Text(text, modifier.fillMaxWidth().semantics { heading() }, style = DisplayStyle, fontSize = size.sp, lineHeight = (size * 1.15f).sp, color = pu.text, textAlign = if (center) TextAlign.Center else TextAlign.Start)
 }
 
 @Composable
 internal fun Sub(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
-    Text(text, modifier.fillMaxWidth().padding(top = 8.dp), fontSize = 17.sp, lineHeight = 24.sp, color = pu.textSub, textAlign = if (center) TextAlign.Center else TextAlign.Start)
+    Text(text, modifier.fillMaxWidth().padding(top = 8.dp), style = UnderStyle, fontSize = 17.sp, lineHeight = 24.sp, color = pu.textSub, textAlign = if (center) TextAlign.Center else TextAlign.Start)
 }
 
 /** What control is used for: what is read, when, where it goes, and what always waits for the person. */

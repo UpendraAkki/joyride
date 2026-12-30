@@ -203,7 +203,7 @@ private fun ToolTile(tool: DrawerTool, modifier: Modifier = Modifier) {
             Spacer(Modifier.weight(1f))
             if (tool.count > 0) Text("${tool.count}", style = MonoStyle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
         }
-        Text(tool.label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tool.label, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

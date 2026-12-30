@@ -210,19 +210,19 @@ fun RoutinesScreen(
 @Composable
 private fun SentenceBox(value: String, onChange: (String) -> Unit, onMake: () -> Unit) {
     val c = pu
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(26.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .padding(bottom = 6.dp)
             .clip(shape)
             .background(c.surface)
-            .border(1.5.dp, c.primary, shape)
-            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .border(1.dp, c.inputBorder, shape)
+            .padding(start = 18.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(tr("e.g. Silence my phone when I get to work", "예: 회사 도착하면 무음으로"), fontSize = 15.5.sp, color = c.textSub)
+        Box(Modifier.weight(1f).padding(end = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(tr("e.g. Silence my phone when I get to work", "예: 회사 도착하면 무음으로"), fontSize = 15.5.sp, lineHeight = 21.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = c.textSub)
             androidx.compose.foundation.text.BasicTextField(
                 value,
                 onChange,
@@ -234,14 +234,14 @@ private fun SentenceBox(value: String, onChange: (String) -> Unit, onMake: () ->
         }
         Box(
             Modifier
-                .height(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .height(42.dp)
+                .clip(RoundedCornerShape(21.dp))
                 .background(c.primary)
                 .clickable(role = Role.Button, onClick = onMake)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 18.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(tr("Create", "만들기"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.onPrimary)
+            Text(tr("Create", "만들기"), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = c.onPrimary)
         }
     }
 }

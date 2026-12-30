@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -199,7 +200,10 @@ val AppFont: FontFamily = FontFamily(
 val CodeFont: FontFamily = FontFamily.Monospace
 
 /** A big friendly headline: "Hey! What should I do?" */
-val DisplayStyle = TextStyle(fontFamily = AppFont, fontWeight = FontWeight.Medium, letterSpacing = (-0.028).em)
+val DisplayStyle = TextStyle(fontFamily = AppFont, fontWeight = FontWeight.Medium, letterSpacing = (-0.028).em, lineBreak = LineBreak.Heading)
+
+/** A line or two under a heading: broken evenly, so no word is left alone on the last line. */
+val UnderStyle = TextStyle(fontFamily = AppFont, lineBreak = LineBreak.Heading)
 
 /** Figures of one width, for times, distances and counts: they don't jump while they change. */
 val MonoStyle = TextStyle(fontFamily = AppFont, fontFeatureSettings = "tnum")

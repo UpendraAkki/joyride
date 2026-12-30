@@ -115,7 +115,7 @@ private const val MAX_PIECES = 6
  * is laid out again on the way.
  */
 @Composable
-fun UsageBar(meter: UsageMeter, modifier: Modifier = Modifier, height: Dp = 10.dp, track: Color = pu.lineSoft) {
+fun UsageBar(meter: UsageMeter, modifier: Modifier = Modifier, height: Dp = 10.dp, track: Color = pu.textSub.copy(alpha = 0.22f)) {
     val target = meter.fraction ?: 0f
     val shown = remember { Animatable(0f) }
     LaunchedEffect(target) { shown.animateTo(target, Motion.Soft) }
@@ -168,7 +168,7 @@ fun UsagePill(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (m.fraction != null) {
-                    UsageBar(m, Modifier.width(38.dp), height = 6.dp, track = c.line)
+                    UsageBar(m, Modifier.width(38.dp), height = 6.dp)
                     Spacer(Modifier.width(9.dp))
                 }
                 Text(UsageWords.pill(m), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (m.out) c.danger else c.text2, maxLines = 1, softWrap = false)

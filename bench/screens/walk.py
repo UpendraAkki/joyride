@@ -645,6 +645,8 @@ def every_size(sizes):
         sh(f"settings put system accelerometer_rotation 0 && settings put system user_rotation {turned}")
         time.sleep(2)
         open_app()
+        # Once more with the app in front: the phone's own home screen can turn a small screen back upright.
+        sh(f"cmd window user-rotation lock {turned}")
         for i in range(10):
             shot(f"{name}-demo-{i}")
             time.sleep(1.6)

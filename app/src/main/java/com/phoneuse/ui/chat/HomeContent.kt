@@ -49,6 +49,7 @@ import com.phoneuse.today.TodayTile
 import com.phoneuse.ui.home.NudgeCards
 import com.phoneuse.ui.theme.pane
 import com.phoneuse.ui.theme.DisplayStyle
+import com.phoneuse.ui.theme.UnderStyle
 import com.phoneuse.ui.theme.EyeCursor
 import com.phoneuse.ui.theme.EyeMood
 import com.phoneuse.ui.theme.PuIcons
@@ -285,7 +286,7 @@ private fun HomeHello(face: Dp) {
         Text(
             tr("Tap one and watch me do it, or just tell me.", "하나를 누르면 바로 해 드려요. 말로 시켜도 돼요."),
             Modifier.enter(2).padding(top = 6.dp, start = 20.dp, end = 20.dp),
-            fontSize = 17.sp, lineHeight = 24.sp, color = c.textSub, textAlign = TextAlign.Center,
+            style = UnderStyle, fontSize = 17.sp, lineHeight = 24.sp, color = c.textSub, textAlign = TextAlign.Center,
         )
     }
 }

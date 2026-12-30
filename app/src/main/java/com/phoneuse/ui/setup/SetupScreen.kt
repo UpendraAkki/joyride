@@ -656,7 +656,7 @@ private fun PageFrame(buttons: @Composable ColumnScope.() -> Unit, bottom: Boole
                 Box(Modifier.fillMaxWidth().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
                     Column(
                         Modifier.widthIn(max = 488.dp).fillMaxWidth().heightIn(min = room)
-                            .padding(start = 24.dp + if (sideways) start else 0.dp, end = 24.dp, top = above + (if (sideways) 24.dp else 32.dp) + extra, bottom = 20.dp),
+                            .padding(start = 24.dp + if (sideways) start else 0.dp, end = 24.dp, top = above + (if (sideways) 24.dp else if (tall < COMPACT) 16.dp else 32.dp) + extra, bottom = 20.dp),
                         verticalArrangement = if (bottom) Arrangement.Bottom else Arrangement.Top,
                     ) { content(room) }
                 }
@@ -690,6 +690,9 @@ private fun Modifier.fadeAtEnd(scroll: androidx.compose.foundation.ScrollState):
         drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - fade, size.height), Offset(0f, size.height - fade), blendMode = BlendMode.DstIn)
     }
 }
+
+/** Windows lower than this are small phones, or half of a split screen. */
+private val COMPACT = 660.dp
 
 /** Steps that are also used in sheets, laid out as a page. */
 private val InPage: StepFrame = { words, buttons -> PageFrame(buttons) { words() } }
@@ -841,7 +844,9 @@ private fun TravellingRequest(stage: Stage, text: String) {
 private fun SwitchPage(connected: Boolean, request: String, stage: Stage, onLater: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The whole drawn screen fits between the words and the buttons, with the first lines of what follows in sight.
-        val tall = (maxHeight - 430.dp).coerceIn(200.dp, 340.dp)
+        // On a small phone the words make way for it: it is what shows what to do.
+        val compact = maxHeight < COMPACT
+        val tall = (maxHeight - if (compact) 365.dp else 500.dp).coerceIn(180.dp, 340.dp)
         ControlSteps(
             connected = connected,
             onLater = onLater,
@@ -849,9 +854,10 @@ private fun SwitchPage(connected: Boolean, request: String, stage: Stage, onLate
             seconds = { stage.seconds.floatValue },
             cursor = { stage.seconds.floatValue >= WALKED_IN },
             clipHeight = tall,
+            compact = compact,
             window = Modifier.spot(Spot.WINDOW),
             top = {
-                if (request.isNotEmpty()) {
+                if (request.isNotEmpty() && !compact) {
                     Request(
                         request,
                         Modifier.align(Alignment.End).spot(Spot.REQUEST).graphicsLayer { alpha = if (stage.picked == null || stage.seconds.floatValue >= WALKED_IN) 1f else 0f },
