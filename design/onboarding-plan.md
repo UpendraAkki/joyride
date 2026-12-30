@@ -1,66 +1,57 @@
-# First-launch onboarding, version 3
+# First-launch onboarding, version 4: the look
 
-Watch it: `design/onboarding-prototype.html`.
+Watch it: `design/onboarding-prototype.html`. Only the first screen and the move out of it. The rest
+follows once the user says yes to this look. Versions 1 to 3 were turned down; version 3 for floating
+objects, gradients and the font.
 
-## What the look follows
+## The idea
 
-The three pins the user chose:
+The first screen is the product working: a request, a real alarm, and the cursor changing it. Then it stops.
 
-- [Nexora](https://in.pinterest.com/pin/1146799492654035178/) (video): inflated gradient characters with plain eyes, one of them huge and cropped by the edge, small things floating around, screens that glide and blur.
-- [Talkingo](https://in.pinterest.com/pin/987343918334652417/): pale blue page, characters in many sizes, black speech bubbles, two-line bold headline, black pill button.
-- [Dayo](https://in.pinterest.com/pin/558587160057804612/): white space, soft glowing shapes at the corners.
+## Rules
 
-The motion follows the playbooks in the user's auto-video-editor project (read only): one shape becomes
-the next, things arrive already moving and settle on a spring, blur follows speed, a press squashes and
-rings, nothing rests completely still. The dark, cinematic side of those playbooks is not used.
+- White page, ink, one grey. Blue only means "on" or "yours".
+- One thing to look at per screen, and it is real phone interface, not a picture of an idea.
+- Only the cursor moves, only to do something. It travels, taps, the thing changes, it rests. No bounce,
+  no bobbing, no particles. At rest it blinks about every five seconds.
+- Its character is in its eyes: asleep until spoken to, looks where it is about to go, looks at you when it needs you.
+- Left-aligned text, sentence case, medium weight.
+- The page scrolls once between screens, and the button just tapped becomes the next request.
 
-What stays ours: the pearl cursor is the one character, Joyride blue leads, near-black pill for its words,
-the system font, no yellow.
+## Who it is for (assumptions, for the user to correct)
 
-## What changed from version 2
+- **Curious and impatient, about 24.** Saw it in a video. Wants to see it do something within five seconds.
+- **Busy, about 40.** Ten small phone chores a day. Needs to know it works across their apps, and that nothing is sent behind their back.
+- **Unsure with settings, about 60.** Set up by a child, or careful alone. Needs large text, one step at a time and a way back.
 
-| | Version 2 | Version 3 |
-|---|---|---|
-| Look | flat cards, a small cursor hopping between them | one big soft shape at a time, the cursor up to 250 px |
-| Change of scene | fades | the shape itself turns into the next one |
-| Intro and stories | two screens, 24 s | one film, under 16 s |
-| Way past it | Skip | "Get started" is there from the first second |
-| Headline length | up to 8 words | 6 words or fewer |
+So: something real happens in the first three seconds, the second screen is about being asked first, text is
+17 px or larger, and every page can be left.
 
-## The flow
+## Font
 
-| # | Screen | Copy | What moves |
-|---|---|---|---|
-| 1 | **Intro**, first launch only | "I do things on your phone." | A bead drops, bounces and fills up into the cursor. Things from a phone pop out around it. |
-| | | "Checks the rain. Moves your alarm." | They merge into a raining cloud; a tap squashes it into a clock whose hands turn back 15 minutes. |
-| | | "Compares prices. Finds the cheapest." | The clock splits into three prices. Two get knocked off the page, the cheapest fills it. |
-| | | "Always asks before it sends." | The price stretches into a message, waits for "Yes", then shoots off. |
-| | | "Just say it. I'll do it." | Everyone comes back. |
-| 2 | **Pick one** | "What should I do first?" | The cursor leans in over the top edge and looks at the cards. |
-| 3 | **One switch** | "Flip one switch." with how long it takes | The cursor pushes a big switch across. |
-| 4 | **Extra yes**, website copy only | "One more yes." | A padlock springs open. |
-| 5 | **Watch** | the pill says each step | The bot does the picked task on Android's own screens. |
-| 6 | **Done** | what it found | The number fills up like water, confetti, the other free tasks. |
+The third pin uses **Aeonik** (CoType Foundry), as its Behance page says. It is paid. Its app licence is per app
+and covers apps from Google Play, the App Store or the Windows store; the website download would need their written permission.
 
-## Settings
+Used instead: **Rethink Sans**, SIL Open Font License, free to bundle. Weights 400 to 700 with Latin letters come to
+50 KB, about 28 KB compressed. It has no rupee sign, Korean or Arabic; Android fills those in from the phone's own fonts.
 
-- **Accessibility is the only one.** Asked for after a task is picked; the task starts by itself once it is on.
-- **Notification access is not asked for here.** Nothing in the first run needs it.
-- **The time is said up front:** a minute or two from a store, a few minutes from the website.
-- **The full disclosure stays.** The prototype shortens the wording; the app keeps its present text, because Google Play requires it.
-- **Website copy only:** Android 13 and up blocks the switch once for apps from a file. The extra page shows only after Android has said no.
+## The flow (unchanged)
 
-## Building it
+1. Intro and short demo, first launch only: the alarm, then the message that waits for a yes.
+2. Pick a first task.
+3. One switch, Accessibility, explained and shown. The website copy gets one extra step after Android refuses.
+4. Watch the task, then the result.
 
-- Every soft shape is a few rounded rectangles in one path with a radial gradient and a highlight, drawn in one Compose `Canvas`. The big shape is always four of them, so any shape can turn into any other.
-- `EyeCursor`, `Motion`, `Confetti`, `BigButton` and `ControlSteps` are reused.
-- No video, image sequences, fonts or animation library. Budget: under 200 KB on the release APK, measured against a build of the commit before.
-- Moving things are read in the draw or layer phase only, so nothing recomposes per frame. Soft shadows are radial gradients, not blurs. Text blur needs Android 12; older phones get the same move without it.
-- Reduced motion: every screen shows its last frame at once and nothing advances by itself.
-- English, Korean and Arabic; the film does not mirror, the pages around it do.
+## Next, after the yes
+
+- The other screens in this look.
+- Turning on the setting: a few seconds, cropped to the row that matters, following the cursor. Filmed on the
+  user's phone while they do the taps, nothing private in frame. Footage shows OnePlus only, so other brands
+  need a drawn version.
+- The better-voice offer on the mic button: offer, downloading, ready, stopped, not now.
+- Build in Compose. Target: under 200 KB added to the release APK, font included.
 
 ## To agree first
 
-- Eyes on the small things as well, or only on the cursor (a switch in the prototype's side panel).
 - `MainActivity.kt`: stop showing `SiteOnboarding` before `SetupScreen`.
 - `SettingsStore.kt`: one "intro seen" flag.
