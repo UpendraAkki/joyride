@@ -160,7 +160,7 @@ internal class ReplyModule(
                         "success" to prop("boolean", "False when the task could not be done (default true)."),
                         "follow_up" to prop(
                             "string",
-                            "One short question to the user: the natural next step you could do for them, or what " +
+                            "One short question to the user, in the same language as the summary: the natural next step you could do for them, or what " +
                                 "they must answer or decide. The app decides whether to show it. \"\" only when nothing follows.",
                         ),
                         "point" to prop(
