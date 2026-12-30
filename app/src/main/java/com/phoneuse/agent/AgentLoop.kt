@@ -118,6 +118,8 @@ sealed interface AgentEvent {
         val end: EndChoice? = null,
         /** What the reply is about on the screen, in screen pixels: the cursor points at it and outlines it. */
         val point: com.phoneuse.screen.Bounds? = null,
+        /** The screen, or the part of it, that the reply shows: a JPEG. */
+        val picture: ByteArray? = null,
     ) : AgentEvent
     /** [code]: the model error's code, when a model call is what failed. */
     data class Failed(val message: String, val code: String? = null) : AgentEvent
@@ -1124,7 +1126,12 @@ class AgentLoop(
                         // Placed on a fresh read: the screen may have moved since the model saw it.
                         current?.let { executor.livePoint(it, result.pointElement ?: named, result.pointBox) }
                     }
-                    emit(AgentEvent.Finished(confirmedOr(summary), stayHonoured, result.followUp, end, point))
+                    val shown = when (result.picture) {
+                        ResultPicture.NONE -> null
+                        ResultPicture.PART -> executor.resultPicture(point)
+                        ResultPicture.SCREEN -> executor.resultPicture(null)
+                    }
+                    emit(AgentEvent.Finished(confirmedOr(summary), stayHonoured, result.followUp, end, point, shown))
                     return
                 }
             }

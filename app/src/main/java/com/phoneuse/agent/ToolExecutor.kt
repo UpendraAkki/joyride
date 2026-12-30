@@ -45,6 +45,8 @@ data class ToolResult(
     val pointElement: Int? = null,
     /** finish's box: [ymin, xmin, ymax, xmax] in 0..1000 of the screenshot, for a thing with no element number. */
     val pointBox: List<Double>? = null,
+    /** finish's picture: what of the screen the reply shows. */
+    val picture: ResultPicture = ResultPicture.NONE,
     /** A scan's pictures, in order (part 1, then the strip each later part added); shown together, after [screenshot]. */
     val extraShots: List<ByteArray> = emptyList(),
     /** A memory remember saved; the reply shows "기억했어요 · <text> [취소]" for it. */
@@ -1211,6 +1213,23 @@ class ToolExecutor(
         if (pkg == null || protectedApps[pkg] == true) return null
         return try {
             device.screenshot()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * The picture for the reply, of [part] of the screen or all of it. It stays on this phone, but in a chat that is
+     * kept: none of an app that is protected, of a key on the screen, or of our own app.
+     */
+    suspend fun resultPicture(part: com.phoneuse.screen.Bounds?): ByteArray? {
+        if (!screenshots) return null
+        val now = freshScreen() ?: return null
+        if (now.secretHidden || now.packageName == null || now.packageName == RiskJudge.OWN_PACKAGE) return null
+        return try {
+            device.picture(ResultPicture.crop(now, part))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

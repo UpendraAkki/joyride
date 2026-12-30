@@ -357,6 +357,24 @@ class AgentLoopTest {
         assertEquals(AgentEvent.Finished("완료", stayInApp = true), events.last())
     }
 
+    @Test fun theReplyShowsAPictureOfTheScreenOnlyWhenFinishAsksForOne() = runTest {
+        suspend fun end(args: String, dev: FakeDeviceController): AgentEvent.Finished {
+            val model = FakeModelClient(listOf(tap(), turn(call("finish", args))))
+            return rig(model, dev = dev).loop.run(emptyList(), "t", observeFirst = true).toList().last() as AgentEvent.Finished
+        }
+        val dev = FakeDeviceController(listOf(snap))
+        assertEquals(null, end("""{"summary":"완료","picture":"none"}""", dev).picture)
+        assertTrue(dev.pictures.isEmpty())
+        assertTrue(end("""{"summary":"완료","picture":"screen"}""", dev).picture != null)
+        assertEquals(com.phoneuse.screen.Bounds(0, 0, snap.displayWidth, snap.displayHeight), dev.pictures.single())
+        // Only a part: less than the whole screen.
+        assertTrue(end("""{"summary":"완료","picture":"part","box":[400,100,600,700]}""", dev).picture != null)
+        assertTrue(dev.pictures.last().let { it.bottom - it.top < snap.displayHeight / 2 })
+        // A protected screen gives none, and the reply still comes.
+        val dark = FakeDeviceController(listOf(snap)).apply { screenshotResult = null }
+        assertEquals(null, end("""{"summary":"완료","picture":"screen"}""", dark).picture)
+    }
+
     @Test fun stayIsKeptWhenTheRunOnlyOpenedSomething() = runTest {
         val open = turn(call("open_uri", """{"uri":"https://example.com"}"""))
         val model = FakeModelClient(listOf(open, finishStaying()))

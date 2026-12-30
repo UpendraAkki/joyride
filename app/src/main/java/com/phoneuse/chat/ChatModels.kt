@@ -85,7 +85,7 @@ data class ChatMessage(
     /** Result cards shown with an assistant message, in the order they were produced. */
     val cards: List<CardSpec> = emptyList(),
     val extras: ReplyExtras = ReplyExtras.NONE,
-    /** What the user attached to a user message (photos, file text). */
+    /** What the user attached to a user message (photos, file text); the picture of the result an assistant message shows. */
     val attachments: List<Attachment> = emptyList(),
 ) {
     /** Web citations of an assistant message. */

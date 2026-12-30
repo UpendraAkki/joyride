@@ -266,6 +266,31 @@ class AccessibilityDeviceController(
         return out.toByteArray().also { jpeg -> synchronized(looks) { looks[jpeg.contentHashCode()] = look } }
     }
 
+    override suspend fun picture(area: Bounds): ByteArray? {
+        val bitmap = (capture(copyPixels = true) as? ShotResult.Ok)?.bitmap ?: return null
+        try {
+            val metrics = (service().getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics
+            val scale = bitmap.width.toFloat() / metrics.bounds.width().coerceAtLeast(1)
+            // Battery, clock and other apps' notifications are not the result.
+            val bars = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+            val left = maxOf(area.left * scale, bars.left * scale).toInt().coerceIn(0, bitmap.width - 1)
+            val top = maxOf(area.top * scale, bars.top * scale).toInt().coerceIn(0, bitmap.height - 1)
+            val right = minOf(area.right * scale, bitmap.width - bars.right * scale).toInt()
+            val bottom = minOf(area.bottom * scale, bitmap.height - bars.bottom * scale).toInt()
+            if (right <= left || bottom <= top) return null
+            val cut = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+            val (w, h) = com.phoneuse.files.ImageDownscaler.targetSize(cut.width, cut.height, PICTURE_EDGE)
+            val sized = if (w == cut.width && h == cut.height) cut else Bitmap.createScaledBitmap(cut, w, h, true)
+            val out = ByteArrayOutputStream()
+            sized.compress(Bitmap.CompressFormat.JPEG, PICTURE_QUALITY, out)
+            if (sized !== cut) sized.recycle()
+            if (cut !== bitmap) cut.recycle()
+            return out.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     /** What the last few pictures showed of the app (see [look]), by their bytes. */
     private val looks = object : LinkedHashMap<Int, Int>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Int>) = size > KEPT_LOOKS
@@ -1078,6 +1103,10 @@ class AccessibilityDeviceController(
         const val SHOWN_KEPT = 4
 
         const val GESTURE_SLACK_MS = 2000L
+
+        /** A picture kept in the chat: its text stays readable at under about 250 KB. */
+        const val PICTURE_EDGE = 1600
+        const val PICTURE_QUALITY = 82
 
         /** Longer than any long press, so what is under the finger has lifted before it moves. */
         const val DRAG_PRESS_MS = 700L

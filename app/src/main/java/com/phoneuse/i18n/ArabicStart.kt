@@ -29,6 +29,8 @@ internal val arabicStart: Map<String, String> = mapOf(
     "Done!" to "تمّت!",
     "Open settings" to "افتح الإعدادات",
     "Go ahead, I'm still listening…" to "تفضّل، ما زلت أستمع…",
+    "Picture of the result" to "صورة النتيجة",
+    "Open large" to "عرض بحجم أكبر",
     "Sound is playing. Tap to talk" to "هناك صوت قيد التشغيل. اضغط للتحدّث",
     "Listening… say what to do" to "أستمع… قل ما تريد فعله",
     "Stopped. What should I do instead?" to "توقّفت. ماذا أفعل بدلاً من ذلك؟",

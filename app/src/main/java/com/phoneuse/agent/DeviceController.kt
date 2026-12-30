@@ -26,6 +26,10 @@ class ScreenInterruptedException : Exception("the user used the phone meanwhile"
 interface DeviceController {
     suspend fun snapshot(): ScreenSnapshot
     suspend fun screenshot(): ByteArray? // JPEG. null on a secure screen
+
+    /** [area] of the screen (in its pixels) without the system bars, sharp enough to read. JPEG; null on a secure screen. */
+    suspend fun picture(area: com.phoneuse.screen.Bounds): ByteArray? = null
+
     /** Whether Android permits a capture now. A probe needs no copy of the image. */
     suspend fun canCaptureScreen(): Boolean = screenshot() != null
 

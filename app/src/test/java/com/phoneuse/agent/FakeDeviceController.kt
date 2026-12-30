@@ -10,6 +10,11 @@ class FakeDeviceController(snapshots: List<ScreenSnapshot> = emptyList()) : Devi
     val calls = mutableListOf<String>()
     var screenshotResult: ByteArray? = byteArrayOf(1, 2, 3)
 
+    /** The areas asked for as a picture for the reply. */
+    val pictures = ArrayList<com.phoneuse.screen.Bounds>()
+
+    override suspend fun picture(area: com.phoneuse.screen.Bounds): ByteArray? = screenshotResult?.also { pictures += area }
+
     /** Every picture differs from the last, as when a step shows only there (a like turning red). */
     var pictureMoves = false
     private var shots = 0

@@ -44,6 +44,7 @@ internal class ReplyModule(
             pointElement = runCatching { args.int("point") }.getOrNull(),
             pointBox = (args["box"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toDoubleOrNull() }
                 ?.takeIf { it.size == 4 },
+            picture = ResultPicture.of(args.str("picture")),
         )
         else -> ToolResult("ERROR: unknown tool $name", null, null, null)
     }
@@ -148,7 +149,7 @@ internal class ReplyModule(
                 "finish",
                 "End the task. The summary is the reply the user reads: the actual result in one or two short sentences, not just 'done'.",
                 schema(
-                    required = listOf("summary", "follow_up"),
+                    required = listOf("summary", "follow_up", "picture"),
                     props = mapOf(
                         "summary" to prop(
                             "string",
@@ -163,6 +164,12 @@ internal class ReplyModule(
                             "One short question to the user, in the same language as the summary: the natural next step you could do for them, or what " +
                                 "they must answer or decide. The app decides whether to show it. \"\" only when nothing follows.",
                         ),
+                        "picture" to enumProp(
+                            "The picture of the screen, as it is when you finish, that the app puts under your reply. A result " +
+                                "that is something to look at is shown, not only described: part for just the thing point or box " +
+                                "names, screen for all of it. none when the words say it all.",
+                            ResultPicture.entries.map { it.wire },
+                        ),
                         "point" to prop(
                             "integer",
                             "Optional: the number of the one element on the screen now that your reply is about. " +
@@ -171,7 +178,7 @@ internal class ReplyModule(
                         ),
                         "box" to arr(
                             num(),
-                            "Optional, only for a thing with no element number (part of a picture or video): its box " +
+                            "Optional, only for a thing with no element number of its own (part of a picture or video, or an area of the screen): its box " +
                                 "on the latest screenshot as [ymin, xmin, ymax, xmax], each 0-1000.",
                         ),
                         "stay_in_app" to prop(

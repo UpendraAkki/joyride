@@ -294,6 +294,7 @@ private fun AssistantMessage(
         ForgottenLine(f, restored = memoryTexts?.contains(f.text) ?: false, onRestore = { onRestoreMemory(f) })
     }
     if (m.text.isNotBlank()) AnswerText(m.text)
+    for (a in m.attachments) if (a.kind == com.phoneuse.chat.AttachmentKind.IMAGE) ReplyPicture(a, Modifier.padding(top = 4.dp))
     // The ChatGPT plan's usage limit: the one thing to do next is in its usage settings.
     if (m.extras.planUsageLimit) {
         PuButton(
