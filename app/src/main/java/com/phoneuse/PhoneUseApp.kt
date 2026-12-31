@@ -1,8 +1,6 @@
 package com.phoneuse
 
 import android.app.Application
-import android.content.ComponentName
-import android.content.pm.PackageManager
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.Lang
 import org.osmdroid.config.Configuration
@@ -21,7 +19,6 @@ class PhoneUseApp : Application() {
             osmdroidBasePath = File(cacheDir, "osmdroid")
             osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
         }
-        enableServices()
         AppGraph.init(this)
         com.phoneuse.voice.VoicePacks.start(this)
         com.phoneuse.understand.UnderstandScheduler.ensureSweep(this)
@@ -40,28 +37,6 @@ class PhoneUseApp : Application() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         updateLanguage(newConfig)
-    }
-
-    /**
-     * The manifest declares the Accessibility and notification-listener services as disabled so that Play Protect
-     * does not flag them at install time. The first time the app opens, this enables them: instant, invisible, and
-     * they appear in Settings by the time the person reaches the permission steps.
-     */
-    private fun enableServices() {
-        val pm = packageManager
-        for (name in arrayOf(
-            "com.phoneuse.service.PhoneUseAccessibilityService",
-            "com.phoneuse.phone.PhoneUseNotificationListener",
-        )) {
-            try {
-                val component = ComponentName(this, name)
-                if (pm.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-                    pm.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-                }
-            } catch (_: Exception) {
-                // The component does not exist in this build (e.g. the nocontrol variant).
-            }
-        }
     }
 
     /** A per-app language (Android 13+) wins: a configuration change can carry the system's languages instead. */

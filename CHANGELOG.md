@@ -2,6 +2,10 @@
 
 All notable changes to OpenPhoneUse are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The Android package id is `bot.thee.dothis` (`com.phoneuse` up to 0.1.0).
 
+## [1.1.3] - 2026-12-31
+
+- The app no longer fetches or runs any code from the server. An earlier, unused self-update path downloaded a code bundle; downloading and running code next to the Accessibility service is exactly what phone protection flags as a harmful app, so it is gone. Nothing changes in how you set it up or what the app can do.
+
 ## [1.1.2] - 2026-12-31
 
 - The download installs more quietly. The control features (Accessibility and notification access) are no longer switched on inside the downloaded file; the app turns them on itself the first time you open it, so fewer phones warn about the install. Nothing changes in how you set it up or what it can do.
