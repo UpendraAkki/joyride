@@ -1,6 +1,7 @@
 package com.phoneuse.voice
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -159,6 +160,10 @@ internal class LocalDictation(
         main.post { if (!closed) block() }
     }
 
+    // Not one of SpeechRecognizer's codes, on purpose: only this app's own listeners are given it.
+    @SuppressLint("WrongConstant")
+    private fun tellOtherLanguage() = tell { listener.onError(ERROR_OTHER_LANGUAGE) }
+
     private fun giveUp(why: String) {
         Log.w(TAG, "the downloaded voice stopped: $why")
         enough()
@@ -255,7 +260,7 @@ internal class LocalDictation(
                 val last = pick.end(tellApart(apart, said, chosen))
                 if (VoicePacks.ready(pick.language) == null) {
                     if (!SpeechMic.held || stray.believe(pick.language, android.os.SystemClock.uptimeMillis())) VoicePacks.heard(pick.language)
-                    return tell { listener.onError(ERROR_OTHER_LANGUAGE) }
+                    return tellOtherLanguage()
                 }
                 if (last != null && switchTo(last, said)?.failed == true) return giveUp("$last not loaded")
             }
