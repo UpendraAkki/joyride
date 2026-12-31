@@ -433,7 +433,7 @@ private fun ReplyBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (draft.text.isEmpty()) {
+                if (draft.text.isEmpty() && suggestion == null) {
                     Text(tr("Reply…", "답장…"), color = Color(0x99FFFFFF), fontSize = 15.sp, fontFamily = AppFont, maxLines = 1)
                 }
                 BasicTextField(
