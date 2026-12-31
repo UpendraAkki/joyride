@@ -2,6 +2,10 @@
 
 All notable changes to OpenPhoneUse are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The Android package id is `bot.thee.dothis` (`com.phoneuse` up to 0.1.0).
 
+## [1.1.1] - 2026-12-31
+
+- When I ask you something and suggest an answer, the words "Reply…" no longer show through the suggested answer.
+
 ## [1.1.0] - 2026-12-30
 
 - **A new first run.** A short demo shows one sentence turning into an alarm, a cab, a message and more. Then you pick a task and watch it happen on your own phone. The one switch Android needs is asked for only when that task needs it, with its steps drawn on the page and what I read and do said right above the button.
