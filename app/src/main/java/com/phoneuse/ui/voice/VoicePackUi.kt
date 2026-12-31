@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -99,7 +100,7 @@ class VoicePackUi internal constructor(val tag: String, val state: PackState) {
 fun rememberVoicePack(): VoicePackUi {
     val setting by AppGraph.voiceLanguage.collectAsState()
     val changes by VoicePacks.changes.collectAsState()
-    val tag = speechLanguageTag(setting ?: SettingsStore.DEFAULT_VOICE_LANGUAGE, Locale.getDefault())
+    val tag = speechLanguageTag(setting ?: SettingsStore.DEFAULT_VOICE_LANGUAGE, LocalConfiguration.current.locales[0])
     return remember(tag, changes) { VoicePackUi(tag, VoicePacks.state(tag)) }
 }
 
