@@ -16,8 +16,8 @@ android {
         applicationId = "bot.thee.dothis"
         minSdk = 30
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.1.1"
+        versionCode = 17
+        versionName = "1.1.2"
         // Our server. Only the screen check (bench/screens) builds with another one: a stand-in on its own machine.
         val hostedBase = providers.gradleProperty("hostedBase").getOrElse("https://api.thee.bot/v1/")
         buildConfigField("String", "HOSTED_BASE", "\"$hostedBase\"")
